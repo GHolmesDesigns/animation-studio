@@ -102,13 +102,26 @@ export function timelineFromAuthored(scene, authored) {
       || strokes[a].drawIndex - strokes[b].drawIndex);
 
   const durationTicks = authored.durationTicks;
-  if (strokes.length > 0 && durationTicks !== strokes[strokes.length - 1].endTicks) {
+  const lastEnd = strokes.length === 0 ? 0 : Math.max(...strokes.map((s) => s.endTicks));
+  // Hold after the last stroke is allowed (decision 0009): durationTicks may
+  // exceed the last stroke end by a whole number of frames.
+  if (durationTicks < lastEnd) {
     return {
       ok: false,
       errors: [{
         code: 'timing.invalid',
         path: '/timing/durationTicks',
-        message: `durationTicks ${durationTicks} does not match the last stroke end (${strokes[strokes.length - 1].endTicks}).`,
+        message: `durationTicks ${durationTicks} ends before the last stroke (${lastEnd}).`,
+      }],
+    };
+  }
+  if ((durationTicks - lastEnd) % TICKS_PER_FRAME !== 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'timing.invalid',
+        path: '/timing/durationTicks',
+        message: `The hold after the last stroke (${durationTicks - lastEnd} ticks) must be a whole number of frames.`,
       }],
     };
   }

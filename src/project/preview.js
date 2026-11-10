@@ -1,0 +1,142 @@
+// @ts-check
+// Project playhead synced to authored cues and narration samples (decision 0009).
+//
+// Drawing still comes from the shared ScenePlayer / renderFrame path. This
+// transport chooses the project-absolute tick and reports the matching PCM
+// sample so preview and a later audio device stay locked to the same clock.
+
+import { ScenePlayer } from '../scene/player.js';
+import { frameToTicks, ticksToFrame } from '../scene/timeline.js';
+import { ticksToSample } from '../scene/wav.js';
+import {
+  absoluteFrameFromTicks, absoluteObjectFrame, narrationOverrun, videoDurationTicks,
+} from './cues.js';
+
+/**
+ * @typedef {import('./io.js').Project} Project
+ * @typedef {import('./io.js').ProjectScene} ProjectScene
+ */
+
+/**
+ * Session adapter that feeds ScenePlayer an authored project timeline.
+ */
+class AuthoredSceneSession {
+  /** @param {ProjectScene} entry */
+  constructor(entry) {
+    this.entry = entry;
+    this.lineage = entry;
+  }
+
+  get scene() {
+    return this.entry.scene;
+  }
+
+  /**
+   * Prefer the project's authored timeline over a fresh resolveTimeline.
+   * @param {import('../scene/import-prepared-scene.js').Scene} _scene
+   */
+  timelineFor(_scene) {
+    return this.entry.timeline;
+  }
+}
+
+/**
+ * Preview one project scene against the project narration clock.
+ */
+export class ProjectPreview {
+  /** @type {Project} */
+  #project;
+  /** @type {number} */
+  #sceneIndex;
+  /** @type {ScenePlayer} */
+  #player;
+  /** @type {number} project-absolute ticks while playing across scenes is future work; per-scene for now */
+  #projectOriginTicks;
+
+  /**
+   * @param {Project} project
+   * @param {string} sceneId
+   */
+  constructor(project, sceneId) {
+    const sceneIndex = project.scenes.findIndex((s) => s.scene.id === sceneId);
+    if (sceneIndex < 0) {
+      throw new RangeError(`This project has no scene "${sceneId}".`);
+    }
+    this.#project = project;
+    this.#sceneIndex = sceneIndex;
+    const entry = project.scenes[sceneIndex];
+    this.#projectOriginTicks = entry.cueTicks;
+    this.#player = new ScenePlayer(new AuthoredSceneSession(entry));
+  }
+
+  /** @returns {ProjectScene} */
+  get entry() {
+    return this.#project.scenes[this.#sceneIndex];
+  }
+
+  play() { return this.#player.play(); }
+  pause() { this.#player.pause(); }
+
+  /** @param {number} [delta] */
+  step(delta = 1) { this.#player.step(delta); }
+
+  /**
+   * Seek to a scene-local frame (0 = scene cue).
+   * @param {number} frame
+   */
+  seek(frame) { this.#player.seek(frame); }
+
+  /**
+   * Seek to the scene's authored project cue (frame 0 of the scene timeline).
+   */
+  seekSceneCue() {
+    this.#player.seek(0);
+  }
+
+  /**
+   * Seek so the playhead sits on an object's authored cue.
+   * @param {string} layerId
+   */
+  seekObjectCue(layerId) {
+    const cue = this.entry.objectCues.find((c) => c.layerId === layerId);
+    if (!cue) {
+      throw new RangeError(`Scene "${this.entry.scene.id}" has no object cue for "${layerId}".`);
+    }
+    this.#player.seek(ticksToFrame(cue.cueTicks));
+  }
+
+  /** @param {number} elapsedTicks */
+  advance(elapsedTicks) { this.#player.advance(elapsedTicks); }
+
+  /** Current frame bitmap from the shared renderer. */
+  render() { return this.#player.render(); }
+
+  view() {
+    const base = this.#player.view();
+    if (base.state === 'empty') return base;
+    const projectTicks = this.#projectOriginTicks + base.ticks;
+    const narration = this.#project.narration;
+    const audioSample = narration === null
+      ? null
+      : ticksToSample(projectTicks, narration.sampleRate);
+    const overrun = narrationOverrun(this.#project);
+    return {
+      ...base,
+      projectTicks,
+      projectFrame: ticksToFrame(projectTicks),
+      sceneCueFrame: absoluteFrameFromTicks(this.entry.cueTicks),
+      videoDurationTicks: videoDurationTicks(this.#project),
+      videoDurationFrames: ticksToFrame(videoDurationTicks(this.#project)),
+      audioSample,
+      narrationDurationTicks: narration?.durationTicks ?? null,
+      narrationOverrun: overrun,
+      objectCues: this.entry.objectCues.map((c) => ({
+        layerId: c.layerId,
+        cueTicks: c.cueTicks,
+        absoluteFrame: absoluteObjectFrame(this.entry.cueTicks, c.cueTicks),
+      })),
+    };
+  }
+}
+
+export { frameToTicks, ticksToFrame };

@@ -18,8 +18,23 @@ import { PROJECT_SCHEMA_VERSION } from './project-schema.js';
  * @type {Readonly<Record<number, (doc: ProjectDocument) => ProjectDocument>>}
  */
 export const MIGRATIONS = Object.freeze({
-  // Schema 1 is the first on-disk format. There is no older version to migrate
-  // from yet; the archived v1 fixture locks the contract for the next bump.
+  /**
+   * Schema 2 adds project narration and per-scene cue/hold fields (decision 0009).
+   * objectCues stay empty here; load fills them from authored stroke starts once
+   * the scene handoff is open, so the archived v1 fixture stays byte-stable.
+   * @param {ProjectDocument} doc
+   */
+  2: (doc) => ({
+    ...doc,
+    schemaVersion: 2,
+    narration: null,
+    scenes: doc.scenes.map((scene) => ({
+      ...scene,
+      cueTicks: 0,
+      holdTicks: 0,
+      objectCues: [],
+    })),
+  }),
 });
 
 /**
