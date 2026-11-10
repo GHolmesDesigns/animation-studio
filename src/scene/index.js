@@ -1,4 +1,10 @@
 // @ts-check
 export { importPreparedScene, summarizeScene } from './import-prepared-scene.js';
 export { SceneSession, EMPTY_MESSAGE } from './session.js';
+export {
+  resolveTimeline, frameState, frameToTicks, ticksToFrame,
+  TICKS_PER_SECOND, TICKS_PER_FRAME, FPS, PEN_SPEED_PX_PER_SECOND, PEN_LIFT_FRAMES,
+} from './timeline.js';
+export { renderFrame, renderFrameToBitmap, createTarget, BACKGROUND, PASS_WIDTH } from './render-frame.js';
+export { ScenePlayer, PREVIEW_EMPTY_MESSAGE } from './player.js';
 export { validateManifest, SUPPORTED_SCHEMA_VERSION, MANIFEST_FILE, LIMITS } from './handoff-schema.js';
