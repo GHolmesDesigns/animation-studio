@@ -4,9 +4,9 @@ Sample: The Spine Week 1, scenes 003–005, source `00:23.700`–`00:56.567`
 
 Revision: scene 005 starts 45 frames later; foreground-card path group draws before the laptop outline
 
-Reviewer: Garnie Holmes — **Pending acceptance**
+Reviewer: Garnie Holmes — **Approved**
 
-Target: 20% less combined active production and revision time — **Pending agreement**
+Target: 20% less active revision time — **Approved**
 
 ## Scoring rules
 
@@ -15,7 +15,7 @@ Use `Pass`, `Fail`, or `Pending` for every evidence row.
 - `Pass` requires the reviewer named above and a reference to an output, time entry, or observation.
 - `Fail` records the visible deviation or unacceptable behavior and any correction minutes.
 - `Pending` means the input, observation, or approval is missing. It contributes no pass and keeps the overall result `Pending`.
-- The current workflow and pilot workflow are scored independently. The pilot passes only if every required quality row passes and the agreed active-time target is met.
+- The current workflow and pilot workflow are scored independently on the exact approved revision. The completed MP4 is the quality baseline and is not recreated solely for timing. The pilot passes only if every required quality row passes and the agreed revision-time target is met.
 
 ## Motion and fidelity rubric
 
@@ -30,43 +30,47 @@ Use `Pass`, `Fail`, or `Pending` for every evidence row.
 | Revision isolation | The 45-frame scene 005 delay and named draw-order change apply; other cues and final stacking remain unchanged. | Pending | Pending | Compare the frozen baseline and revised output. |
 | Reopen and recovery | Approved paths, timing, and layering persist after reopen; the original cut remains reproducible. | Pending | Pending | Record project and frozen-snapshot references. |
 
-## Active-time log
+## Revision active-time log
 
-Log hands-on minutes only. Pause the active timer during export, encoding, queueing, file transfer, and other unattended waits.
+Run the matched revision only when both workflows are ready. Start each workflow from an editable copy of the approved baseline. Log hands-on minutes only, and pause the active timer during export, encoding, queueing, file transfer, and other unattended waits.
 
 | Work segment | Current workflow active minutes | Pilot workflow active minutes | Notes |
 | --- | ---: | ---: | --- |
-| Artwork preparation | Pending | Pending | Include layer/path preparation and approved trace corrections. |
-| Timing and cue alignment | Pending | Pending | Include previewing performed to make a timing decision. |
-| Motion cleanup | Pending | Pending | Include path direction/order, pen-lift, and overlap corrections. |
-| Revision | Pending | Pending | Apply the exact revision brief from the manifest. |
-| **Combined active time** | **Pending** | **Pending** | Sum the four rows; do not include render wait. |
+| Open and recover an editable copy | Pending | Pending | Confirm the approved paths, timing, and layering are available before editing. |
+| Delay scene 005 by 45 frames | Pending | Pending | Leave narration unchanged. |
+| Change the scene 005 draw order | Pending | Pending | Draw loose foreground cards before the laptop outline without changing final stacking. |
+| Review and correct the revised cut | Pending | Pending | Include cue, direction/order, pen-lift, overlap, and fidelity corrections. |
+| **Combined revision active time** | **Pending** | **Pending** | Sum the four rows; do not include render wait. |
 
 ## Render-wait log
 
 | Event | Current workflow wait | Pilot workflow wait | Start / end evidence |
 | --- | ---: | ---: | --- |
-| Baseline preview or render | Pending | Pending | Record wall-clock start and completion. |
 | Revised preview or render | Pending | Pending | Record wall-clock start and completion. |
+| Correction rerenders | Pending | Pending | Sum any additional unattended waits caused by revision corrections. |
 | **Total render wait** | **Pending** | **Pending** | Report separately; do not add to active time. |
 
 ## Result calculation
 
-When both combined active-time values are present:
+When both combined revision active-time values are present:
 
 ```text
 improvement % =
-  (current active minutes - pilot active minutes)
-  / current active minutes
+  (current revision active minutes - pilot revision active minutes)
+  / current revision active minutes
   × 100
 ```
 
 | Result | Value |
 | --- | --- |
-| Agreed improvement target | Pending (20% proposed) |
+| Agreed improvement target | Approved: at least 20% less active revision time |
 | Measured improvement | Pending |
 | All required quality rows pass | Pending |
 | Reviewer decision | Pending |
 | Overall pilot result | **Pending** |
 
 The overall result cannot be changed to `Pass` while any required quality row, timing value, target agreement, or reviewer decision is pending.
+
+## Deferred full-production measurement
+
+Do not rebuild the completed baseline solely to create a historical production-time number. On the next real project, prospectively record artwork preparation, cue timing, motion cleanup, revision, and render wait while the work naturally occurs. That later measurement will evaluate combined production and revision savings; it does not block this first matched revision comparison.
