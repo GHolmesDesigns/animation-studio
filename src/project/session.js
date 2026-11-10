@@ -1,5 +1,7 @@
 // @ts-check
+import { setObjectCue, setSceneCue, setSceneHold } from './cues.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
+import { importNarration, narrationOverrun } from './narration.js';
 
 export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project folder, or create one from prepared scenes.';
 
@@ -75,7 +77,7 @@ export class ProjectSession {
   }
 
   /**
-   * Replace one scene after a revision and re-author its timing.
+   * Replace one scene after a revision and re-apply its cues and hold.
    * @param {string} sceneId
    * @param {Scene} scene
    * @param {SceneApproval} [approval]
@@ -87,6 +89,70 @@ export class ProjectSession {
       return { ok: /** @type {const} */ (false), errors };
     }
     const result = reviseProjectScene(this.#project, sceneId, scene, approval);
+    if (result.ok) {
+      this.#project = result.project;
+      this.#lastFailure = null;
+    } else {
+      this.#lastFailure = { errors: result.errors };
+    }
+    return result;
+  }
+
+  /**
+   * Import a PCM WAV as the project narration. A failed import leaves the project as it was.
+   * @param {string} sourcePath
+   */
+  importNarration(sourcePath) {
+    if (this.#project === null) {
+      const errors = [{ code: 'project.none', path: '', message: 'No project is open to receive narration.' }];
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    const result = importNarration(this.#project, sourcePath);
+    if (result.ok) {
+      this.#project = result.project;
+      this.#lastFailure = null;
+    } else {
+      this.#lastFailure = { errors: result.errors };
+    }
+    return result;
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {number} cueTicks
+   */
+  setSceneCue(sceneId, cueTicks) {
+    return this.#editProject((project) => setSceneCue(project, sceneId, cueTicks));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {number} holdTicks
+   */
+  setSceneHold(sceneId, holdTicks) {
+    return this.#editProject((project) => setSceneHold(project, sceneId, holdTicks));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {number} cueTicks
+   */
+  setObjectCue(sceneId, layerId, cueTicks) {
+    return this.#editProject((project) => setObjectCue(project, sceneId, layerId, cueTicks));
+  }
+
+  /**
+   * @param {(project: Project) => { ok: true, project: Project } | { ok: false, errors: ProjectError[] }} edit
+   */
+  #editProject(edit) {
+    if (this.#project === null) {
+      const errors = [{ code: 'project.none', path: '', message: 'No project is open.' }];
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    const result = edit(this.#project);
     if (result.ok) {
       this.#project = result.project;
       this.#lastFailure = null;
@@ -139,12 +205,23 @@ export function summarizeProject(project) {
     name: project.name,
     schemaVersion: project.schemaVersion,
     directory: project.directory,
+    narration: project.narration === null
+      ? null
+      : {
+        file: project.narration.file,
+        durationTicks: project.narration.durationTicks,
+        sampleRate: project.narration.sampleRate,
+      },
+    narrationOverrun: narrationOverrun(project),
     scenes: project.scenes.map((entry, order) => ({
       id: entry.scene.id,
       name: entry.scene.name,
       order,
       approval: entry.approval.status,
       revision: entry.approval.status === 'approved' ? entry.approval.revision : null,
+      cueTicks: entry.cueTicks,
+      holdTicks: entry.holdTicks,
+      objectCues: entry.objectCues.map((c) => ({ ...c })),
       durationTicks: entry.timing.durationTicks,
       pathCount: entry.scene.paths.length,
       drawOrder: [...entry.scene.drawOrder],

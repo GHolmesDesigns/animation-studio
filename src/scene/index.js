@@ -7,6 +7,8 @@ export {
 } from './timeline.js';
 export { renderFrame, renderFrameToBitmap, createTarget, BACKGROUND, PASS_WIDTH } from './render-frame.js';
 export { ScenePlayer, PREVIEW_EMPTY_MESSAGE } from './player.js';
+export { mixPlan } from './mix-plan.js';
+export { readWavHeader, buildPcmWav, ticksToSample, WAV_FORMAT_PCM } from './wav.js';
 export { validateManifest, SUPPORTED_SCHEMA_VERSION, MANIFEST_FILE, LIMITS } from './handoff-schema.js';
 export { proposePaths, PROPOSAL_FILE, PROPOSAL_LIMITS } from './propose-paths.js';
 export { ProposalSession, validateProposal } from './proposal-session.js';
