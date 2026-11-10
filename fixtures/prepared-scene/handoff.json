@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "sceneId": "fixture-desk-and-cards",
+  "name": "Desk, laptop and cards (original fixture)",
+  "canvas": {
+    "width": 320,
+    "height": 180
+  },
+  "colorRoles": {
+    "ink.primary": "#1F2933",
+    "fill.paper": "#F5F0E6",
+    "fill.card": "#D9A441"
+  },
+  "reference": {
+    "file": "reference.png"
+  },
+  "layers": [
+    {
+      "id": "lyr_desk",
+      "name": "Desk",
+      "file": "layers/desk.png"
+    },
+    {
+      "id": "lyr_laptop",
+      "name": "Laptop",
+      "file": "layers/laptop.png"
+    },
+    {
+      "id": "lyr_cards",
+      "name": "Loose cards",
+      "file": "layers/cards.png"
+    }
+  ],
+  "paths": [
+    {
+      "id": "pth_desk_edge",
+      "layerId": "lyr_desk",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          0,
+          140
+        ],
+        [
+          319,
+          140
+        ]
+      ]
+    },
+    {
+      "id": "pth_laptop_screen",
+      "layerId": "lyr_laptop",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          90,
+          60
+        ],
+        [
+          230,
+          60
+        ],
+        [
+          230,
+          130
+        ],
+        [
+          90,
+          130
+        ],
+        [
+          90,
+          60
+        ]
+      ]
+    },
+    {
+      "id": "pth_laptop_base",
+      "layerId": "lyr_laptop",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          70,
+          130
+        ],
+        [
+          250,
+          130
+        ],
+        [
+          250,
+          139
+        ],
+        [
+          70,
+          139
+        ],
+        [
+          70,
+          130
+        ]
+      ]
+    },
+    {
+      "id": "pth_card_a_outline",
+      "layerId": "lyr_cards",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          200,
+          112
+        ],
+        [
+          260,
+          112
+        ],
+        [
+          260,
+          138
+        ],
+        [
+          200,
+          138
+        ],
+        [
+          200,
+          112
+        ]
+      ]
+    },
+    {
+      "id": "pth_card_b_outline",
+      "layerId": "lyr_cards",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          215,
+          118
+        ],
+        [
+          275,
+          118
+        ],
+        [
+          275,
+          140
+        ],
+        [
+          215,
+          140
+        ],
+        [
+          215,
+          118
+        ]
+      ]
+    },
+    {
+      "id": "pth_card_a_fill",
+      "layerId": "lyr_cards",
+      "type": "polyline",
+      "pass": "fill",
+      "colorRole": "fill.card",
+      "points": [
+        [
+          202,
+          114
+        ],
+        [
+          258,
+          114
+        ],
+        [
+          258,
+          136
+        ],
+        [
+          202,
+          136
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_desk_edge",
+    "pth_laptop_screen",
+    "pth_laptop_base",
+    "pth_card_a_outline",
+    "pth_card_b_outline",
+    "pth_card_a_fill"
+  ]
+}
