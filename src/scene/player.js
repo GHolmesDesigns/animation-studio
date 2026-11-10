@@ -42,7 +42,13 @@ export class ScenePlayer {
     const sameWork = lineage !== null && lineage === this.#lineage;
     this.#scene = scene;
     this.#lineage = lineage;
-    this.#timeline = scene === null ? null : resolveTimeline(scene);
+    // A project preview may supply authored ticks via timelineFor; otherwise
+    // derive from the open scene (decision 0005).
+    this.#timeline = scene === null
+      ? null
+      : (typeof this.#session.timelineFor === 'function'
+        ? this.#session.timelineFor(scene)
+        : resolveTimeline(scene));
     if (sameWork && this.#timeline !== null) {
       this.#ticks = Math.min(this.#ticks, this.#timeline.durationTicks);
       if (this.#ticks >= this.#timeline.durationTicks) this.#playing = false;

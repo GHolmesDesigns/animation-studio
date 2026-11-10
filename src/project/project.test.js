@@ -211,7 +211,13 @@ test('schemaVersion is validated on read and the archived v1 fixture opens', () 
   const migrated = migrateProjectDocument(JSON.parse(readFileSync(join(ARCHIVED_V1, PROJECT_FILE), 'utf8')));
   assert.equal(migrated.ok, true);
   assert.equal(migrated.migratedFrom, 1);
-  assert.equal(migrated.document.schemaVersion, 1);
+  assert.equal(migrated.document.schemaVersion, PROJECT_SCHEMA_VERSION);
+  assert.equal(migrated.document.narration, null);
+  assert.equal(migrated.document.scenes[0].cueTicks, 0);
+  assert.equal(migrated.document.scenes[0].holdTicks, 0);
+  assert.equal(archived.project.narration, null);
+  assert.equal(archived.project.scenes[0].cueTicks, 0);
+  assert.ok(archived.project.scenes[0].objectCues.length > 0);
 
   const invalid = validateProjectDocument({
     schemaVersion: '1',

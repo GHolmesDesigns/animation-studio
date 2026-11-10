@@ -5,20 +5,23 @@
 // Validation collects every problem it can find so an animator can fix the
 // project in one pass, and it never touches the file system.
 
-export const PROJECT_SCHEMA_VERSION = 1;
+export const PROJECT_SCHEMA_VERSION = 2;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
 export const RENDERS_DIR = 'renders';
+export const NARRATION_DIR = 'narration';
 
 export const PROJECT_LIMITS = Object.freeze({
   documentBytes: 4 * 1024 * 1024,
   scenes: 50,
   nameLength: 200,
   errors: 50,
+  narrationBytes: 64 * 1024 * 1024,
 });
 
 const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+const TICKS_PER_FRAME = 20;
 
 /**
  * @typedef {{ code: string, path: string, message: string }} ProjectError
@@ -28,6 +31,16 @@ const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
  * @typedef {{
  *   strokes: ReadonlyArray<AuthoredStrokeTiming>, durationTicks: number,
  * }} AuthoredTiming
+ * @typedef {{ layerId: string, cueTicks: number }} ObjectCue
+ * @typedef {{
+ *   file: string,
+ *   sha256: string,
+ *   sampleRate: number,
+ *   channels: number,
+ *   bitsPerSample: number,
+ *   durationTicks: number,
+ *   durationSamples: number,
+ * }} NarrationRef
  * @typedef {{
  *   status: 'approved',
  *   sceneId: string,
@@ -42,6 +55,9 @@ const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
  *   source: { directory: string, manifest: string, manifestSha256: string },
  *   timing: AuthoredTiming,
  *   approval: SceneApproval,
+ *   cueTicks: number,
+ *   holdTicks: number,
+ *   objectCues: ReadonlyArray<ObjectCue>,
  * }} ProjectSceneRef
  * @typedef {{
  *   schemaVersion: number,
@@ -50,6 +66,7 @@ const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
  *   name: string,
  *   fps: number,
  *   ticksPerSecond: number,
+ *   narration: NarrationRef | null,
  *   scenes: ReadonlyArray<ProjectSceneRef>,
  * }} ProjectDocument
  */
@@ -120,6 +137,12 @@ export function validateProjectDocument(document) {
     fail('field.invalid', '/ticksPerSecond', 'ticksPerSecond must be 600.');
   }
 
+  // Schema 2 fields are required only on the current document shape. Older
+  // versions are accepted here and filled by migrateProjectDocument.
+  if (document.schemaVersion >= 2) {
+    validateNarration(document.narration, fail);
+  }
+
   if (!Array.isArray(document.scenes) || document.scenes.length === 0) {
     fail('field.missing', '/scenes', 'At least one scene is required.');
     return errors;
@@ -164,9 +187,83 @@ export function validateProjectDocument(document) {
 
     validateTiming(scene.timing, `${at}/timing`, fail);
     validateApproval(scene.approval, `${at}/approval`, typeof scene.id === 'string' ? scene.id : String(i), fail);
+    if (document.schemaVersion >= 2) {
+      validateSceneCues(scene, at, fail);
+    }
   });
 
   return errors;
+}
+
+/**
+ * @param {unknown} narration
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validateNarration(narration, fail) {
+  if (narration === null) return;
+  if (!isObject(narration)) {
+    fail('field.invalid', '/narration', 'narration must be null or an object.');
+    return;
+  }
+  if (typeof narration.file !== 'string' || !isSafeRelativeDirectory(narration.file)
+    || !String(narration.file).startsWith(`${NARRATION_DIR}/`)
+    || !String(narration.file).toLowerCase().endsWith('.wav')) {
+    fail('narration.invalid', '/narration/file', `narration.file must be a relative .wav path under "${NARRATION_DIR}/".`);
+  }
+  if (typeof narration.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(narration.sha256)) {
+    fail('narration.invalid', '/narration/sha256', 'narration.sha256 must be a lowercase SHA-256 hex digest.');
+  }
+  if (!Number.isInteger(narration.sampleRate) || /** @type {number} */ (narration.sampleRate) <= 0) {
+    fail('narration.invalid', '/narration/sampleRate', 'sampleRate must be a positive integer.');
+  }
+  if (narration.channels !== 1 && narration.channels !== 2) {
+    fail('narration.invalid', '/narration/channels', 'channels must be 1 or 2.');
+  }
+  if (narration.bitsPerSample !== 16) {
+    fail('narration.invalid', '/narration/bitsPerSample', 'bitsPerSample must be 16.');
+  }
+  if (!Number.isInteger(narration.durationTicks) || /** @type {number} */ (narration.durationTicks) < TICKS_PER_FRAME
+    || /** @type {number} */ (narration.durationTicks) % TICKS_PER_FRAME !== 0) {
+    fail('narration.invalid', '/narration/durationTicks', 'durationTicks must be a positive multiple of one frame.');
+  }
+  if (!Number.isInteger(narration.durationSamples) || /** @type {number} */ (narration.durationSamples) <= 0) {
+    fail('narration.invalid', '/narration/durationSamples', 'durationSamples must be a positive integer.');
+  }
+}
+
+/**
+ * @param {Record<string, unknown>} scene
+ * @param {string} at
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validateSceneCues(scene, at, fail) {
+  if (!Number.isInteger(scene.cueTicks) || /** @type {number} */ (scene.cueTicks) < 0
+    || /** @type {number} */ (scene.cueTicks) % TICKS_PER_FRAME !== 0) {
+    fail('cue.invalid', `${at}/cueTicks`, 'cueTicks must be a non-negative multiple of one frame.');
+  }
+  if (!Number.isInteger(scene.holdTicks) || /** @type {number} */ (scene.holdTicks) < 0
+    || /** @type {number} */ (scene.holdTicks) % TICKS_PER_FRAME !== 0) {
+    fail('cue.invalid', `${at}/holdTicks`, 'holdTicks must be a non-negative multiple of one frame.');
+  }
+  if (!Array.isArray(scene.objectCues)) {
+    fail('field.missing', `${at}/objectCues`, 'objectCues is required.');
+    return;
+  }
+  /** @type {Set<string>} */
+  const seen = new Set();
+  scene.objectCues.forEach((cue, i) => {
+    const cueAt = `${at}/objectCues/${i}`;
+    if (!isObject(cue)) return fail('cue.invalid', cueAt, 'Each object cue must be an object.');
+    if (typeof cue.layerId !== 'string' || !ID.test(cue.layerId)) {
+      fail('cue.invalid', `${cueAt}/layerId`, 'layerId must be a stable identifier.');
+    } else if (seen.has(cue.layerId)) {
+      fail('cue.duplicate', `${cueAt}/layerId`, `Object "${cue.layerId}" has more than one cue.`);
+    } else seen.add(cue.layerId);
+    if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0
+      || /** @type {number} */ (cue.cueTicks) % TICKS_PER_FRAME !== 0) {
+      fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative multiple of one frame.');
+    }
+  });
 }
 
 /**

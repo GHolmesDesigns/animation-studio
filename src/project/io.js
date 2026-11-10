@@ -13,9 +13,10 @@ import { dirname, join, sep } from 'node:path';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { MANIFEST_FILE } from '../scene/handoff-schema.js';
 import { resolveTimeline } from '../scene/timeline.js';
+import { applyCues, deriveObjectCues } from './cues.js';
 import { migrateProjectDocument } from './migrate.js';
 import {
-  PROJECT_FILE, PROJECT_KIND, PROJECT_LIMITS, PROJECT_SCHEMA_VERSION,
+  NARRATION_DIR, PROJECT_FILE, PROJECT_KIND, PROJECT_LIMITS, PROJECT_SCHEMA_VERSION,
   RENDERS_DIR, SCENES_DIR, validateProjectDocument,
 } from './project-schema.js';
 import { authorTiming, timelineFromAuthored } from './timing.js';
@@ -27,11 +28,16 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  * @typedef {import('./project-schema.js').ProjectError} ProjectError
  * @typedef {import('./project-schema.js').SceneApproval} SceneApproval
  * @typedef {import('./project-schema.js').AuthoredTiming} AuthoredTiming
+ * @typedef {import('./project-schema.js').NarrationRef} NarrationRef
+ * @typedef {import('./project-schema.js').ObjectCue} ObjectCue
  * @typedef {{
  *   scene: Scene,
  *   timing: AuthoredTiming,
  *   timeline: Timeline,
  *   approval: SceneApproval,
+ *   cueTicks: number,
+ *   holdTicks: number,
+ *   objectCues: ReadonlyArray<ObjectCue>,
  * }} ProjectScene
  * @typedef {{
  *   schemaVersion: number,
@@ -40,6 +46,8 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  *   fps: number,
  *   ticksPerSecond: number,
  *   directory: string | null,
+ *   narration: NarrationRef | null,
+ *   narrationBytes: Buffer | null,
  *   scenes: ReadonlyArray<ProjectScene>,
  * }} Project
  * @typedef {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }} LoadResult
@@ -63,7 +71,14 @@ export function remasterScene(scene, id, name) {
 /**
  * @param {string} id
  * @param {string} name
- * @param {ReadonlyArray<{ scene: Scene, approval?: SceneApproval, timing?: AuthoredTiming }>} entries
+ * @param {ReadonlyArray<{
+ *   scene: Scene,
+ *   approval?: SceneApproval,
+ *   timing?: AuthoredTiming,
+ *   cueTicks?: number,
+ *   holdTicks?: number,
+ *   objectCues?: ReadonlyArray<ObjectCue>,
+ * }>} entries
  * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
  */
 export function createProject(id, name, entries) {
@@ -79,17 +94,25 @@ export function createProject(id, name, entries) {
       return failed([{ code: 'scene.duplicate-id', path: '/scenes', message: `Scene id "${entry.scene.id}" is used more than once.` }]);
     }
     ids.add(entry.scene.id);
-    const timeline = entry.timing
-      ? timelineFromAuthored(entry.scene, entry.timing)
-      : { ok: /** @type {const} */ (true), timeline: resolveTimeline(entry.scene) };
-    if (!timeline.ok) return failed(timeline.errors);
-    const timing = entry.timing ?? authorTiming(timeline.timeline);
+    const holdTicks = entry.holdTicks ?? 0;
+    const seedTiming = entry.timing ?? authorTiming(resolveTimeline(entry.scene));
+    const objectCues = entry.objectCues ?? deriveObjectCues(entry.scene, seedTiming);
+    const applied = applyCues(entry.scene, objectCues, holdTicks);
+    if (!applied.ok) return failed(applied.errors);
     const approval = entry.approval ?? /** @type {SceneApproval} */ ({ status: 'unapproved' });
     if (approval.status === 'approved') {
       const check = checkApprovalMatchesScene(approval, entry.scene);
       if (check.length > 0) return failed(check);
     }
-    scenes.push({ scene: entry.scene, timing, timeline: timeline.timeline, approval });
+    scenes.push({
+      scene: entry.scene,
+      timing: applied.timing,
+      timeline: applied.timeline,
+      approval,
+      cueTicks: entry.cueTicks ?? 0,
+      holdTicks,
+      objectCues,
+    });
   }
   return {
     ok: true,
@@ -100,6 +123,8 @@ export function createProject(id, name, entries) {
       fps: 30,
       ticksPerSecond: 600,
       directory: null,
+      narration: null,
+      narrationBytes: null,
       scenes,
     }),
   };
@@ -153,7 +178,45 @@ export function saveProject(directory, project) {
           durationTicks: entry.timing.durationTicks,
         },
         approval: cloneApproval(entry.approval),
+        cueTicks: entry.cueTicks,
+        holdTicks: entry.holdTicks,
+        objectCues: entry.objectCues.map((c) => ({ layerId: c.layerId, cueTicks: c.cueTicks })),
       });
+    }
+
+    /** @type {NarrationRef | null} */
+    let narration = project.narration;
+    if (narration !== null) {
+      mkdirSync(join(root, NARRATION_DIR), { recursive: true });
+      const dest = join(root, ...narration.file.split('/'));
+      const bytes = project.narrationBytes ?? (
+        existsSync(dest) ? readFileSync(dest) : null
+      );
+      if (bytes === null && project.directory !== null) {
+        const fromPrev = join(project.directory, ...narration.file.split('/'));
+        if (existsSync(fromPrev)) {
+          cpSync(fromPrev, dest);
+        }
+      } else if (bytes !== null) {
+        writeFileSync(dest, bytes);
+      }
+      if (!existsSync(dest)) {
+        return failed([{
+          code: 'narration.missing',
+          path: '/narration/file',
+          message: `Narration file "${narration.file}" could not be written.`,
+        }]);
+      }
+      const written = readFileSync(dest);
+      const digest = createHash('sha256').update(written).digest('hex');
+      if (digest !== narration.sha256) {
+        return failed([{
+          code: 'narration.changed',
+          path: '/narration/sha256',
+          message: 'Narration bytes do not match the saved digest.',
+        }]);
+      }
+      narration = { ...narration };
     }
 
     /** @type {ProjectDocument} */
@@ -164,6 +227,7 @@ export function saveProject(directory, project) {
       name: project.name,
       fps: 30,
       ticksPerSecond: 600,
+      narration,
       scenes: sceneRefs,
     };
     const schemaErrors = validateProjectDocument(document);
@@ -286,6 +350,9 @@ export function loadProject(directory) {
         return failed(check.map((e) => ({ ...e, path: e.path.startsWith('/approval') ? `/scenes/${i}${e.path}` : e.path })));
       }
     }
+    const objectCues = ref.objectCues.length > 0
+      ? ref.objectCues.map((c) => ({ layerId: c.layerId, cueTicks: c.cueTicks }))
+      : deriveObjectCues(scene, ref.timing);
     scenes.push({
       scene,
       timing: {
@@ -294,7 +361,49 @@ export function loadProject(directory) {
       },
       timeline: timed.timeline,
       approval: cloneApproval(ref.approval),
+      cueTicks: ref.cueTicks,
+      holdTicks: ref.holdTicks,
+      objectCues,
     });
+  }
+
+  /** @type {NarrationRef | null} */
+  let narration = document.narration;
+  /** @type {Buffer | null} */
+  let narrationBytes = null;
+  if (narration !== null) {
+    const wavPath = join(root, ...narration.file.split('/'));
+    if (!existsSync(wavPath)) {
+      return failed([{
+        code: 'narration.missing',
+        path: '/narration/file',
+        message: `Required narration file "${narration.file}" is missing.`,
+      }]);
+    }
+    try {
+      narrationBytes = readFileSync(wavPath);
+    } catch {
+      return failed([{
+        code: 'narration.unreadable',
+        path: '/narration/file',
+        message: `Narration file "${narration.file}" could not be read.`,
+      }]);
+    }
+    if (narrationBytes.byteLength > PROJECT_LIMITS.narrationBytes) {
+      return failed([{
+        code: 'limit.exceeded',
+        path: '/narration',
+        message: `Narration is larger than ${PROJECT_LIMITS.narrationBytes} bytes.`,
+      }]);
+    }
+    const digest = createHash('sha256').update(narrationBytes).digest('hex');
+    if (digest !== narration.sha256) {
+      return failed([{
+        code: 'narration.changed',
+        path: '/narration/sha256',
+        message: 'Narration file no longer matches the saved project (hash mismatch).',
+      }]);
+    }
   }
 
   return {
@@ -306,13 +415,15 @@ export function loadProject(directory) {
       fps: document.fps,
       ticksPerSecond: document.ticksPerSecond,
       directory: root,
+      narration,
+      narrationBytes,
       scenes,
     }),
   };
 }
 
 /**
- * Replace one scene's stroke plan and re-author timing from the engine.
+ * Replace one scene's stroke plan and re-apply its authored cues and hold.
  * @param {Project} project
  * @param {string} sceneId
  * @param {Scene} scene
@@ -327,15 +438,34 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
   if (scene.id !== sceneId) {
     return failed([{ code: 'scene.identity', path: '/scenes', message: `Revised scene id must stay "${sceneId}".` }]);
   }
-  const timeline = resolveTimeline(scene);
-  const timing = authorTiming(timeline);
-  const nextApproval = approval ?? project.scenes[index].approval;
+  const previous = project.scenes[index];
+  // Keep cues that still name a layer in the revised scene; fill any new layers
+  // from the engine's natural starts so a draw-order edit does not wipe timing.
+  const natural = deriveObjectCues(scene, authorTiming(resolveTimeline(scene)));
+  const kept = new Map(previous.objectCues
+    .filter((c) => scene.layers.some((l) => l.id === c.layerId))
+    .map((c) => [c.layerId, c.cueTicks]));
+  const objectCues = natural.map((c) => ({
+    layerId: c.layerId,
+    cueTicks: kept.has(c.layerId) ? /** @type {number} */ (kept.get(c.layerId)) : c.cueTicks,
+  }));
+  const applied = applyCues(scene, objectCues, previous.holdTicks);
+  if (!applied.ok) return failed(applied.errors);
+  const nextApproval = approval ?? previous.approval;
   if (nextApproval.status === 'approved') {
     const check = checkApprovalMatchesScene(nextApproval, scene);
     if (check.length > 0) return failed(check);
   }
   const scenes = project.scenes.map((entry, i) => (i === index
-    ? { scene, timing, timeline, approval: cloneApproval(nextApproval) }
+    ? {
+      scene,
+      timing: applied.timing,
+      timeline: applied.timeline,
+      approval: cloneApproval(nextApproval),
+      cueTicks: previous.cueTicks,
+      holdTicks: previous.holdTicks,
+      objectCues,
+    }
     : entry));
   return {
     ok: true,
@@ -465,9 +595,11 @@ function cloneApproval(approval) {
  * @returns {T}
  */
 function deepFreeze(value) {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)
+    || ArrayBuffer.isView(value)) {
+    return value;
   }
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
   return value;
 }
