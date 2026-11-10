@@ -33,8 +33,8 @@ _GHolmes Designs/_Projects/_GHD/2026/03 - October/
 | Scene 003 approved still | `Animation Cells/1920x1080_The_Spine_Week_01-003.png` | PNG, 1920×1080 | Approved | Prepared components: `003a.png` through `003d.png`. |
 | Scene 004 approved still | `Animation Cells/1920x1080_The_Spine_Week_01-004.png` | PNG, 1920×1080 | Approved | Prepared components: `004a.png` through `004e.png`. |
 | Scene 005 approved still | `Animation Cells/1920x1080_The_Spine_Week_01-005.png` | PNG, 1920×1080 | Approved | Prepared components: `005a.png` through `005d.png`. |
-| Flattened draw-order challenge | `Animation Cells/1920x1080_The_Spine_Week_01-005a.png` | flattened PNG with transparency, 1920×1001 | Approved | The character, laptop, desk, and overlapping loose cards share one flattened input. Preserve the full scene 005 still as the fidelity reference. |
-| Narration handoff | `Narration handoff - 003.wav` | uncompressed PCM, 44.1 kHz, stereo, 16-bit | Verified | Duration is `00:00:32:26`; SHA-256: `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D`. FFprobe 9.0.2 verified the duration and stream format. |
+| Flattened draw-order challenge | `Animation Cells/1920x1080_The_Spine_Week_01-005a.png` | flattened PNG with transparency, 1913×969 | Approved | Observed on disk as 1913×969 (SHA-256 `DF0CAE9DC2F50D21517227D1F9D6FF5394B2A18B9ADAB80EB70B9E7765F87761`); earlier 1920×1001 note was wrong. The character, laptop, desk, and overlapping loose cards share one flattened input. Preserve the full scene 005 still as the fidelity reference. |
+| Narration handoff | `Narration handoff - 003.wav` | uncompressed PCM, 44.1 kHz, stereo, 16-bit | Pending (file missing) | Manifest SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` was verified during C001; the file was not found under the Week 1 root during C010. An MP4-extracted excerpt recovers duration `00:00:32:26` but a different hash and cannot count as this handoff Pass. |
 
 The source video remains the narration authority for this baseline. The corrected narration WAV matches the approved excerpt duration and format, and the production reviewer approved the three cue references below on 2026-11-10.
 
@@ -73,12 +73,12 @@ The cue and path-group names above are approved for the revision comparison.
 
 | Capability | Existing input or tool | Reuse status |
 | --- | --- | --- |
-| Layered artwork preparation | Week 1 PSD plus prepared transparent PNG components | Verified input; import behavior pending implementation |
-| Flattened artwork proposal | Scene `005a.png`, with `005.png` as the approved final-frame reference | Verified input; trace proposal pending implementation |
+| Layered artwork preparation | Week 1 PSD plus prepared transparent PNG components | Verified; C010 prepared scenes 003–005 with stacking intact and empty paths |
+| Flattened artwork proposal | Scene `005a.png`, with `005.png` as the approved final-frame reference | Verified input; C010 proposal is **not production-approvable** (812 paths, 421 unresolved regions) |
 | Existing draw sequence | The approved MP4, scene timecodes, and visible hand-following draw | Verified reference; editable path data not found |
 | Media inspection | System-installed FFmpeg/FFprobe 9.0.2 | Verified locally for duration, streams, dimensions, frame rate, audio format, and cue inspection |
-| Narration source | AAC audio embedded in the approved MP4 plus corrected `Narration handoff - 003.wav` | Verified; cue references approved |
-| Existing-workflow revision timing | Not yet measured; run only when the pilot workflow is ready for the matched comparison | **Pending** |
+| Narration source | AAC audio embedded in the approved MP4 plus corrected `Narration handoff - 003.wav` | Cue references approved; handoff WAV missing on disk at C010 (see table above) |
+| Existing-workflow revision timing | Not yet measured; blocked until the pilot side can finish an approved editable baseline | **Pending** |
 | Full production timing | No trustworthy historical log exists; do not recreate completed work solely to manufacture one | Deferred to the next real production project |
 
 ## Approval and baseline gates
@@ -86,10 +86,12 @@ The cue and path-group names above are approved for the revision comparison.
 | Gate | Required evidence | Current state |
 | --- | --- | --- |
 | Manifest walk-through | Reviewer confirms the source root, three stills, embedded narration, cue points, and revision brief. | **Approved** |
-| Narration handoff | Corrected `00:00:32:26` WAV and reviewer-approved cue-to-phrase entries. | **Pass** — WAV verified and cue references approved. |
+| Narration handoff | Corrected `00:00:32:26` WAV and reviewer-approved cue-to-phrase entries. | **Pending** — cue-to-phrase approvals stand; the named WAV was missing at C010 evaluation and cannot count as a Pass until restored. |
 | Motion rubric | Reviewer accepts the rubric in `comparison-scorecard.md`. | **Approved** |
 | Improvement target | Reviewer accepts 20% less active revision time as the first comparison target. | **Approved** |
-| Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Pending** |
-| Prospective production timing | On the next real project, record preparation, timing, cleanup, revision, and render wait as the work naturally occurs. | Deferred; does not block the first revision comparison |
+| Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Fail / incomplete** — pilot first cut blocked on path review; neither workflow produced a revised cut or active-time totals. See `comparison-scorecard.md` and decision 0012. |
+| Production-sample path proposal | Real `005a` proposal must be approvable after a production-acceptable review. | **Fail** — 421 unresolved regions; approval refused. |
+| Prospective production timing | On the next real project, record preparation, timing, cleanup, revision, and render wait as the work naturally occurs. | Deferred; does not replace the failed matched comparison |
+| Next trial shape | Document whether to run a second project, targeted retest, or narrower prepared-art pilot. | **Decided** — narrower prepared-art pilot first (decision 0012). No second full production project yet. |
 
-No pending row may be marked as a pass or used to approve the pilot.
+No pending or failed row may be marked as a pass or used to approve the pilot.
