@@ -102,7 +102,7 @@ function cmdFinalize(args) {
 
   // 1. QA first: a version is only ever assigned to work that has passed.
   console.log('Running QA gate (npm run qa)...');
-  const qa = spawnSync('npm', ['run', '--silent', 'qa'], { cwd: ROOT, stdio: 'inherit' });
+  const qa = spawnSync('npm', ['run', '--silent', 'qa'], { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
   if (qa.status !== 0) fail('QA failed. No version assigned. Fix the failures and run finalize again.');
 
   // 2. Latest base, then rebase, so the number is computed from what is actually released.
