@@ -2,6 +2,7 @@
 import { setObjectCue, setSceneCue, setSceneHold } from './cues.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
 import { importNarration, narrationOverrun } from './narration.js';
+import { freezeRenderSnapshot, preflightFreeze } from './snapshot.js';
 
 export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project folder, or create one from prepared scenes.';
 
@@ -10,6 +11,9 @@ export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project f
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {import('./project-schema.js').ProjectError} ProjectError
  * @typedef {import('./project-schema.js').SceneApproval} SceneApproval
+ * @typedef {import('./snapshot-schema.js').ExportSettings} ExportSettings
+ * @typedef {import('./snapshot-schema.js').FontPin} FontPin
+ * @typedef {import('./snapshot-schema.js').SnapshotError} SnapshotError
  * @typedef {import('../scene/import-prepared-scene.js').Scene} Scene
  */
 
@@ -21,7 +25,7 @@ export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project f
 export class ProjectSession {
   /** @type {Project | null} */
   #project = null;
-  /** @type {{ directory?: string, errors: ProjectError[] } | null} */
+  /** @type {{ directory?: string, errors: ReadonlyArray<ProjectError | SnapshotError> } | null} */
   #lastFailure = null;
 
   /**
@@ -141,6 +145,50 @@ export class ProjectSession {
    */
   setObjectCue(sceneId, layerId, cueTicks) {
     return this.#editProject((project) => setObjectCue(project, sceneId, layerId, cueTicks));
+  }
+
+  /**
+   * List blockers that would prevent freezing a final snapshot. Does not write.
+   * @param {ReadonlyArray<FontPin>} [fonts]
+   */
+  preflightFreeze(fonts = []) {
+    if (this.#project === null) {
+      const errors = [{ code: 'project.none', path: '', message: 'No project is open to freeze.' }];
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    const errors = preflightFreeze(this.#project, fonts);
+    if (errors.length > 0) {
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    this.#lastFailure = null;
+    return { ok: /** @type {const} */ (true), errors: /** @type {SnapshotError[]} */ ([]) };
+  }
+
+  /**
+   * Freeze a self-contained read-only snapshot beside the project. The editable
+   * project is left exactly as it was; a failed freeze reports named blockers.
+   * @param {string} snapshotId
+   * @param {{ fonts?: ReadonlyArray<FontPin>, export?: Partial<ExportSettings> }} [options]
+   */
+  freeze(snapshotId, options = {}) {
+    if (this.#project === null) {
+      const errors = [{ code: 'project.none', path: '', message: 'No project is open to freeze.' }];
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    const before = this.#project;
+    const result = freezeRenderSnapshot(this.#project, snapshotId, options);
+    if (!result.ok) {
+      this.#lastFailure = { errors: result.errors };
+      // Freeze never replaces the open project, success or failure.
+      this.#project = before;
+      return result;
+    }
+    this.#lastFailure = null;
+    this.#project = before;
+    return result;
   }
 
   /**
