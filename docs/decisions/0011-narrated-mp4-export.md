@@ -26,3 +26,13 @@ Card C009 asks the studio to export one playable 1920×1080, 30 fps H.264 MP4 wi
 - CI and local `npm run qa` require FFmpeg on `PATH`.
 - Adding codecs, chunking, or cloud workers needs a new decision; this card stays single-process 1080p30.
 - `docs/licenses.md` records the FFmpeg runtime requirement; no npm encoder package is introduced.
+
+## Addendum (C012): stream frames to FFmpeg instead of staging a raw file
+
+Date: 2026-11-10
+
+Item 5 described FFmpeg reading a raw RGBA input file. That staging file was built from one in-memory buffer holding every frame, and Node caps a buffer at 2 GiB, so any cut longer than 258 frames at 1920×1080 failed (about 8.6 seconds). The pilot excerpt is 986 frames, and a raw file for it would be about 8.2 GB.
+
+Decision: the exporter composes each frame with `composeExportFrame` on demand and pipes it to `ffmpeg -f rawvideo -i pipe:0` with backpressure. Memory stays at about one frame whatever the length of the cut, and no raw file is written. Nothing else in this record changes: the frame source, scaling, encoder settings, visual tolerance, hash checks, and atomic publish are as decided above. The encoder time limit stays at 300 seconds; a 986-frame cut encodes in about 15 seconds on the development machine.
+
+Measured on 2026-11-10 with the two-scene fixture cut: 696 frames peaked at about 137 MiB and 986 frames at about 147 MiB. The old code failed the 986-frame cut after allocating about 7.9 GiB.
