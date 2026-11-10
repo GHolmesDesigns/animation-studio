@@ -7,7 +7,7 @@ import { readPngHeader } from './png.js';
 
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
- * @typedef {{ id: string, name: string, file: string, width: number, height: number, stackIndex: number }} SceneLayer
+ * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number }} SceneLayer
  * @typedef {{ id: string, layerId: string, type: 'polyline', pass: 'ink'|'fill'|'shading', colorRole: string, color: string, points: ReadonlyArray<readonly [number, number]>, drawIndex: number }} ScenePath
  * @typedef {{
  *   schemaVersion: 1, id: string, name: string,
@@ -102,9 +102,10 @@ export function importPreparedScene(directory) {
 
   /**
    * @param {string} file @param {string} at @param {string} what
+   * @param {number} expectedWidth @param {number} expectedHeight
    * @returns {{ width: number, height: number } | null}
    */
-  const checkImage = (file, at, what) => {
+  const checkImage = (file, at, what, expectedWidth, expectedHeight) => {
     const read = readInside(root, file, LIMITS.componentBytes);
     if (!read.ok) {
       const reason = { missing: 'is missing from the handoff folder', outside: 'resolves outside the handoff folder', 'too-large': `is larger than ${LIMITS.componentBytes} bytes`, unreadable: 'could not be read' }[read.code];
@@ -116,19 +117,20 @@ export function importPreparedScene(directory) {
       errors.push({ code: 'layer.file-invalid', path: at, message: `${what} "${file}" is not a usable PNG: ${png.reason}.` });
       return null;
     }
-    if (png.width !== width || png.height !== height) {
-      errors.push({ code: 'layer.size-mismatch', path: at, message: `${what} "${file}" is ${png.width}×${png.height} but the canvas is ${width}×${height}.` });
+    if (png.width !== expectedWidth || png.height !== expectedHeight) {
+      errors.push({ code: 'layer.size-mismatch', path: at, message: `${what} "${file}" is ${png.width}×${png.height} but ${expectedWidth === width && expectedHeight === height ? 'the canvas' : 'its bounds'} is ${expectedWidth}×${expectedHeight}.` });
       return null;
     }
     return { width: png.width, height: png.height };
   };
 
-  const reference = checkImage(manifest.reference.file, '/reference/file', 'Approved reference still');
+  const reference = checkImage(manifest.reference.file, '/reference/file', 'Approved reference still', width, height);
   /** @type {SceneLayer[]} */
   const layers = [];
   manifest.layers.forEach((/** @type {any} */ layer, /** @type {number} */ i) => {
-    const size = checkImage(layer.file, `/layers/${i}/file`, `Layer "${layer.id}" image`);
-    if (size) layers.push({ id: layer.id, name: layer.name, file: layer.file, width: size.width, height: size.height, stackIndex: i });
+    const bounds = layer.bounds ?? { x: 0, y: 0, width, height };
+    const size = checkImage(layer.file, `/layers/${i}/file`, `Layer "${layer.id}" image`, bounds.width, bounds.height);
+    if (size) layers.push({ id: layer.id, name: layer.name, file: layer.file, width: size.width, height: size.height, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, stackIndex: i });
   });
   if (errors.length > 0 || reference === null) return failed(errors);
 
@@ -188,7 +190,7 @@ export function summarizeScene(scene) {
     name: scene.name,
     canvas: scene.canvas,
     reference: scene.reference,
-    layers: scene.layers.map((l) => ({ id: l.id, name: l.name, stackIndex: l.stackIndex, file: l.file })),
+    layers: scene.layers.map((l) => ({ id: l.id, name: l.name, stackIndex: l.stackIndex, file: l.file, bounds: l.bounds })),
     paths: scene.drawOrder.map((id) => {
       const p = /** @type {ScenePath} */ (byId.get(id));
       return { id: p.id, layerId: p.layerId, pass: p.pass, colorRole: p.colorRole, color: p.color, drawIndex: p.drawIndex, points: p.points.length };

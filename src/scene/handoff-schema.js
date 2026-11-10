@@ -126,6 +126,7 @@ export function validateManifest(manifest) {
       if (typeof layer.file !== 'string' || !isSafeRelativeFile(layer.file)) {
         fail('layer.file-invalid', `${at}/file`, 'Layer file must be a relative path inside the handoff folder.');
       }
+      if (layer.bounds !== undefined) validateBounds(layer.bounds, `${at}/bounds`, String(layer.id), width, height, fail);
     });
   }
 
@@ -202,5 +203,27 @@ function validatePoints(p, at, width, height, fail) {
     if (width > 0 && height > 0 && (pt[0] < 0 || pt[0] > width || pt[1] < 0 || pt[1] > height)) {
       return fail('path.out-of-bounds', `${at}/points/${i}`, `Path "${label}" point ${i} lies outside the ${width}×${height} canvas.`);
     }
+  }
+}
+
+/**
+ * A layer's placement on the canvas. Optional: a layer without bounds covers the whole canvas.
+ * @param {unknown} bounds
+ * @param {string} at
+ * @param {string} label
+ * @param {number} width
+ * @param {number} height
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validateBounds(bounds, at, label, width, height, fail) {
+  if (!isObject(bounds)) return fail('field.invalid', at, `Layer "${label}" bounds must be {x, y, width, height}.`);
+  const { x, y, width: w, height: h } = bounds;
+  if (![x, y, w, h].every((n) => Number.isInteger(n))) {
+    return fail('field.invalid', at, `Layer "${label}" bounds x, y, width and height must be integers.`);
+  }
+  const [bx, by, bw, bh] = /** @type {number[]} */ ([x, y, w, h]);
+  if (bw < 1 || bh < 1) return fail('field.invalid', at, `Layer "${label}" bounds must have a positive width and height.`);
+  if (width > 0 && height > 0 && (bx < 0 || by < 0 || bx + bw > width || by + bh > height)) {
+    fail('layer.out-of-bounds', at, `Layer "${label}" bounds (${bx}, ${by}, ${bw}×${bh}) do not fit inside the ${width}×${height} canvas.`);
   }
 }
