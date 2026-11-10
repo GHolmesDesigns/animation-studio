@@ -23,3 +23,11 @@ export {
   engineIdentity, preflightFreeze, freezeRenderSnapshot, loadRenderSnapshot,
   buildInputIdentities,
 } from './snapshot.js';
+export {
+  DECODED_FRAME_MAX_CHANNEL_DELTA, DECODED_FRAME_MAX_MEAN_ABS_ERROR,
+  composeExportFrame, cueProjectFrame, exportFrameCount, fitToExportSize,
+  measureDecodedTolerance, rawFrameSha256, resolveSceneFrame, scaleNearest,
+  snapshotMixPlan,
+} from './export-compose.js';
+export { exportNarratedMp4, exportSnapshotDirectory, decodeMp4FrameRgb } from './export-mp4.js';
+export { resolveBinary, probeMedia } from './export-ffmpeg.js';
