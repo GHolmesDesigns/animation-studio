@@ -1,6 +1,6 @@
 # Pilot comparison scorecard
 
-Sample: The Spine Week 1, scenes 003–005, source `00:23.700`–`00:56.567`
+Sample: The Spine Week 1, scenes 003–005, source `00:00:23:21`–`00:00:56:17` at 30 fps (`HH:MM:SS:FF`)
 
 Revision: scene 005 starts 45 frames later; foreground-card path group draws before the laptop outline
 
