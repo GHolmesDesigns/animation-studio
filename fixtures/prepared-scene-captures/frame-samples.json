@@ -1,0 +1,38 @@
+{
+  "scene": "fixtures/prepared-scene",
+  "fps": 30,
+  "ticksPerSecond": 600,
+  "durationFrames": 348,
+  "samples": [
+    {
+      "name": "start",
+      "frame": 0,
+      "note": "Before the first mark: a blank page.",
+      "file": "frame-0000-start.png"
+    },
+    {
+      "name": "during-stroke",
+      "frame": 100,
+      "note": "Partway through the laptop screen outline.",
+      "file": "frame-0100-during-stroke.png"
+    },
+    {
+      "name": "pen-lift",
+      "frame": 66,
+      "note": "The desk edge is finished and the pen is lifted before the laptop screen.",
+      "file": "frame-0066-pen-lift.png"
+    },
+    {
+      "name": "stacking",
+      "frame": 330,
+      "note": "The card fill is being drawn last but paints beneath the card outlines.",
+      "file": "frame-0330-stacking.png"
+    },
+    {
+      "name": "scene-end",
+      "frame": 348,
+      "note": "Every stroke complete.",
+      "file": "frame-0348-scene-end.png"
+    }
+  ]
+}
