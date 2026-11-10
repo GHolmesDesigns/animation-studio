@@ -19,20 +19,35 @@ export class ScenePlayer {
   #scene = null;
   /** @type {import('./timeline.js').Timeline | null} */
   #timeline = null;
+  /** @type {object | null} */
+  #lineage = null;
   #ticks = 0;
   #playing = false;
 
-  /** @param {{ scene: import('./import-prepared-scene.js').Scene | null }} session a SceneSession */
+  /** @param {{ scene: import('./import-prepared-scene.js').Scene | null, lineage?: object }} session a SceneSession, or an editor whose scene changes while the work stays the same */
   constructor(session) {
     this.#session = session;
   }
 
-  /** Follow the session: a new open scene gets a fresh timeline and a playhead at 0. */
+  /**
+   * Follow the session: a newly opened scene gets a fresh timeline and a playhead at 0.
+   * A session that edits the open scene (a stroke editor) keeps one `lineage` across
+   * its edits, so the playhead stays where the animator left it and only the drawing
+   * changes; the playhead is held at the end if the edit made the scene shorter.
+   */
   #sync() {
     const scene = this.#session.scene;
     if (scene === this.#scene) return;
+    const lineage = scene === null ? null : (this.#session.lineage ?? scene);
+    const sameWork = lineage !== null && lineage === this.#lineage;
     this.#scene = scene;
+    this.#lineage = lineage;
     this.#timeline = scene === null ? null : resolveTimeline(scene);
+    if (sameWork && this.#timeline !== null) {
+      this.#ticks = Math.min(this.#ticks, this.#timeline.durationTicks);
+      if (this.#ticks >= this.#timeline.durationTicks) this.#playing = false;
+      return;
+    }
     this.#ticks = 0;
     this.#playing = false;
   }
