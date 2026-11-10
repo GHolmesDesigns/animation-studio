@@ -1,0 +1,348 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildPcmWav, importPreparedScene, TICKS_PER_FRAME } from '../scene/index.js';
+import { encodePng } from '../scene/testing/png-encode.js';
+import {
+  DECODED_FRAME_MAX_CHANNEL_DELTA, DECODED_FRAME_MAX_MEAN_ABS_ERROR,
+  ProjectPreview, ProjectSession, RENDERS_DIR, composeExportFrame, cueProjectFrame,
+  decodeMp4FrameRgb, exportFrameCount, exportNarratedMp4, loadRenderSnapshot,
+  measureDecodedTolerance, rawFrameSha256, remasterScene, resolveBinary,
+} from './index.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
+const cleanup = (dir) => rmSync(dir, { recursive: true, force: true });
+
+const FFMPEG = resolveBinary('ffmpeg');
+const FFPROBE = resolveBinary('ffprobe');
+
+/** @returns {{ sceneA: import('../scene/import-prepared-scene.js').Scene, sceneB: import('../scene/import-prepared-scene.js').Scene }} */
+function twoScenes() {
+  const base = importPreparedScene(FIXTURE);
+  assert.equal(base.ok, true, JSON.stringify(base.errors));
+  return {
+    sceneA: remasterScene(base.scene, 'scn_intro', 'Intro'),
+    sceneB: remasterScene(base.scene, 'scn_middle', 'Middle'),
+  };
+}
+
+/** @param {import('../scene/import-prepared-scene.js').Scene} scene */
+function approve(scene) {
+  return /** @type {const} */ ({
+    status: 'approved',
+    sceneId: scene.id,
+    sourceSha256: createHash('sha256').update('fixture-source').digest('hex'),
+    paths: scene.paths.map((p) => ({
+      ...p,
+      points: p.points.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])),
+    })),
+    drawOrder: [...scene.drawOrder],
+    reviewedRegions: [{ id: 'reg_overlap', note: 'Checked the card junction.' }],
+    revision: 1,
+  });
+}
+
+/**
+ * Tiny one-stroke scene so encode tests stay fast (a few frames, still 1080p out).
+ * @param {string} parent
+ * @param {string} sceneId
+ */
+function writeShortScene(parent, sceneId) {
+  const dir = join(parent, sceneId);
+  mkdirSync(join(dir, 'layers'), { recursive: true });
+  const w = 320;
+  const h = 180;
+  const ink = new Uint8Array(w * h * 4);
+  writeFileSync(join(dir, 'reference.png'), encodePng(ink, w, h));
+  writeFileSync(join(dir, 'layers', 'mark.png'), encodePng(ink, w, h));
+  const handoff = {
+    schemaVersion: 1,
+    sceneId,
+    name: 'Short mark',
+    canvas: { width: w, height: h },
+    colorRoles: { 'ink.primary': '#1F2933' },
+    reference: { file: 'reference.png' },
+    layers: [{ id: 'lyr_mark', name: 'Mark', file: 'layers/mark.png' }],
+    paths: [{
+      id: 'pth_mark',
+      layerId: 'lyr_mark',
+      type: 'polyline',
+      pass: 'ink',
+      colorRole: 'ink.primary',
+      // ~50 px → about 10 frames at 150 px/s.
+      points: [[40, 90], [90, 90]],
+    }],
+    drawOrder: ['pth_mark'],
+  };
+  writeFileSync(join(dir, 'handoff.json'), JSON.stringify(handoff, null, 2));
+  const imported = importPreparedScene(dir);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  return imported.scene;
+}
+
+/** Short narrated two-scene project frozen for encode tests. */
+function frozenShortCut() {
+  const root = mkdtempSync(join(tmpdir(), 'export-short-'));
+  const sceneA = remasterScene(writeShortScene(root, 'src_a'), 'scn_a', 'A');
+  const sceneB = remasterScene(writeShortScene(root, 'src_b'), 'scn_b', 'B');
+  const projectDir = join(root, 'project');
+  mkdirSync(projectDir);
+
+  const wavPath = join(root, 'vo.wav');
+  // Cover both scenes with a little overrun so the hold-after-video path is exercised.
+  writeFileSync(wavPath, buildPcmWav({ durationTicks: 40 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
+
+  const session = new ProjectSession();
+  assert.equal(session.create('prj_export', 'Export fixture', [
+    { scene: sceneA, approval: approve(sceneA) },
+    { scene: sceneB, approval: approve(sceneB) },
+  ]).ok, true);
+  assert.equal(session.importNarration(wavPath).ok, true);
+  assert.equal(session.setSceneCue('scn_a', 0).ok, true);
+  assert.equal(session.setSceneHold('scn_a', TICKS_PER_FRAME).ok, true);
+  assert.equal(session.setSceneCue('scn_b', 15 * TICKS_PER_FRAME).ok, true);
+  assert.equal(session.setObjectCue('scn_b', 'lyr_mark', 0).ok, true);
+  assert.equal(session.save(projectDir).ok, true);
+  const frozen = session.freeze('cut_export');
+  assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+  return { root, session, projectDir, snapshot: frozen.snapshot, snapshotDir: join(projectDir, RENDERS_DIR, 'cut_export') };
+}
+
+/** Longer fixture-based freeze for cue parity (raw frames only). */
+function frozenFixtureCut() {
+  const { sceneA, sceneB } = twoScenes();
+  const dir = mkdtempSync(join(tmpdir(), 'export-fix-'));
+  const wavPath = join(dir, 'vo.wav');
+  writeFileSync(wavPath, buildPcmWav({ durationTicks: 600 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
+  const session = new ProjectSession();
+  assert.equal(session.create('prj_cut', 'Cue cut', [
+    { scene: sceneA, approval: approve(sceneA) },
+    { scene: sceneB, approval: approve(sceneB) },
+  ]).ok, true);
+  assert.equal(session.importNarration(wavPath).ok, true);
+  assert.equal(session.setSceneCue('scn_intro', 0).ok, true);
+  assert.equal(session.setSceneHold('scn_intro', 2 * TICKS_PER_FRAME).ok, true);
+  assert.equal(session.setSceneCue('scn_middle', 200 * TICKS_PER_FRAME).ok, true);
+  assert.equal(session.setObjectCue('scn_middle', 'lyr_cards', TICKS_PER_FRAME).ok, true);
+  assert.equal(session.save(dir).ok, true);
+  const frozen = session.freeze('cut_cues');
+  assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+  return { dir, session, snapshot: frozen.snapshot, snapshotDir: join(dir, RENDERS_DIR, 'cut_cues') };
+}
+
+test('ffmpeg and ffprobe are available for export tests', () => {
+  assert.ok(FFMPEG, 'ffmpeg must be on PATH (or FFMPEG_PATH) for C009 export tests');
+  assert.ok(FFPROBE, 'ffprobe must be on PATH (or FFPROBE_PATH) for C009 export tests');
+});
+
+test('raw export frames match preview at agreed cues within one frame and hash stably', () => {
+  const { dir, snapshot } = frozenFixtureCut();
+  try {
+    const project = {
+      scenes: snapshot.scenes,
+      narration: snapshot.document.narration,
+    };
+    const introPreview = new ProjectPreview(/** @type {any} */ (project), 'scn_intro');
+    const middlePreview = new ProjectPreview(/** @type {any} */ (project), 'scn_middle');
+
+    const samples = [
+      { name: 'beginning', projectFrame: 0, preview: introPreview, local: 0 },
+      {
+        name: 'scene transition',
+        projectFrame: cueProjectFrame(snapshot.scenes[1].cueTicks),
+        preview: middlePreview,
+        local: 0,
+      },
+      {
+        name: 'object cue',
+        projectFrame: cueProjectFrame(snapshot.scenes[1].cueTicks + snapshot.scenes[1].objectCues[0].cueTicks),
+        preview: middlePreview,
+        local: cueProjectFrame(snapshot.scenes[1].objectCues[0].cueTicks),
+      },
+      {
+        name: 'ending hold',
+        projectFrame: exportFrameCount(snapshot) - 1,
+        preview: middlePreview,
+        local: null,
+      },
+    ];
+
+    /** @type {Map<string, string>} */
+    const hashes = new Map();
+    for (const sample of samples) {
+      const composed = composeExportFrame(snapshot, sample.projectFrame);
+      assert.equal(composed.output.width, 1920);
+      assert.equal(composed.output.height, 1080);
+      const hash = rawFrameSha256(composed.output);
+      hashes.set(sample.name, hash);
+
+      if (sample.local !== null) {
+        sample.preview.seek(sample.local);
+        const preview = sample.preview.render();
+        assert.ok(preview);
+        // Exact match on the scene-sized source; export is a deterministic 6× scale.
+        assert.equal(
+          createHash('sha256').update(composed.source.data).digest('hex'),
+          createHash('sha256').update(preview.data).digest('hex'),
+          `${sample.name}: export source must equal preview`,
+        );
+      }
+    }
+
+    // Re-compose: fixed-environment hashes are stable.
+    for (const sample of samples) {
+      const again = rawFrameSha256(composeExportFrame(snapshot, sample.projectFrame).output);
+      assert.equal(again, hashes.get(sample.name), `${sample.name} hash must be stable`);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('exported MP4 plays with video and voiceover at 1920×1080 30 fps', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut();
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    const result = await exportNarratedMp4(snapshot, out);
+    assert.equal(result.ok, true, JSON.stringify(result.errors));
+    assert.equal(existsSync(out), true);
+    assert.equal(result.artifact.width, 1920);
+    assert.equal(result.artifact.height, 1080);
+    assert.equal(result.artifact.fps, 30);
+    assert.equal(result.artifact.videoCodec, 'h264');
+    assert.equal(result.artifact.audioCodec, 'aac');
+    assert.equal(result.artifact.frameCount, exportFrameCount(snapshot));
+    assert.ok(result.artifact.sha256.length === 64);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('decoded cue samples meet the documented visual tolerance', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut();
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    const encoded = await exportNarratedMp4(snapshot, out);
+    assert.equal(encoded.ok, true, JSON.stringify(encoded.errors));
+
+    const frames = [
+      0,
+      cueProjectFrame(snapshot.scenes[1].cueTicks),
+      exportFrameCount(snapshot) - 1,
+    ];
+    for (const frame of frames) {
+      const raw = composeExportFrame(snapshot, frame).output;
+      const decoded = await decodeMp4FrameRgb(out, frame, {
+        width: 1920,
+        height: 1080,
+        ffmpegPath: FFMPEG ?? undefined,
+      });
+      assert.equal(decoded.ok, true, JSON.stringify(decoded.errors));
+      const cmp = measureDecodedTolerance(decoded.rgb, raw);
+      assert.equal(
+        cmp.ok,
+        true,
+        `frame ${frame}: mean=${cmp.meanAbsError} max=${cmp.maxChannelDelta} (limits ${DECODED_FRAME_MAX_MEAN_ABS_ERROR}/${DECODED_FRAME_MAX_CHANNEL_DELTA})`,
+      );
+    }
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('re-exporting the original snapshot after a revision reproduces the original cut', async () => {
+  const { root, session, snapshotDir, projectDir } = frozenShortCut();
+  try {
+    const firstOut = join(snapshotDir, 'export-a.mp4');
+    const first = await session.exportSnapshot('cut_export', firstOut);
+    assert.equal(first.ok, true, JSON.stringify(first.errors));
+    const firstSha = first.artifact.sha256;
+    const firstRaw = [
+      rawFrameSha256(composeExportFrame(
+        /** @type {any} */ (loadRenderSnapshot(snapshotDir).snapshot),
+        0,
+      ).output),
+      rawFrameSha256(composeExportFrame(
+        /** @type {any} */ (loadRenderSnapshot(snapshotDir).snapshot),
+        cueProjectFrame(loadRenderSnapshot(snapshotDir).snapshot.scenes[1].cueTicks),
+      ).output),
+    ];
+
+    // Revise the working project after freeze.
+    const open = loadRenderSnapshot(snapshotDir);
+    assert.equal(open.ok, true);
+    const middle = session.project?.scenes[1].scene;
+    assert.ok(middle);
+    // Nudge hold on the editable project; freeze must stay put.
+    assert.equal(session.setSceneHold('scn_a', 5 * TICKS_PER_FRAME).ok, true);
+    assert.equal(session.save(projectDir).ok, true);
+
+    const secondOut = join(snapshotDir, 'export-b.mp4');
+    const second = await session.exportSnapshot('cut_export', secondOut);
+    assert.equal(second.ok, true, JSON.stringify(second.errors));
+
+    // Raw frames from the frozen cut are unchanged; MP4 bytes match within
+    // encoder determinism — compare raw hashes and decoded tolerance instead of
+    // requiring bit-identical containers.
+    const again = loadRenderSnapshot(snapshotDir);
+    assert.equal(again.ok, true);
+    assert.equal(rawFrameSha256(composeExportFrame(again.snapshot, 0).output), firstRaw[0]);
+    assert.equal(
+      rawFrameSha256(composeExportFrame(
+        again.snapshot,
+        cueProjectFrame(again.snapshot.scenes[1].cueTicks),
+      ).output),
+      firstRaw[1],
+    );
+
+    for (const frame of [0, cueProjectFrame(again.snapshot.scenes[1].cueTicks)]) {
+      const raw = composeExportFrame(again.snapshot, frame).output;
+      const a = await decodeMp4FrameRgb(firstOut, frame, { width: 1920, height: 1080 });
+      const b = await decodeMp4FrameRgb(secondOut, frame, { width: 1920, height: 1080 });
+      assert.equal(a.ok && b.ok, true);
+      const cmpA = measureDecodedTolerance(a.rgb, raw);
+      const cmpB = measureDecodedTolerance(b.rgb, raw);
+      assert.equal(cmpA.ok, true, `first export frame ${frame}`);
+      assert.equal(cmpB.ok, true, `second export frame ${frame}`);
+    }
+    assert.ok(firstSha);
+    assert.ok(second.artifact.sha256);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('a failed export leaves no partial file presented as a finished video', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut();
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    writeFileSync(out, 'pre-existing-not-a-video');
+    const before = readFileSync(out);
+
+    const result = await exportNarratedMp4(snapshot, out, {
+      runEncoder: async () => ({
+        ok: false,
+        errors: [{
+          code: 'encoder.failed',
+          path: '/export',
+          message: 'Simulated encoder failure.',
+        }],
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'encoder.failed'));
+    // Destination must not be replaced by a partial encode.
+    assert.equal(existsSync(out), true);
+    assert.deepEqual(readFileSync(out), before);
+    assert.equal(existsSync(join(snapshotDir, 'export.partial.mp4')), false);
+  } finally {
+    cleanup(root);
+  }
+});
