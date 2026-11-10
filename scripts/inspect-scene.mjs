@@ -23,7 +23,7 @@ if (view.state === 'open') {
   console.log(`${scene.name} (${scene.id}) ${scene.canvas.width}×${scene.canvas.height}`);
   console.log(`Reference: ${scene.reference.file}`);
   console.log('Layers (bottom to top):');
-  for (const l of scene.layers) console.log(`  ${l.stackIndex}  ${l.id}  ${l.name}  ${l.file}`);
+  for (const l of scene.layers) console.log(`  ${l.stackIndex}  ${l.id}  ${l.name}  ${l.file}  ${l.bounds.width}×${l.bounds.height} at (${l.bounds.x}, ${l.bounds.y})`);
   console.log('Paths (draw order):');
   for (const p of scene.paths) console.log(`  ${p.drawIndex}  ${p.id}  layer=${p.layerId}  ${p.pass}  ${p.colorRole} ${p.color}  ${p.points} pts`);
 }

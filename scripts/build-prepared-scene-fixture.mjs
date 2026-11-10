@@ -5,50 +5,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync } from 'node:zlib';
+import { encodePng } from '../src/scene/testing/png-encode.js';
 
 const W = 320;
 const H = 180;
-
-/** CRC-32 for PNG chunks. */
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-const crc32 = (buf) => {
-  let c = 0xffffffff;
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
-const chunk = (type, data) => {
-  const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
-  const out = Buffer.alloc(8 + data.length + 4);
-  out.writeUInt32BE(data.length, 0);
-  body.copy(out, 4);
-  out.writeUInt32BE(crc32(body), 8 + data.length);
-  return out;
-};
-
-/** Encode RGBA pixels (Uint8Array W*H*4) as a PNG. */
-export function encodePng(pixels, width = W, height = H) {
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  const raw = Buffer.alloc((width * 4 + 1) * height);
-  for (let y = 0; y < height; y += 1) {
-    raw[y * (width * 4 + 1)] = 0; // filter: none
-    Buffer.from(pixels.buffer, pixels.byteOffset + y * width * 4, width * 4).copy(raw, y * (width * 4 + 1) + 1);
-  }
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
 
 const canvas = () => new Uint8Array(W * H * 4);
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -120,9 +80,9 @@ const manifest = {
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(process.argv[2] ?? join(here, '..', 'fixtures', 'prepared-scene'));
 mkdirSync(join(out, 'layers'), { recursive: true });
-writeFileSync(join(out, 'reference.png'), encodePng(reference));
-writeFileSync(join(out, 'layers', 'desk.png'), encodePng(desk));
-writeFileSync(join(out, 'layers', 'laptop.png'), encodePng(laptop));
-writeFileSync(join(out, 'layers', 'cards.png'), encodePng(cards));
+writeFileSync(join(out, 'reference.png'), encodePng(reference, W, H));
+writeFileSync(join(out, 'layers', 'desk.png'), encodePng(desk, W, H));
+writeFileSync(join(out, 'layers', 'laptop.png'), encodePng(laptop, W, H));
+writeFileSync(join(out, 'layers', 'cards.png'), encodePng(cards, W, H));
 writeFileSync(join(out, 'handoff.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Wrote prepared scene fixture to ${out}`);
