@@ -1,0 +1,34 @@
+name: Card
+description: A unit of work (feature, fix, chore, or docs)
+title: "[type] "
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options: [feat, fix, chore, docs]
+    validations:
+      required: true
+  - type: input
+    id: prd
+    attributes:
+      label: PRD matrix IDs
+      placeholder: "e.g. AN-01, AN-03"
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What a user can do when this is done.
+    validations:
+      required: true
+  - type: textarea
+    id: ac
+    attributes:
+      label: AC
+      description: Plain declarative, verifiable statements, one outcome each.
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Dependencies, risks, open questions
