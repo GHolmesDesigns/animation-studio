@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,8 +13,13 @@ import {
   DECODED_FRAME_MAX_CHANNEL_DELTA, DECODED_FRAME_MAX_MEAN_ABS_ERROR,
   ProjectPreview, ProjectSession, RENDERS_DIR, composeExportFrame, cueProjectFrame,
   decodeMp4FrameRgb, exportFrameCount, exportNarratedMp4, loadRenderSnapshot,
-  measureDecodedTolerance, rawFrameSha256, remasterScene, resolveBinary,
+  measureDecodedTolerance, probeMedia, rawFrameSha256, remasterScene, resolveBinary,
 } from './index.js';
+import { runBinaryWithFrames } from './export-ffmpeg.js';
+
+/** At 1920×1080 RGBA, one Node Buffer (2 GiB) holds 258 frames; the old exporter failed from 259. */
+const OLD_BUFFER_LIMIT_FRAMES = 258;
+const exportStagingDirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith('as-export-'));
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
@@ -88,7 +93,7 @@ function writeShortScene(parent, sceneId) {
 }
 
 /** Short narrated two-scene project frozen for encode tests. */
-function frozenShortCut() {
+function frozenShortCut(narrationFrames = 40) {
   const root = mkdtempSync(join(tmpdir(), 'export-short-'));
   const sceneA = remasterScene(writeShortScene(root, 'src_a'), 'scn_a', 'A');
   const sceneB = remasterScene(writeShortScene(root, 'src_b'), 'scn_b', 'B');
@@ -97,7 +102,7 @@ function frozenShortCut() {
 
   const wavPath = join(root, 'vo.wav');
   // Cover both scenes with a little overrun so the hold-after-video path is exercised.
-  writeFileSync(wavPath, buildPcmWav({ durationTicks: 40 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
+  writeFileSync(wavPath, buildPcmWav({ durationTicks: narrationFrames * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
 
   const session = new ProjectSession();
   assert.equal(session.create('prj_export', 'Export fixture', [
@@ -345,4 +350,103 @@ test('a failed export leaves no partial file presented as a finished video', asy
   } finally {
     cleanup(root);
   }
+});
+
+test('a cut past the old one-buffer limit exports with the right frame count and length', async () => {
+  const narrationFrames = OLD_BUFFER_LIMIT_FRAMES + 1;
+  const { root, snapshot, snapshotDir } = frozenShortCut(narrationFrames);
+  try {
+    assert.equal(exportFrameCount(snapshot), narrationFrames);
+    const out = join(snapshotDir, 'export-long.mp4');
+    const result = await exportNarratedMp4(snapshot, out);
+    assert.equal(result.ok, true, JSON.stringify(result.errors));
+    assert.equal(result.artifact.frameCount, narrationFrames);
+    assert.equal(result.artifact.width, 1920);
+    assert.equal(result.artifact.height, 1080);
+    assert.equal(result.artifact.videoCodec, 'h264');
+    assert.equal(result.artifact.audioCodec, 'aac');
+
+    const probed = await probeMedia(/** @type {string} */ (FFPROBE), out);
+    assert.equal(probed.ok, true, JSON.stringify(probed.errors));
+    assert.equal(probed.probe.nbFrames, narrationFrames);
+    assert.ok(Math.abs(probed.probe.durationSec - narrationFrames / 30) <= 2 / 30);
+
+    // The held last frame of a long cut still matches the raw frame within tolerance.
+    const last = narrationFrames - 1;
+    const decoded = await decodeMp4FrameRgb(out, last, { width: 1920, height: 1080 });
+    assert.equal(decoded.ok, true, JSON.stringify(decoded.errors));
+    assert.equal(measureDecodedTolerance(decoded.rgb, composeExportFrame(snapshot, last).output).ok, true);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('an encoder that fails part-way through leaves no finished file and no staging folder', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut(60);
+  const stagingBefore = new Set(exportStagingDirs());
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    let pulled = 0;
+    const result = await exportNarratedMp4(snapshot, out, {
+      runEncoder: async ({ frames }) => {
+        for (const _frame of frames) {
+          pulled += 1;
+          if (pulled === 5) break;
+        }
+        return {
+          ok: false,
+          errors: [{ code: 'encoder.failed', path: '/export', message: 'Simulated failure after 5 frames.' }],
+        };
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(pulled, 5, 'frames are pulled on demand, not composed up front');
+    assert.equal(existsSync(out), false);
+    assert.deepEqual(exportStagingDirs().filter((name) => !stagingBefore.has(name)), []);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('frames are delivered in full to the encoder process, one at a time', async () => {
+  const frameBytes = 1 << 20;
+  const frameTotal = 40;
+  let pulled = 0;
+  function* frames() {
+    for (let i = 0; i < frameTotal; i += 1) {
+      pulled += 1;
+      yield new Uint8Array(frameBytes);
+    }
+  }
+  const script = `let n=0;process.stdin.on('data',c=>{n+=c.length});process.stdin.on('end',()=>process.exit(n===${frameBytes * frameTotal}?0:4));`;
+  const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs: 30_000 });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(pulled, frameTotal);
+});
+
+test('an encoder process that dies mid-stream is reported and frames stop being composed', async () => {
+  const frameTotal = 500;
+  let pulled = 0;
+  function* frames() {
+    for (let i = 0; i < frameTotal; i += 1) {
+      pulled += 1;
+      yield new Uint8Array(1 << 20);
+    }
+  }
+  const script = "process.stdin.once('data',()=>process.exit(3));process.stdin.resume();";
+  const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs: 30_000 });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((e) => e.code === 'encoder.failed' && e.message.includes('code 3')), JSON.stringify(result.errors));
+  assert.ok(pulled < frameTotal, `composed ${pulled} of ${frameTotal} frames after the encoder had already exited`);
+});
+
+test('a frame that cannot be composed stops the encoder and reports the reason', async () => {
+  function* frames() {
+    yield new Uint8Array(1 << 20);
+    throw new Error('Composed frame 1 is broken.');
+  }
+  const script = 'process.stdin.resume();';
+  const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs: 30_000 });
+  assert.equal(result.ok, false);
+  assert.ok(result.errors.some((e) => e.code === 'export.failed' && e.message.includes('Composed frame 1')), JSON.stringify(result.errors));
 });

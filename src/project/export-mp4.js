@@ -8,7 +8,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { composeExportFrame, exportFrameCount, snapshotMixPlan } from './export-compose.js';
-import { probeMedia, resolveBinary, runBinary } from './export-ffmpeg.js';
+import {
+  probeMedia, resolveBinary, runBinary, runBinaryWithFrames,
+} from './export-ffmpeg.js';
 import { loadRenderSnapshot } from './snapshot.js';
 
 /**
@@ -35,11 +37,31 @@ import { loadRenderSnapshot } from './snapshot.js';
  *     height: number,
  *     fps: number,
  *     frameCount: number,
- *     rawVideoPath: string,
+ *     frames: Iterable<Uint8Array>,
  *     audioPath: string | null,
  *   }) => Promise<{ ok: true } | { ok: false, errors: ExportError[] }>,
  * }} ExportOptions
  */
+
+/** Encoder time limit. A 986-frame cut encodes in about 15 s, so this leaves a wide margin. */
+const ENCODE_TIMEOUT_MS = 300_000;
+
+/**
+ * Lazily compose each export frame in order. One frame is alive at a time.
+ * @param {RenderSnapshot} snapshot
+ * @param {number} frameCount
+ * @param {number} frameBytes
+ * @returns {Generator<Uint8Array>}
+ */
+function* composedFrames(snapshot, frameCount, frameBytes) {
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    const { data } = composeExportFrame(snapshot, frame).output;
+    if (data.byteLength !== frameBytes) {
+      throw new Error(`Composed frame ${frame} is ${data.byteLength} bytes, expected ${frameBytes}.`);
+    }
+    yield data;
+  }
+}
 
 /**
  * @param {ExportError[]} errors
@@ -125,20 +147,14 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
   }
 
   const stagingRoot = mkdtempSync(join(tmpdir(), 'as-export-'));
-  const rawVideoPath = join(stagingRoot, 'frames.rgba');
   const stagingPath = join(stagingRoot, 'export.partial.mp4');
   /** @type {string | null} */
   let audioPath = null;
 
   try {
-    // Stream raw RGBA frames to a single file for ffmpeg rawvideo input.
-    const frameBytes = settings.width * settings.height * 4;
-    const raw = Buffer.alloc(frameBytes * frameCount);
-    for (let frame = 0; frame < frameCount; frame += 1) {
-      const composed = composeExportFrame(snapshot, frame);
-      raw.set(composed.output.data, frame * frameBytes);
-    }
-    writeFileSync(rawVideoPath, raw);
+    // Raw RGBA frames are composed one at a time and piped to ffmpeg, so memory
+    // and disk use do not grow with the length of the cut.
+    const frames = composedFrames(snapshot, frameCount, settings.width * settings.height * 4);
 
     const mix = snapshotMixPlan(snapshot);
     if (mix.clips.length > 0 && snapshot.narrationBytes !== null) {
@@ -160,7 +176,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
         height: settings.height,
         fps: settings.fps,
         frameCount,
-        rawVideoPath,
+        frames,
         audioPath,
       })
       : await encodeWithFfmpeg({
@@ -170,7 +186,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
         height: settings.height,
         fps: settings.fps,
         frameCount,
-        rawVideoPath,
+        frames,
         audioPath,
       });
 
@@ -276,7 +292,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
  *   height: number,
  *   fps: number,
  *   frameCount: number,
- *   rawVideoPath: string,
+ *   frames: Iterable<Uint8Array>,
  *   audioPath: string | null,
  * }} args
  */
@@ -288,7 +304,7 @@ async function encodeWithFfmpeg(args) {
     '-pix_fmt', 'rgba',
     '-s', `${args.width}x${args.height}`,
     '-r', String(args.fps),
-    '-i', args.rawVideoPath,
+    '-i', 'pipe:0',
   ];
   if (args.audioPath !== null) {
     cmd.push('-i', args.audioPath);
@@ -313,7 +329,7 @@ async function encodeWithFfmpeg(args) {
   }
   cmd.push(args.stagingPath);
 
-  const result = await runBinary(args.ffmpeg, cmd, { timeoutMs: 300_000 });
+  const result = await runBinaryWithFrames(args.ffmpeg, cmd, args.frames, { timeoutMs: ENCODE_TIMEOUT_MS });
   if (!result.ok) return result;
   return { ok: /** @type {const} */ (true) };
 }

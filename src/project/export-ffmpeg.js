@@ -116,6 +116,125 @@ export function runBinary(binary, args, options = {}) {
   });
 }
 
+/** Keep only the tail of ffmpeg's stderr so a long encode cannot grow it without bound. */
+const STDERR_TAIL_BYTES = 16_384;
+
+/**
+ * Run a binary whose stdin is fed one frame at a time (for example
+ * `ffmpeg -f rawvideo -i pipe:0`). Frames are pulled lazily and written with
+ * backpressure, so memory stays at about one frame whatever the cut length
+ * (decision 0011, addendum). Stops pulling frames as soon as the process exits.
+ * @param {string} binary
+ * @param {ReadonlyArray<string>} args
+ * @param {Iterable<Uint8Array>} frames
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {Promise<{ ok: true } | { ok: false, errors: ExportError[] }>}
+ */
+export function runBinaryWithFrames(binary, args, frames, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  return new Promise((resolve) => {
+    /** @type {Buffer[]} */
+    const stderrTail = [];
+    let stderrBytes = 0;
+    let settled = false;
+    let exited = false;
+    const child = spawn(binary, [...args], {
+      stdio: ['pipe', 'ignore', 'pipe'],
+      windowsHide: true,
+    });
+
+    /** @param {{ ok: true } | { ok: false, errors: ExportError[] }} result */
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      finish({
+        ok: false,
+        errors: [{
+          code: 'encoder.timeout',
+          path: '/export',
+          message: `${binary} timed out after ${timeoutMs} ms.`,
+        }],
+      });
+      child.kill('SIGKILL');
+    }, timeoutMs);
+
+    child.stderr.on('data', (/** @type {Buffer} */ chunk) => {
+      stderrTail.push(chunk);
+      stderrBytes += chunk.length;
+      while (stderrBytes - stderrTail[0].length >= STDERR_TAIL_BYTES) {
+        stderrBytes -= /** @type {Buffer} */ (stderrTail.shift()).length;
+      }
+    });
+    child.on('error', (err) => {
+      exited = true;
+      finish({
+        ok: false,
+        errors: [{
+          code: 'encoder.missing',
+          path: '/export',
+          message: `Could not start ${binary}: ${err.message}`,
+        }],
+      });
+    });
+    child.on('close', (code) => {
+      exited = true;
+      if (code === 0) {
+        finish({ ok: true });
+        return;
+      }
+      const stderr = Buffer.concat(stderrTail).toString('utf8').trim().slice(-800);
+      finish({
+        ok: false,
+        errors: [{
+          code: 'encoder.failed',
+          path: '/export',
+          message: `${binary} exited with code ${code}: ${stderr || 'no stderr'}`,
+        }],
+      });
+    });
+    // The encoder may close stdin early; its exit code and stderr say why.
+    child.stdin.on('error', () => {});
+
+    /** Resolve when stdin can take more data, or the process is gone. */
+    const drained = () => new Promise((done) => {
+      const release = () => {
+        child.stdin.off('drain', release);
+        child.stdin.off('error', release);
+        child.off('close', release);
+        done(undefined);
+      };
+      child.stdin.once('drain', release);
+      child.stdin.once('error', release);
+      child.once('close', release);
+    });
+
+    (async () => {
+      try {
+        for (const frame of frames) {
+          if (exited || settled) return;
+          const chunk = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength);
+          if (!child.stdin.write(chunk)) await drained();
+        }
+        if (!exited) child.stdin.end();
+      } catch (e) {
+        finish({
+          ok: false,
+          errors: [{
+            code: 'export.failed',
+            path: '/export',
+            message: /** @type {Error} */ (e).message,
+          }],
+        });
+        child.kill('SIGKILL');
+      }
+    })();
+  });
+}
+
 /**
  * Probe a finished media file for width, height, fps, duration, codecs.
  * @param {string} ffprobe
