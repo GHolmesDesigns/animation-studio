@@ -1,0 +1,359 @@
+// @ts-check
+// Export a narrated 1080p MP4 from a frozen render snapshot (decision 0011).
+
+import { createHash } from 'node:crypto';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { composeExportFrame, exportFrameCount, snapshotMixPlan } from './export-compose.js';
+import { probeMedia, resolveBinary, runBinary } from './export-ffmpeg.js';
+import { loadRenderSnapshot } from './snapshot.js';
+
+/**
+ * @typedef {import('./snapshot.js').RenderSnapshot} RenderSnapshot
+ * @typedef {import('./export-ffmpeg.js').ExportError} ExportError
+ * @typedef {{
+ *  path: string,
+ *  width: number,
+ *  height: number,
+ *  fps: number,
+ *  frameCount: number,
+ *  sha256: string,
+ *  videoCodec: string,
+ *  audioCodec: string | null,
+ *  durationSec: number,
+ * }} ExportArtifact
+ * @typedef {{
+ *   ffmpegPath?: string,
+ *   ffprobePath?: string,
+ *   runEncoder?: (args: {
+ *     ffmpeg: string,
+ *     stagingPath: string,
+ *     width: number,
+ *     height: number,
+ *     fps: number,
+ *     frameCount: number,
+ *     rawVideoPath: string,
+ *     audioPath: string | null,
+ *   }) => Promise<{ ok: true } | { ok: false, errors: ExportError[] }>,
+ * }} ExportOptions
+ */
+
+/**
+ * @param {ExportError[]} errors
+ * @returns {{ ok: false, errors: ExportError[] }}
+ */
+function failed(errors) {
+  return { ok: false, errors };
+}
+
+/**
+ * Load a snapshot folder and export it.
+ * @param {string} snapshotDirectory
+ * @param {string} outputPath
+ * @param {ExportOptions} [options]
+ */
+export async function exportSnapshotDirectory(snapshotDirectory, outputPath, options = {}) {
+  const loaded = loadRenderSnapshot(snapshotDirectory);
+  if (!loaded.ok) {
+    return failed(loaded.errors.map((e) => ({
+      code: e.code,
+      path: e.path,
+      message: e.message,
+    })));
+  }
+  return exportNarratedMp4(loaded.snapshot, outputPath, options);
+}
+
+/**
+ * Encode a narrated MP4 from an already-loaded render snapshot.
+ * The destination file appears only after encode + probe succeed.
+ * @param {RenderSnapshot} snapshot
+ * @param {string} outputPath
+ * @param {ExportOptions} [options]
+ */
+export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
+  /** @type {ExportError[]} */
+  const errors = [];
+  const settings = snapshot.document.export;
+  if (settings.width !== 1920 || settings.height !== 1080 || settings.fps !== 30
+    || settings.format !== 'mp4' || settings.videoCodec !== 'h264' || settings.audioCodec !== 'aac') {
+    return failed([{
+      code: 'export.invalid',
+      path: '/export',
+      message: 'Pilot export settings must be 1920×1080, 30 fps, mp4/h264/aac.',
+    }]);
+  }
+
+  const frameCount = exportFrameCount(snapshot);
+  if (frameCount < 1) {
+    return failed([{
+      code: 'export.empty',
+      path: '/export',
+      message: 'The snapshot has no frames to export.',
+    }]);
+  }
+
+  const ffmpeg = resolveBinary('ffmpeg', options.ffmpegPath);
+  const ffprobe = resolveBinary('ffprobe', options.ffprobePath);
+  if (ffmpeg === null) {
+    return failed([{
+      code: 'encoder.missing',
+      path: '/export',
+      message: 'ffmpeg was not found on PATH. Install FFmpeg or set FFMPEG_PATH.',
+    }]);
+  }
+  if (ffprobe === null) {
+    return failed([{
+      code: 'encoder.missing',
+      path: '/export',
+      message: 'ffprobe was not found on PATH. Install FFmpeg or set FFPROBE_PATH.',
+    }]);
+  }
+
+  const outDir = dirname(outputPath);
+  try {
+    mkdirSync(outDir, { recursive: true });
+  } catch (e) {
+    return failed([{
+      code: 'export.unwritable',
+      path: outputPath,
+      message: `Could not create the export folder: ${/** @type {Error} */ (e).message}`,
+    }]);
+  }
+
+  const stagingRoot = mkdtempSync(join(tmpdir(), 'as-export-'));
+  const rawVideoPath = join(stagingRoot, 'frames.rgba');
+  const stagingPath = join(stagingRoot, 'export.partial.mp4');
+  /** @type {string | null} */
+  let audioPath = null;
+
+  try {
+    // Stream raw RGBA frames to a single file for ffmpeg rawvideo input.
+    const frameBytes = settings.width * settings.height * 4;
+    const raw = Buffer.alloc(frameBytes * frameCount);
+    for (let frame = 0; frame < frameCount; frame += 1) {
+      const composed = composeExportFrame(snapshot, frame);
+      raw.set(composed.output.data, frame * frameBytes);
+    }
+    writeFileSync(rawVideoPath, raw);
+
+    const mix = snapshotMixPlan(snapshot);
+    if (mix.clips.length > 0 && snapshot.narrationBytes !== null) {
+      audioPath = join(stagingRoot, 'voice.wav');
+      writeFileSync(audioPath, snapshot.narrationBytes);
+    } else if (snapshot.document.narration !== null && snapshot.narrationBytes === null) {
+      return failed([{
+        code: 'narration.missing',
+        path: '/narration',
+        message: 'Snapshot narration bytes are missing; cannot mux voiceover.',
+      }]);
+    }
+
+    const encode = options.runEncoder
+      ? await options.runEncoder({
+        ffmpeg,
+        stagingPath,
+        width: settings.width,
+        height: settings.height,
+        fps: settings.fps,
+        frameCount,
+        rawVideoPath,
+        audioPath,
+      })
+      : await encodeWithFfmpeg({
+        ffmpeg,
+        stagingPath,
+        width: settings.width,
+        height: settings.height,
+        fps: settings.fps,
+        frameCount,
+        rawVideoPath,
+        audioPath,
+      });
+
+    if (!encode.ok) {
+      return failed(encode.errors);
+    }
+    if (!existsSync(stagingPath)) {
+      return failed([{
+        code: 'encoder.failed',
+        path: '/export',
+        message: 'Encoder reported success but wrote no staging file.',
+      }]);
+    }
+
+    const probed = await probeMedia(ffprobe, stagingPath);
+    if (!probed.ok) return failed(probed.errors);
+    const { probe } = probed;
+    if (probe.width !== settings.width || probe.height !== settings.height) {
+      return failed([{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: `Encoded size ${probe.width}×${probe.height} does not match ${settings.width}×${settings.height}.`,
+      }]);
+    }
+    if (Math.abs(probe.fps - settings.fps) > 0.01) {
+      return failed([{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: `Encoded frame rate ${probe.fps} does not match ${settings.fps}.`,
+      }]);
+    }
+    if (probe.videoCodec !== 'h264') {
+      return failed([{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: `Expected h264 video, got ${probe.videoCodec}.`,
+      }]);
+    }
+    if (audioPath !== null && probe.audioCodec !== 'aac') {
+      return failed([{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: `Expected aac audio, got ${String(probe.audioCodec)}.`,
+      }]);
+    }
+
+    const expectedSec = frameCount / settings.fps;
+    if (Math.abs(probe.durationSec - expectedSec) > (2 / settings.fps)) {
+      return failed([{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: `Encoded duration ${probe.durationSec.toFixed(3)}s is not within two frames of ${expectedSec.toFixed(3)}s.`,
+      }]);
+    }
+
+    // Publish only after validation. Replace any prior finished file atomically.
+    const publishTmp = `${outputPath}.publishing-${process.pid}`;
+    try {
+      if (existsSync(publishTmp)) rmSync(publishTmp, { force: true });
+      renameSync(stagingPath, publishTmp);
+      if (existsSync(outputPath)) rmSync(outputPath, { force: true });
+      renameSync(publishTmp, outputPath);
+    } catch (e) {
+      try { if (existsSync(publishTmp)) rmSync(publishTmp, { force: true }); } catch { /* ignore */ }
+      return failed([{
+        code: 'export.unwritable',
+        path: outputPath,
+        message: `Could not publish the finished video: ${/** @type {Error} */ (e).message}`,
+      }]);
+    }
+
+    const bytes = readFileSync(outputPath);
+    /** @type {ExportArtifact} */
+    const artifact = {
+      path: outputPath,
+      width: settings.width,
+      height: settings.height,
+      fps: settings.fps,
+      frameCount,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      videoCodec: probe.videoCodec,
+      audioCodec: probe.audioCodec,
+      durationSec: probe.durationSec,
+    };
+    return { ok: /** @type {const} */ (true), artifact };
+  } catch (e) {
+    errors.push({
+      code: 'export.failed',
+      path: '/export',
+      message: /** @type {Error} */ (e).message,
+    });
+    return failed(errors);
+  } finally {
+    rmSync(stagingRoot, { recursive: true, force: true });
+  }
+}
+
+/**
+ * @param {{
+ *   ffmpeg: string,
+ *   stagingPath: string,
+ *   width: number,
+ *   height: number,
+ *   fps: number,
+ *   frameCount: number,
+ *   rawVideoPath: string,
+ *   audioPath: string | null,
+ * }} args
+ */
+async function encodeWithFfmpeg(args) {
+  /** @type {string[]} */
+  const cmd = [
+    '-y',
+    '-f', 'rawvideo',
+    '-pix_fmt', 'rgba',
+    '-s', `${args.width}x${args.height}`,
+    '-r', String(args.fps),
+    '-i', args.rawVideoPath,
+  ];
+  if (args.audioPath !== null) {
+    cmd.push('-i', args.audioPath);
+  }
+  cmd.push(
+    '-frames:v', String(args.frameCount),
+    '-c:v', 'libx264',
+    '-pix_fmt', 'yuv420p',
+    '-preset', 'medium',
+    '-crf', '18',
+    '-bf', '0',
+    '-g', String(args.fps),
+    '-keyint_min', String(args.fps),
+    '-sc_threshold', '0',
+    '-movflags', '+faststart',
+  );
+  if (args.audioPath !== null) {
+    // Duration follows the composed frame count (which already covers narration).
+    cmd.push('-c:a', 'aac', '-b:a', '192k', '-t', String(args.frameCount / args.fps));
+  } else {
+    cmd.push('-an');
+  }
+  cmd.push(args.stagingPath);
+
+  const result = await runBinary(args.ffmpeg, cmd, { timeoutMs: 300_000 });
+  if (!result.ok) return result;
+  return { ok: /** @type {const} */ (true) };
+}
+
+/**
+ * Decode one RGB24 frame from an MP4 at a zero-based frame index.
+ * @param {string} videoPath
+ * @param {number} frameIndex
+ * @param {{ width: number, height: number, ffmpegPath?: string }} size
+ */
+export async function decodeMp4FrameRgb(videoPath, frameIndex, size) {
+  const ffmpeg = resolveBinary('ffmpeg', size.ffmpegPath);
+  if (ffmpeg === null) {
+    return failed([{
+      code: 'encoder.missing',
+      path: '/export',
+      message: 'ffmpeg was not found on PATH.',
+    }]);
+  }
+  const startSec = frameIndex / 30;
+  const result = await runBinary(ffmpeg, [
+    '-v', 'error',
+    '-ss', startSec.toFixed(6),
+    '-i', videoPath,
+    '-frames:v', '1',
+    '-f', 'rawvideo',
+    '-pix_fmt', 'rgb24',
+    'pipe:1',
+  ], { timeoutMs: 60_000 });
+  if (!result.ok) return result;
+  const expected = size.width * size.height * 3;
+  if (result.stdout.length < expected) {
+    return failed([{
+      code: 'encoder.invalid-output',
+      path: '/export',
+      message: `Decoded frame ${frameIndex} is truncated (${result.stdout.length} < ${expected} bytes).`,
+    }]);
+  }
+  return {
+    ok: /** @type {const} */ (true),
+    rgb: result.stdout.subarray(0, expected),
+  };
+}

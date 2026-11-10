@@ -1,8 +1,11 @@
 // @ts-check
+import { join } from 'node:path';
 import { setObjectCue, setSceneCue, setSceneHold } from './cues.js';
+import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
 import { importNarration, narrationOverrun } from './narration.js';
-import { freezeRenderSnapshot, preflightFreeze } from './snapshot.js';
+import { RENDERS_DIR } from './project-schema.js';
+import { freezeRenderSnapshot, loadRenderSnapshot, preflightFreeze } from './snapshot.js';
 
 export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project folder, or create one from prepared scenes.';
 
@@ -14,6 +17,8 @@ export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project f
  * @typedef {import('./snapshot-schema.js').ExportSettings} ExportSettings
  * @typedef {import('./snapshot-schema.js').FontPin} FontPin
  * @typedef {import('./snapshot-schema.js').SnapshotError} SnapshotError
+ * @typedef {import('./export-ffmpeg.js').ExportError} ExportError
+ * @typedef {import('./export-mp4.js').ExportOptions} ExportOptions
  * @typedef {import('../scene/import-prepared-scene.js').Scene} Scene
  */
 
@@ -25,7 +30,7 @@ export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project f
 export class ProjectSession {
   /** @type {Project | null} */
   #project = null;
-  /** @type {{ directory?: string, errors: ReadonlyArray<ProjectError | SnapshotError> } | null} */
+  /** @type {{ directory?: string, errors: ReadonlyArray<ProjectError | SnapshotError | ExportError> } | null} */
   #lastFailure = null;
 
   /**
@@ -188,6 +193,40 @@ export class ProjectSession {
     }
     this.#lastFailure = null;
     this.#project = before;
+    return result;
+  }
+
+  /**
+   * Export a narrated MP4 from a frozen snapshot beside the open project.
+   * The editable project is never read for pixels or audio; only the snapshot is.
+   * @param {string} snapshotId
+   * @param {string} [outputPath] defaults to renders/<id>/export.mp4
+   * @param {ExportOptions} [options]
+   */
+  async exportSnapshot(snapshotId, outputPath, options = {}) {
+    if (this.#project === null || this.#project.directory === null) {
+      const errors = [{
+        code: 'snapshot.unsaved',
+        path: '',
+        message: 'Save the project and freeze a snapshot before exporting.',
+      }];
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    const snapshotDir = join(this.#project.directory, RENDERS_DIR, snapshotId);
+    const loaded = loadRenderSnapshot(snapshotDir);
+    if (!loaded.ok) {
+      this.#lastFailure = { errors: loaded.errors };
+      return loaded;
+    }
+    const destination = outputPath
+      ?? join(snapshotDir, 'export.mp4');
+    const result = await exportNarratedMp4(loaded.snapshot, destination, options);
+    if (!result.ok) {
+      this.#lastFailure = { errors: result.errors };
+      return result;
+    }
+    this.#lastFailure = null;
     return result;
   }
 

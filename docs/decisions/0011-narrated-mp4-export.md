@@ -1,0 +1,28 @@
+# 0011. Export a narrated 1080p MP4 from a frozen snapshot with FFmpeg
+
+Status: accepted
+
+Date: 2026-11-10
+
+PRD sections affected: RN-02, RN-03, RN-07, AN-14, AU-01, 10.6, FR-RN-1, W10, preview/export parity acceptance
+
+## Context
+
+Card C009 asks the studio to export one playable 1920×1080, 30 fps H.264 MP4 with the approved drawing motion and recorded voiceover, using only a validated freeze from C008. Preview already shares `resolveTimeline` / `renderFrame` / `mixPlan` (decisions 0005 and 0009). The repository has no encoder yet. The PRD recommends FFmpeg for encoding and muxing. AGENTS.md forbids GPL in deployed services unless a decision record approves the deployment model.
+
+## Decision
+
+1. **Export only from a loaded render snapshot.** `exportNarratedMp4` never reads `project.json`. Working-project edits after freeze cannot change the cut. The session may resolve `renders/<id>/` beside the open project and then call the same function.
+2. **One frame source.** Every exported frame is `renderFrame` of the active scene's authored timeline at the matching local frame, then scaled to the snapshot's export size. There is no second renderer.
+3. **Pilot scale.** Scene canvases that divide the export size evenly (the 320×180 fixture into 1920×1080) use nearest-neighbour upscaling so raw export pixels are a deterministic integer scale of the preview bitmap. Other sizes letterbox onto a white 1080p frame with integer nearest-neighbour fit; no fractional resampling.
+4. **Duration.** Output length in frames is `max(videoDurationFrames, narrationDurationFrames)`. After the composed video ends, the last drawn frame is held so narration is not cut off. Frame indexes are the half-open project range `[0, frameCount)`.
+5. **Encoder.** Local and CI export shell out to an `ffmpeg` / `ffprobe` on `PATH` (or `FFMPEG_PATH` / `FFPROBE_PATH`). Video is H.264 (`libx264`, yuv420p, no B-frames, fixed GOP), audio is AAC from the frozen narration WAV via `mixPlan`'s single voice clip starting at tick 0. The pilot accepts a system FFmpeg binary, including GPL-enabled builds used only on developer machines and CI agents; a future cloud worker image must pin a documented LGPL-compatible FFmpeg build (or replace this adapter) before production deploy.
+6. **Raw vs decoded checks.** Raw RGBA frames (after scale, before encode) are hashed with SHA-256 under a fixed Node environment for exact regressions. Decoded MP4 samples may differ because H.264 is lossy; the agreed visual tolerance is mean absolute per-channel error ≤ 8 and max per-channel delta ≤ 48 against the raw frame at the same index.
+7. **Atomic publish.** Encoding writes a staging file beside the destination. The destination path is created only after encode and ffprobe validation succeed. A failure deletes the staging file and leaves no destination presented as a finished video.
+
+## Consequences
+
+- C009 can prove preview/export cue parity and re-export stability from a frozen cut without cloud queues.
+- CI and local `npm run qa` require FFmpeg on `PATH`.
+- Adding codecs, chunking, or cloud workers needs a new decision; this card stays single-process 1080p30.
+- `docs/licenses.md` records the FFmpeg runtime requirement; no npm encoder package is introduced.

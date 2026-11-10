@@ -4,4 +4,4 @@ Every dependency, font, asset, and music track is recorded here before it is add
 
 | Item | Type | License | Commercial use | Deployment notes | Approved by / date |
 |---|---|---|---|---|---|
-| | | | | | |
+| FFmpeg (system binary) | Runtime tool | LGPL 2.1+ and/or GPL 2+ depending on build | Yes, subject to the binary's license | Not bundled in npm. Local/CI export shells out to `ffmpeg`/`ffprobe` on PATH (decision 0011). Pilot and CI may use a GPL-enabled build; production worker images must pin a documented LGPL-compatible build before deploy. | Owner / 2026-11-10 |

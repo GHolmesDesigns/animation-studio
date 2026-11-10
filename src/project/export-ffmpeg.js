@@ -1,0 +1,173 @@
+// @ts-check
+// Locate and run system FFmpeg / ffprobe (decision record 0011).
+
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
+
+/**
+ * @typedef {{
+ *   code: string,
+ *   path: string,
+ *   message: string,
+ * }} ExportError
+ */
+
+/**
+ * Resolve an executable: explicit path, then PATH lookup (including common
+ * Windows install locations already on PATH).
+ * @param {'ffmpeg' | 'ffprobe'} name
+ * @param {string | undefined} explicit
+ * @returns {string | null}
+ */
+export function resolveBinary(name, explicit) {
+  if (typeof explicit === 'string' && explicit.trim() !== '' && existsSync(explicit)) {
+    return explicit;
+  }
+  const envKey = name === 'ffmpeg' ? 'FFMPEG_PATH' : 'FFPROBE_PATH';
+  const fromEnv = process.env[envKey];
+  if (typeof fromEnv === 'string' && fromEnv.trim() !== '' && existsSync(fromEnv)) {
+    return fromEnv;
+  }
+  const pathEnv = process.env.PATH ?? '';
+  const extensions = process.platform === 'win32' ? ['.exe', ''] : [''];
+  for (const dir of pathEnv.split(delimiter)) {
+    if (!dir) continue;
+    for (const ext of extensions) {
+      const candidate = join(dir, `${name}${ext}`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * @param {string} binary
+ * @param {ReadonlyArray<string>} args
+ * @param {{ input?: Buffer | null, timeoutMs?: number }} [options]
+ * @returns {Promise<{ ok: true, stdout: Buffer, stderr: string } | { ok: false, errors: ExportError[] }>}
+ */
+export function runBinary(binary, args, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  return new Promise((resolve) => {
+    /** @type {Buffer[]} */
+    const stdoutChunks = [];
+    /** @type {Buffer[]} */
+    const stderrChunks = [];
+    let settled = false;
+    const child = spawn(binary, [...args], {
+      stdio: [options.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      resolve({
+        ok: false,
+        errors: [{
+          code: 'encoder.timeout',
+          path: '/export',
+          message: `${binary} timed out after ${timeoutMs} ms.`,
+        }],
+      });
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        ok: false,
+        errors: [{
+          code: 'encoder.missing',
+          path: '/export',
+          message: `Could not start ${binary}: ${err.message}`,
+        }],
+      });
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const stdout = Buffer.concat(stdoutChunks);
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (code !== 0) {
+        resolve({
+          ok: false,
+          errors: [{
+            code: 'encoder.failed',
+            path: '/export',
+            message: `${dirname(binary) === binary ? binary : binary} exited with code ${code}: ${stderr.trim().slice(-800) || 'no stderr'}`,
+          }],
+        });
+        return;
+      }
+      resolve({ ok: true, stdout, stderr });
+    });
+    if (options.input && child.stdin) {
+      child.stdin.on('error', () => {
+        // Encoder may close stdin early; ignore broken-pipe noise.
+      });
+      child.stdin.end(options.input);
+    }
+  });
+}
+
+/**
+ * Probe a finished media file for width, height, fps, duration, codecs.
+ * @param {string} ffprobe
+ * @param {string} file
+ */
+export async function probeMedia(ffprobe, file) {
+  const result = await runBinary(ffprobe, [
+    '-v', 'error',
+    '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames',
+    '-of', 'json',
+    file,
+  ]);
+  if (!result.ok) return result;
+  let parsed;
+  try {
+    parsed = JSON.parse(result.stdout.toString('utf8'));
+  } catch (e) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: [{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: `ffprobe returned invalid JSON: ${/** @type {Error} */ (e).message}`,
+      }],
+    };
+  }
+  const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+  const video = streams.find((s) => s.codec_type === 'video') ?? null;
+  const audio = streams.find((s) => s.codec_type === 'audio') ?? null;
+  if (video === null) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: [{
+        code: 'encoder.invalid-output',
+        path: '/export',
+        message: 'Encoded file has no video stream.',
+      }],
+    };
+  }
+  const rate = typeof video.r_frame_rate === 'string' ? video.r_frame_rate : '0/1';
+  const [num, den] = rate.split('/').map((n) => Number(n));
+  const fps = den > 0 ? num / den : 0;
+  return {
+    ok: /** @type {const} */ (true),
+    probe: {
+      durationSec: Number(parsed.format?.duration) || 0,
+      width: Number(video.width) || 0,
+      height: Number(video.height) || 0,
+      fps,
+      videoCodec: String(video.codec_name ?? ''),
+      audioCodec: audio ? String(audio.codec_name ?? '') : null,
+      nbFrames: video.nb_frames != null ? Number(video.nb_frames) : null,
+    },
+  };
+}
