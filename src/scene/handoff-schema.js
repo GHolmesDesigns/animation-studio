@@ -1,0 +1,206 @@
+// @ts-check
+// Schema for the prepared-scene handoff (decision record 0003).
+//
+// The manifest is external input: nothing here trusts its shape. Validation
+// collects every problem it can find so an animator can fix the handoff in one
+// pass, and it never touches the file system.
+
+export const SUPPORTED_SCHEMA_VERSION = 1;
+export const MANIFEST_FILE = 'handoff.json';
+
+export const LIMITS = Object.freeze({
+  manifestBytes: 1024 * 1024,
+  componentBytes: 32 * 1024 * 1024,
+  canvasMax: 8000,
+  layers: 200,
+  paths: 10000,
+  pointsPerPath: 5000,
+  errors: 50,
+});
+
+const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+const PASSES = new Set(['ink', 'fill', 'shading']);
+
+/**
+ * @typedef {{ code: string, path: string, message: string }} HandoffError
+ */
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * True when a manifest-relative file reference could not escape the handoff folder.
+ * @param {string} file
+ */
+export function isSafeRelativeFile(file) {
+  if (file.length === 0 || file.length > 260) return false;
+  if (file.includes('\\') || file.includes('\0') || file.startsWith('/') || /^[A-Za-z]:/.test(file)) return false;
+  return file.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+}
+
+/**
+ * Validate the structure of a parsed manifest. Pure: no I/O.
+ * @param {unknown} manifest
+ * @returns {HandoffError[]}
+ */
+export function validateManifest(manifest) {
+  /** @type {HandoffError[]} */
+  const errors = [];
+  /** @param {string} code @param {string} path @param {string} message */
+  const fail = (code, path, message) => {
+    if (errors.length < LIMITS.errors) errors.push({ code, path, message });
+  };
+
+  if (!isObject(manifest)) {
+    fail('manifest.invalid', '', 'The handoff must be a JSON object.');
+    return errors;
+  }
+  if (manifest.schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
+    fail('schema.unsupported-version', '/schemaVersion',
+      `Unsupported schemaVersion ${JSON.stringify(manifest.schemaVersion)}; this studio opens version ${SUPPORTED_SCHEMA_VERSION}.`);
+    return errors;
+  }
+
+  if (typeof manifest.sceneId !== 'string' || !ID.test(manifest.sceneId)) {
+    fail('field.invalid', '/sceneId', 'sceneId must be an identifier of letters, digits, ".", "_" or "-", starting with a letter.');
+  }
+  if (typeof manifest.name !== 'string' || manifest.name.trim() === '' || manifest.name.length > 200) {
+    fail('field.invalid', '/name', 'name must be a non-empty string of at most 200 characters.');
+  }
+
+  // Canvas
+  let width = 0;
+  let height = 0;
+  if (!isObject(manifest.canvas)) {
+    fail('field.missing', '/canvas', 'canvas {width, height} is required.');
+  } else {
+    for (const key of /** @type {const} */ (['width', 'height'])) {
+      const value = manifest.canvas[key];
+      if (!Number.isInteger(value) || /** @type {number} */ (value) < 1 || /** @type {number} */ (value) > LIMITS.canvasMax) {
+        fail('field.invalid', `/canvas/${key}`, `canvas.${key} must be an integer from 1 to ${LIMITS.canvasMax}.`);
+      }
+    }
+    width = Number(manifest.canvas.width);
+    height = Number(manifest.canvas.height);
+  }
+
+  // Color roles
+  /** @type {Set<string>} */
+  const roles = new Set();
+  if (!isObject(manifest.colorRoles)) {
+    fail('field.missing', '/colorRoles', 'colorRoles {roleId: "#RRGGBB"} is required.');
+  } else {
+    for (const [role, value] of Object.entries(manifest.colorRoles)) {
+      if (!ID.test(role)) fail('field.invalid', `/colorRoles/${role}`, 'Color role names must be identifiers.');
+      else if (typeof value !== 'string' || !HEX.test(value)) {
+        fail('field.invalid', `/colorRoles/${role}`, `Color role "${role}" must be a #RRGGBB value.`);
+      } else roles.add(role);
+    }
+  }
+
+  // Reference
+  if (!isObject(manifest.reference)) {
+    fail('reference.missing', '/reference', 'The approved reference still {file} is required.');
+  } else if (typeof manifest.reference.file !== 'string' || !isSafeRelativeFile(manifest.reference.file)) {
+    fail('reference.missing', '/reference/file', 'reference.file must be a relative path inside the handoff folder.');
+  }
+
+  // Layers (array order is stacking order, bottom first)
+  /** @type {Set<string>} */
+  const layerIds = new Set();
+  if (!Array.isArray(manifest.layers) || manifest.layers.length === 0) {
+    fail('field.missing', '/layers', 'At least one layer is required.');
+  } else {
+    if (manifest.layers.length > LIMITS.layers) fail('limit.exceeded', '/layers', `At most ${LIMITS.layers} layers are supported.`);
+    manifest.layers.slice(0, LIMITS.layers).forEach((layer, i) => {
+      const at = `/layers/${i}`;
+      if (!isObject(layer)) return fail('field.invalid', at, 'A layer must be an object.');
+      if (typeof layer.id !== 'string' || !ID.test(layer.id)) fail('field.invalid', `${at}/id`, 'Layer id must be a stable identifier.');
+      else if (layerIds.has(layer.id)) fail('layer.duplicate-id', `${at}/id`, `Layer id "${layer.id}" is used more than once.`);
+      else layerIds.add(layer.id);
+      if (typeof layer.name !== 'string' || layer.name.trim() === '') fail('field.invalid', `${at}/name`, 'Layer name is required.');
+      if (layer.kind !== undefined && layer.kind !== 'raster') {
+        fail('component.unsupported', `${at}/kind`, `Layer kind ${JSON.stringify(layer.kind)} is not supported; only "raster" layers open.`);
+      }
+      if (typeof layer.file !== 'string' || !isSafeRelativeFile(layer.file)) {
+        fail('layer.file-invalid', `${at}/file`, 'Layer file must be a relative path inside the handoff folder.');
+      }
+    });
+  }
+
+  // Paths
+  /** @type {Set<string>} */
+  const pathIds = new Set();
+  if (!Array.isArray(manifest.paths)) {
+    fail('field.missing', '/paths', 'paths is required (it may be empty).');
+  } else {
+    if (manifest.paths.length > LIMITS.paths) fail('limit.exceeded', '/paths', `At most ${LIMITS.paths} paths are supported.`);
+    manifest.paths.slice(0, LIMITS.paths).forEach((p, i) => {
+      const at = `/paths/${i}`;
+      if (!isObject(p)) return fail('field.invalid', at, 'A path must be an object.');
+      if (typeof p.id !== 'string' || !ID.test(p.id)) fail('field.invalid', `${at}/id`, 'Path id must be a stable identifier.');
+      else if (pathIds.has(p.id)) fail('path.duplicate-id', `${at}/id`, `Path id "${p.id}" is used more than once.`);
+      else pathIds.add(p.id);
+      if (typeof p.layerId !== 'string' || !layerIds.has(p.layerId)) {
+        fail('path.unknown-layer', `${at}/layerId`, `Path "${String(p.id)}" refers to layer ${JSON.stringify(p.layerId)}, which is not in the handoff.`);
+      }
+      if (p.type !== 'polyline') {
+        fail('component.unsupported', `${at}/type`, `Path type ${JSON.stringify(p.type)} is not supported; only "polyline" paths open.`);
+      }
+      if (typeof p.pass !== 'string' || !PASSES.has(p.pass)) {
+        fail('field.invalid', `${at}/pass`, 'Path pass must be "ink", "fill" or "shading".');
+      }
+      if (typeof p.colorRole !== 'string' || !roles.has(p.colorRole)) {
+        fail('path.unknown-color-role', `${at}/colorRole`, `Path "${String(p.id)}" uses color role ${JSON.stringify(p.colorRole)}, which is not defined in colorRoles.`);
+      }
+      validatePoints(p, at, width, height, fail);
+    });
+  }
+
+  // Draw order: exactly one entry per path
+  if (!Array.isArray(manifest.drawOrder)) {
+    fail('field.missing', '/drawOrder', 'drawOrder (the ordered list of path ids) is required.');
+  } else if (Array.isArray(manifest.paths)) {
+    /** @type {Set<string>} */
+    const seen = new Set();
+    manifest.drawOrder.forEach((id, i) => {
+      if (typeof id !== 'string' || !pathIds.has(id)) fail('order.unknown-id', `/drawOrder/${i}`, `drawOrder entry ${JSON.stringify(id)} is not a path in the handoff.`);
+      else if (seen.has(id)) fail('order.duplicate', `/drawOrder/${i}`, `Path "${id}" appears more than once in drawOrder.`);
+      else seen.add(id);
+    });
+    for (const id of pathIds) {
+      if (!seen.has(id)) fail('order.incomplete', '/drawOrder', `Path "${id}" is missing from drawOrder.`);
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * @param {Record<string, unknown>} p
+ * @param {string} at
+ * @param {number} width
+ * @param {number} height
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validatePoints(p, at, width, height, fail) {
+  const pts = p.points;
+  const label = typeof p.id === 'string' ? p.id : String(at);
+  if (!Array.isArray(pts) || pts.length < 2) {
+    return fail('path.invalid-geometry', `${at}/points`, `Path "${label}" needs at least two points.`);
+  }
+  if (pts.length > LIMITS.pointsPerPath) {
+    return fail('limit.exceeded', `${at}/points`, `Path "${label}" has more than ${LIMITS.pointsPerPath} points.`);
+  }
+  for (let i = 0; i < pts.length; i += 1) {
+    const pt = pts[i];
+    const finite = Array.isArray(pt) && pt.length === 2 && pt.every((n) => typeof n === 'number' && Number.isFinite(n));
+    if (!finite) {
+      return fail('path.invalid-geometry', `${at}/points/${i}`, `Path "${label}" point ${i} must be [x, y] with finite numbers.`);
+    }
+    if (width > 0 && height > 0 && (pt[0] < 0 || pt[0] > width || pt[1] < 0 || pt[1] > height)) {
+      return fail('path.out-of-bounds', `${at}/points/${i}`, `Path "${label}" point ${i} lies outside the ${width}×${height} canvas.`);
+    }
+  }
+}
