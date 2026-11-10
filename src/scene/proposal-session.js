@@ -4,6 +4,8 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync } 
 import { join } from 'node:path';
 import { importPreparedScene } from './import-prepared-scene.js';
 import { PROPOSAL_FILE, PROPOSAL_VERSION, proposePaths } from './propose-paths.js';
+import { validateScene } from './stroke-edit.js';
+import { StrokeEditor } from './stroke-editor.js';
 
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
@@ -19,6 +21,7 @@ import { PROPOSAL_FILE, PROPOSAL_VERSION, proposePaths } from './propose-paths.j
  *   sceneId: string, sourceSha256: string,
  *   paths: ReadonlyArray<import('./import-prepared-scene.js').ScenePath>, drawOrder: ReadonlyArray<string>,
  *   reviewedRegions: ReadonlyArray<{ id: string, note: string }>,
+ *   revision: number,
  * }} ApprovedPlan
  */
 
@@ -84,6 +87,10 @@ export function validateProposal(value, scene, sourceSha256) {
 export class ProposalSession {
   /** @type {{ scene: Scene, proposal: Proposal, directory: string } | null} */
   #current = null;
+  /** @type {StrokeEditor | null} the scene as it is being corrected; starts as the proposal and holds only valid states */
+  #editor = null;
+  /** @type {Map<string, string>} path id -> why its replacement was refused, until it is replaced or the existing path is kept */
+  #rejected = new Map();
   /** @type {Map<string, string>} resolved region id -> note */
   #resolved = new Map();
   /** @type {ApprovedPlan | null} */
@@ -117,7 +124,9 @@ export class ProposalSession {
     const checked = validateProposal(json, imported.scene, source);
     if (!checked.ok) return this.#fail(checked.errors);
     this.#current = { scene: imported.scene, proposal: checked.proposal, directory: root };
+    this.#editor = new StrokeEditor(imported.scene);
     this.#resolved = new Map();
+    this.#rejected = new Map();
     this.#lastFailure = null;
     return { ok: true };
   }
@@ -154,17 +163,145 @@ export class ProposalSession {
   }
 
   /**
-   * Turn the open proposal into an approved plan. Refused while any region still
-   * needs review. The proposal itself is not changed.
+   * The scene as it is being corrected, so `new ScenePlayer(session)` previews
+   * every accepted edit. It is the proposal itself until something is edited,
+   * and only ever a valid state: a refused edit never reaches it.
+   */
+  get scene() {
+    return this.#editor?.scene ?? null;
+  }
+
+  /** Stays the same across edits so a player keeps its playhead; see `ScenePlayer`. */
+  get lineage() {
+    return this.#editor?.lineage;
+  }
+
+  /**
+   * The scene as the proposal first drew it, for before-and-after comparison.
+   * @returns {Scene | null}
+   */
+  get original() {
+    return this.#current?.scene ?? null;
+  }
+
+  /**
+   * Choose the object (layer) whose stroke order is being edited.
+   * @param {string} layerId
+   */
+  selectObject(layerId) {
+    return this.#edit((editor) => editor.select(layerId));
+  }
+
+  /**
+   * Give the selected object's paths a new draw order. Other objects' paths keep their places.
+   * @param {ReadonlyArray<string>} order every path id of the selected object
+   */
+  reorder(order) {
+    return this.#edit((editor) => editor.reorder(order));
+  }
+
+  /**
+   * Move one path of the selected object to a position among its paths (0 is drawn first).
+   * @param {string} pathId @param {number} toIndex
+   */
+  movePath(pathId, toIndex) {
+    return this.#edit((editor) => editor.movePath(pathId, toIndex));
+  }
+
+  /**
+   * Start a path of the selected object from its opposite endpoint.
+   * @param {string} pathId
+   */
+  reversePath(pathId) {
+    return this.#edit((editor) => editor.reversePath(pathId));
+  }
+
+  /**
+   * Substitute an authored path for a path the proposal got wrong. A refused
+   * replacement keeps the path that was there, says why, and blocks approval until
+   * the path is replaced with something acceptable or the animator chooses to keep
+   * it (`keepExistingPath`). A replacement that changes a path reopens the review
+   * regions that path touches: what was reviewed was the old shape.
+   * @param {string} pathId @param {unknown} candidate `{ points: [[x, y], ...] }`
+   * @returns {{ ok: true, scene: Scene, revision: number, changed: boolean, reopenedRegions: string[] } | { ok: false, errors: HandoffError[] }}
+   */
+  replacePath(pathId, candidate) {
+    const done = this.#edit((editor) => editor.replacePath(pathId, candidate));
+    const current = this.#current;
+    if (!done.ok) {
+      if (current && current.scene.paths.some((p) => p.id === pathId)) this.#rejected.set(pathId, done.errors[0].message);
+      return done;
+    }
+    this.#rejected.delete(pathId);
+    /** @type {string[]} */
+    const reopenedRegions = [];
+    if (done.changed && current) {
+      for (const r of current.proposal.regions) {
+        if (r.pathIds.includes(pathId) && this.#resolved.delete(r.id)) reopenedRegions.push(r.id);
+      }
+    }
+    return { ...done, reopenedRegions };
+  }
+
+  /**
+   * Accept the proposal's own path after a replacement for it was refused.
+   * @param {string} pathId
+   * @returns {{ ok: true } | { ok: false, errors: HandoffError[] }}
+   */
+  keepExistingPath(pathId) {
+    if (!this.#rejected.delete(pathId)) {
+      return this.#fail([problem('edit.nothing-to-keep', '', `No replacement for "${String(pathId)}" is waiting; there is nothing to keep.`)]);
+    }
+    this.#lastFailure = null;
+    return { ok: true };
+  }
+
+  /**
+   * @template {{ ok: boolean }} T
+   * @param {(editor: StrokeEditor) => T} run
+   * @returns {T | { ok: false, errors: HandoffError[] }}
+   */
+  #edit(run) {
+    if (this.#editor === null) return this.#fail([problem('edit.no-proposal', '', 'No proposal is open. Open or propose paths first, then edit their stroke order.')]);
+    const result = run(this.#editor);
+    const failed = /** @type {any} */ (result);
+    if (!failed.ok) this.#lastFailure = { errors: failed.errors };
+    else this.#lastFailure = null;
+    return result;
+  }
+
+  /**
+   * Everything that currently stops the proposal being approved: review regions
+   * not yet resolved, and replacements that were refused and not settled.
+   * @returns {HandoffError[]}
+   */
+  #blockers() {
+    if (this.#current === null) return [problem('approve.no-proposal', '', 'There is no proposal to approve. Unsupported or failed input never becomes a stroke plan.')];
+    /** @type {HandoffError[]} */
+    const blockers = this.#current.proposal.regions
+      .filter((r) => !this.#resolved.has(r.id))
+      .map((r) => problem('approve.unresolved-review', `/regions/${r.id}`, `Review required at (${r.point[0]}, ${r.point[1]}): ${r.message}`));
+    for (const [id, reason] of this.#rejected) {
+      blockers.push(problem('approve.replacement-refused', `/paths/${id}`, `The replacement for "${id}" was refused, so the proposal's path is still in place: ${reason} Send a compatible replacement, or keep the existing path, before approving.`));
+    }
+    return blockers;
+  }
+
+  /**
+   * Turn the open proposal, with any corrections made to it, into an approved
+   * plan. Refused while any region still needs review or a refused replacement is
+   * unsettled. The proposal itself is not changed.
    * @returns {{ ok: true, plan: ApprovedPlan } | { ok: false, errors: HandoffError[] }}
    */
   approve() {
-    if (this.#current === null) return { ok: false, errors: [problem('approve.no-proposal', '', 'There is no proposal to approve. Unsupported or failed input never becomes a stroke plan.')] };
-    const open = this.#current.proposal.regions.filter((r) => !this.#resolved.has(r.id));
-    if (open.length > 0) {
-      return { ok: false, errors: open.map((r) => problem('approve.unresolved-review', `/regions/${r.id}`, `Review required at (${r.point[0]}, ${r.point[1]}): ${r.message}`)) };
+    const blockers = this.#blockers();
+    if (blockers.length > 0 || this.#current === null || this.#editor === null) return { ok: false, errors: blockers };
+    const scene = this.#editor.scene;
+    const invalid = validateScene(scene);
+    if (invalid.length > 0) {
+      return { ok: false, errors: invalid.map((e) => problem('approve.invalid-scene', e.path, `The corrected scene is not valid, so it was not approved: ${e.message}`)) };
     }
-    const { scene, proposal } = this.#current;
+    const { proposal } = this.#current;
     /** @type {ApprovedPlan} */
     const plan = Object.freeze({
       sceneId: scene.id,
@@ -172,6 +309,7 @@ export class ProposalSession {
       paths: Object.freeze(scene.paths.map((p) => Object.freeze({ ...p, points: Object.freeze(p.points.map((pt) => Object.freeze([pt[0], pt[1]]))) }))),
       drawOrder: Object.freeze([...scene.drawOrder]),
       reviewedRegions: Object.freeze(proposal.regions.map((r) => Object.freeze({ id: r.id, note: /** @type {string} */ (this.#resolved.get(r.id)) }))),
+      revision: this.#editor.revision,
     });
     this.#approved = plan;
     return { ok: true, plan };
@@ -184,17 +322,20 @@ export class ProposalSession {
 
   /**
    * What the interface shows. The proposal and the approved plan are separate
-   * entries; a proposal never reads as approved.
+   * entries; a proposal never reads as approved. Unresolved review flags, refused
+   * replacements, and exactly what blocks approval are all listed.
    */
   view() {
     const notice = this.#lastFailure ? { kind: /** @type {const} */ ('error'), errors: this.#lastFailure.errors } : null;
     const approved = this.#approved ? { sceneId: this.#approved.sceneId, paths: this.#approved.paths.length } : null;
-    if (this.#current === null) {
+    if (this.#current === null || this.#editor === null) {
       return { state: /** @type {const} */ ('empty'), message: 'No path proposal is open. Propose paths for a line-art image to review them.', proposal: null, approved, notice };
     }
-    const { scene, proposal, directory } = this.#current;
+    const { proposal, directory } = this.#current;
+    const scene = this.#editor.scene;
     const regions = proposal.regions.map((r) => ({ id: r.id, reason: r.reason, point: r.point, branches: r.branches, pathIds: r.pathIds, message: r.message, resolved: this.#resolved.has(r.id) }));
     const unresolved = regions.filter((r) => !r.resolved).length;
+    const blockers = this.#blockers();
     return {
       state: /** @type {const} */ ('open'),
       proposal: {
@@ -203,9 +344,20 @@ export class ProposalSession {
         directory,
         source: { file: proposal.source.file, width: proposal.source.width, height: proposal.source.height },
         status: unresolved > 0 ? /** @type {const} */ ('review-required') : /** @type {const} */ ('ready-for-review'),
-        paths: scene.drawOrder.map((id) => ({ id, review: /** @type {'required' | 'none'} */ (proposal.paths.find((x) => x.id === id)?.review ?? 'none') })),
+        paths: scene.drawOrder.map((id) => {
+          const entry = proposal.paths.find((x) => x.id === id);
+          return {
+            id,
+            layerId: /** @type {import('./import-prepared-scene.js').ScenePath} */ (scene.paths.find((p) => p.id === id)).layerId,
+            review: /** @type {'required' | 'none'} */ (entry?.review ?? 'none'),
+            unresolvedRegionIds: (entry?.regionIds ?? []).filter((rid) => !this.#resolved.has(rid)),
+            replacementRefused: this.#rejected.get(id) ?? null,
+          };
+        }),
         regions,
         unresolved,
+        edit: this.#editor.view(),
+        approval: { allowed: blockers.length === 0, blockers },
       },
       approved,
       notice,
