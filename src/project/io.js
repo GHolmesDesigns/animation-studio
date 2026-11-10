@@ -1,0 +1,473 @@
+// @ts-check
+// Save and load a pilot project folder (decision record 0008).
+//
+// A project folder holds project.json (the editable document), scenes/<id>/
+// (source assets and the current stroke-plan handoff), and optionally renders/
+// for frozen snapshots. Load never reads renders/; save never writes into it.
+
+import { createHash } from 'node:crypto';
+import {
+  cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync,
+} from 'node:fs';
+import { dirname, join, sep } from 'node:path';
+import { importPreparedScene } from '../scene/import-prepared-scene.js';
+import { MANIFEST_FILE } from '../scene/handoff-schema.js';
+import { resolveTimeline } from '../scene/timeline.js';
+import { migrateProjectDocument } from './migrate.js';
+import {
+  PROJECT_FILE, PROJECT_KIND, PROJECT_LIMITS, PROJECT_SCHEMA_VERSION,
+  RENDERS_DIR, SCENES_DIR, validateProjectDocument,
+} from './project-schema.js';
+import { authorTiming, timelineFromAuthored } from './timing.js';
+
+/**
+ * @typedef {import('../scene/import-prepared-scene.js').Scene} Scene
+ * @typedef {import('../scene/timeline.js').Timeline} Timeline
+ * @typedef {import('./project-schema.js').ProjectDocument} ProjectDocument
+ * @typedef {import('./project-schema.js').ProjectError} ProjectError
+ * @typedef {import('./project-schema.js').SceneApproval} SceneApproval
+ * @typedef {import('./project-schema.js').AuthoredTiming} AuthoredTiming
+ * @typedef {{
+ *   scene: Scene,
+ *   timing: AuthoredTiming,
+ *   timeline: Timeline,
+ *   approval: SceneApproval,
+ * }} ProjectScene
+ * @typedef {{
+ *   schemaVersion: number,
+ *   id: string,
+ *   name: string,
+ *   fps: number,
+ *   ticksPerSecond: number,
+ *   directory: string | null,
+ *   scenes: ReadonlyArray<ProjectScene>,
+ * }} Project
+ * @typedef {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }} LoadResult
+ */
+
+/** @param {ProjectError[]} errors @returns {{ ok: false, errors: ProjectError[] }} */
+const failed = (errors) => ({ ok: false, errors });
+
+/**
+ * Give a scene a new stable id and name for a multi-scene project. Paths,
+ * layering and source files are unchanged.
+ * @param {Scene} scene
+ * @param {string} id
+ * @param {string} name
+ * @returns {Scene}
+ */
+export function remasterScene(scene, id, name) {
+  return withSceneIdentity(scene, id, name);
+}
+
+/**
+ * @param {string} id
+ * @param {string} name
+ * @param {ReadonlyArray<{ scene: Scene, approval?: SceneApproval, timing?: AuthoredTiming }>} entries
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
+ */
+export function createProject(id, name, entries) {
+  if (entries.length === 0) {
+    return failed([{ code: 'field.missing', path: '/scenes', message: 'At least one scene is required.' }]);
+  }
+  /** @type {ProjectScene[]} */
+  const scenes = [];
+  /** @type {Set<string>} */
+  const ids = new Set();
+  for (const entry of entries) {
+    if (ids.has(entry.scene.id)) {
+      return failed([{ code: 'scene.duplicate-id', path: '/scenes', message: `Scene id "${entry.scene.id}" is used more than once.` }]);
+    }
+    ids.add(entry.scene.id);
+    const timeline = entry.timing
+      ? timelineFromAuthored(entry.scene, entry.timing)
+      : { ok: /** @type {const} */ (true), timeline: resolveTimeline(entry.scene) };
+    if (!timeline.ok) return failed(timeline.errors);
+    const timing = entry.timing ?? authorTiming(timeline.timeline);
+    const approval = entry.approval ?? /** @type {SceneApproval} */ ({ status: 'unapproved' });
+    if (approval.status === 'approved') {
+      const check = checkApprovalMatchesScene(approval, entry.scene);
+      if (check.length > 0) return failed(check);
+    }
+    scenes.push({ scene: entry.scene, timing, timeline: timeline.timeline, approval });
+  }
+  return {
+    ok: true,
+    project: deepFreeze({
+      schemaVersion: PROJECT_SCHEMA_VERSION,
+      id,
+      name,
+      fps: 30,
+      ticksPerSecond: 600,
+      directory: null,
+      scenes,
+    }),
+  };
+}
+
+/**
+ * Write an editable project folder. Never touches an existing renders/ tree.
+ * @param {string} directory
+ * @param {Project} project
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
+ */
+export function saveProject(directory, project) {
+  let root;
+  try {
+    mkdirSync(directory, { recursive: true });
+    root = realpathSync(directory);
+  } catch {
+    return failed([{ code: 'project.unwritable', path: '', message: `The project folder "${directory}" could not be created.` }]);
+  }
+
+  /** @type {import('./project-schema.js').ProjectSceneRef[]} */
+  const sceneRefs = [];
+  try {
+    for (let i = 0; i < project.scenes.length; i += 1) {
+      const entry = project.scenes[i];
+      const sceneDirRel = `${SCENES_DIR}/${entry.scene.id}`;
+      const sceneDir = join(root, SCENES_DIR, entry.scene.id);
+      mkdirSync(sceneDir, { recursive: true });
+      copySceneAssets(entry.scene, sceneDir);
+      const manifest = sceneToManifest(entry.scene);
+      const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+      writeFileSync(join(sceneDir, MANIFEST_FILE), manifestText, 'utf8');
+      const manifestSha256 = createHash('sha256').update(manifestText).digest('hex');
+
+      // Confirm the written handoff opens and matches the stroke plan.
+      const imported = importPreparedScene(sceneDir);
+      if (!imported.ok) {
+        return failed(imported.errors.map((e) => ({ ...e, path: e.path ? `/scenes/${i}${e.path}` : `/scenes/${i}` })));
+      }
+      if (imported.scene.drawOrder.join('\0') !== entry.scene.drawOrder.join('\0')) {
+        return failed([{ code: 'scene.write-mismatch', path: `/scenes/${i}`, message: `Scene "${entry.scene.id}" did not round-trip its draw order.` }]);
+      }
+
+      sceneRefs.push({
+        id: entry.scene.id,
+        name: entry.scene.name,
+        order: i,
+        source: { directory: sceneDirRel, manifest: MANIFEST_FILE, manifestSha256 },
+        timing: {
+          strokes: entry.timing.strokes.map((s) => ({ ...s })),
+          durationTicks: entry.timing.durationTicks,
+        },
+        approval: cloneApproval(entry.approval),
+      });
+    }
+
+    /** @type {ProjectDocument} */
+    const document = {
+      schemaVersion: PROJECT_SCHEMA_VERSION,
+      kind: PROJECT_KIND,
+      id: project.id,
+      name: project.name,
+      fps: 30,
+      ticksPerSecond: 600,
+      scenes: sceneRefs,
+    };
+    const schemaErrors = validateProjectDocument(document);
+    if (schemaErrors.length > 0) return failed(schemaErrors);
+
+    writeFileSync(join(root, PROJECT_FILE), `${JSON.stringify(document, null, 2)}\n`, 'utf8');
+  } catch (e) {
+    return failed([{ code: 'project.unwritable', path: '', message: `Could not write the project: ${/** @type {Error} */ (e).message}` }]);
+  }
+
+  return loadProject(root);
+}
+
+/**
+ * Open a project folder. Validates the document and every scene before returning.
+ * @param {string} directory
+ * @returns {LoadResult}
+ */
+export function loadProject(directory) {
+  let root;
+  try {
+    root = realpathSync(directory);
+  } catch {
+    return failed([{ code: 'project.unreadable', path: '', message: `The project folder "${directory}" could not be opened.` }]);
+  }
+
+  // Frozen render snapshots are not an editable project.
+  const projectPath = join(root, PROJECT_FILE);
+  if (!existsSync(projectPath)) {
+    if (existsSync(join(root, RENDERS_DIR))) {
+      return failed([{
+        code: 'project.not-editable',
+        path: `/${PROJECT_FILE}`,
+        message: `This folder has "${RENDERS_DIR}/" but no ${PROJECT_FILE}. Frozen render snapshots are not an editable project.`,
+      }]);
+    }
+    return failed([{
+      code: 'project.missing',
+      path: `/${PROJECT_FILE}`,
+      message: `The folder has no ${PROJECT_FILE}; it is not an Animation Studio project.`,
+    }]);
+  }
+
+  let raw;
+  try {
+    raw = readFileSync(projectPath);
+  } catch {
+    return failed([{ code: 'project.unreadable', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} could not be read.` }]);
+  }
+  if (raw.byteLength > PROJECT_LIMITS.documentBytes) {
+    return failed([{ code: 'limit.exceeded', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} is larger than ${PROJECT_LIMITS.documentBytes} bytes.` }]);
+  }
+
+  /** @type {unknown} */
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.toString('utf8'));
+  } catch (e) {
+    return failed([{ code: 'project.invalid-json', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} is not valid JSON: ${/** @type {Error} */ (e).message}` }]);
+  }
+
+  const schemaErrors = validateProjectDocument(parsed);
+  if (schemaErrors.length > 0) return failed(schemaErrors);
+
+  const migrated = migrateProjectDocument(/** @type {ProjectDocument} */ (parsed));
+  if (!migrated.ok) return failed(migrated.errors);
+  const document = migrated.document;
+
+  /** @type {ProjectScene[]} */
+  const scenes = [];
+  for (let i = 0; i < document.scenes.length; i += 1) {
+    const ref = document.scenes[i];
+    const sceneDir = join(root, ...ref.source.directory.split('/'));
+    if (!existsSync(sceneDir)) {
+      return failed([{
+        code: 'source.missing',
+        path: `/scenes/${i}/source/directory`,
+        message: `Required scene folder "${ref.source.directory}" is missing.`,
+      }]);
+    }
+
+    const imported = importPreparedScene(sceneDir);
+    if (!imported.ok) {
+      return failed(imported.errors.map((e) => ({
+        code: e.code,
+        path: e.path ? `/scenes/${i}${e.path}` : `/scenes/${i}`,
+        message: e.message,
+      })));
+    }
+
+    let manifestBytes;
+    try {
+      manifestBytes = readFileSync(join(sceneDir, MANIFEST_FILE));
+    } catch {
+      return failed([{
+        code: 'source.missing',
+        path: `/scenes/${i}/source/manifest`,
+        message: `Required file "${ref.source.directory}/${MANIFEST_FILE}" is missing.`,
+      }]);
+    }
+    const digest = createHash('sha256').update(manifestBytes).digest('hex');
+    if (digest !== ref.source.manifestSha256) {
+      return failed([{
+        code: 'source.changed',
+        path: `/scenes/${i}/source/manifestSha256`,
+        message: `Scene "${ref.id}" handoff no longer matches the saved project (hash mismatch).`,
+      }]);
+    }
+
+    // Keep the project scene id as the stable identity even when the handoff's
+    // sceneId was copied from a shared fixture.
+    const scene = withSceneIdentity(imported.scene, ref.id, ref.name);
+    const timed = timelineFromAuthored(scene, ref.timing);
+    if (!timed.ok) {
+      return failed(timed.errors.map((e) => ({ ...e, path: e.path.startsWith('/timing') ? `/scenes/${i}${e.path}` : e.path })));
+    }
+    if (ref.approval.status === 'approved') {
+      const check = checkApprovalMatchesScene(ref.approval, scene);
+      if (check.length > 0) {
+        return failed(check.map((e) => ({ ...e, path: e.path.startsWith('/approval') ? `/scenes/${i}${e.path}` : e.path })));
+      }
+    }
+    scenes.push({
+      scene,
+      timing: {
+        strokes: ref.timing.strokes.map((s) => ({ ...s })),
+        durationTicks: ref.timing.durationTicks,
+      },
+      timeline: timed.timeline,
+      approval: cloneApproval(ref.approval),
+    });
+  }
+
+  return {
+    ok: true,
+    project: deepFreeze({
+      schemaVersion: document.schemaVersion,
+      id: document.id,
+      name: document.name,
+      fps: document.fps,
+      ticksPerSecond: document.ticksPerSecond,
+      directory: root,
+      scenes,
+    }),
+  };
+}
+
+/**
+ * Replace one scene's stroke plan and re-author timing from the engine.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {Scene} scene
+ * @param {SceneApproval} [approval]
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
+ */
+export function reviseProjectScene(project, sceneId, scene, approval) {
+  const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
+  if (index < 0) {
+    return failed([{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }]);
+  }
+  if (scene.id !== sceneId) {
+    return failed([{ code: 'scene.identity', path: '/scenes', message: `Revised scene id must stay "${sceneId}".` }]);
+  }
+  const timeline = resolveTimeline(scene);
+  const timing = authorTiming(timeline);
+  const nextApproval = approval ?? project.scenes[index].approval;
+  if (nextApproval.status === 'approved') {
+    const check = checkApprovalMatchesScene(nextApproval, scene);
+    if (check.length > 0) return failed(check);
+  }
+  const scenes = project.scenes.map((entry, i) => (i === index
+    ? { scene, timing, timeline, approval: cloneApproval(nextApproval) }
+    : entry));
+  return {
+    ok: true,
+    project: deepFreeze({
+      ...project,
+      scenes,
+    }),
+  };
+}
+
+/**
+ * @param {Scene} scene
+ * @returns {Record<string, unknown>}
+ */
+function sceneToManifest(scene) {
+  return {
+    schemaVersion: 1,
+    sceneId: scene.id,
+    name: scene.name,
+    canvas: { width: scene.canvas.width, height: scene.canvas.height },
+    colorRoles: { ...scene.colorRoles },
+    reference: { file: scene.reference.file },
+    layers: scene.layers.map((l) => ({
+      id: l.id,
+      name: l.name,
+      kind: 'raster',
+      file: l.file,
+      bounds: { ...l.bounds },
+    })),
+    paths: scene.paths.map((p) => ({
+      id: p.id,
+      layerId: p.layerId,
+      type: p.type,
+      pass: p.pass,
+      colorRole: p.colorRole,
+      points: p.points.map((pt) => [pt[0], pt[1]]),
+    })),
+    drawOrder: [...scene.drawOrder],
+  };
+}
+
+/**
+ * Copy every file the scene references into the destination scene folder.
+ * @param {Scene} scene
+ * @param {string} destDir
+ */
+function copySceneAssets(scene, destDir) {
+  const sourceRoot = scene.source.directory;
+  const files = new Set([scene.reference.file, ...scene.layers.map((l) => l.file)]);
+  for (const file of files) {
+    const from = join(sourceRoot, ...file.split('/'));
+    const to = join(destDir, ...file.split('/'));
+    mkdirSync(dirname(to), { recursive: true });
+    // Same path when re-saving into the scene's own folder.
+    if (normalizePath(from) === normalizePath(to)) continue;
+    cpSync(from, to);
+  }
+}
+
+/** @param {string} p */
+function normalizePath(p) {
+  try { return realpathSync(p); } catch { return p.split(sep).join('/'); }
+}
+
+/**
+ * @param {Scene} scene
+ * @param {string} id
+ * @param {string} name
+ * @returns {Scene}
+ */
+function withSceneIdentity(scene, id, name) {
+  if (scene.id === id && scene.name === name) return scene;
+  return deepFreeze({ ...scene, id, name });
+}
+
+/**
+ * @param {SceneApproval} approval
+ * @param {Scene} scene
+ * @returns {ProjectError[]}
+ */
+function checkApprovalMatchesScene(approval, scene) {
+  if (approval.status !== 'approved') return [];
+  /** @type {ProjectError[]} */
+  const errors = [];
+  if (approval.sceneId !== scene.id) {
+    errors.push({ code: 'approval.invalid', path: '/approval/sceneId', message: 'Approved plan sceneId does not match the scene.' });
+  }
+  if (approval.drawOrder.join('\0') !== scene.drawOrder.join('\0')) {
+    errors.push({ code: 'approval.mismatch', path: '/approval/drawOrder', message: 'Approved plan draw order does not match the scene stroke plan.' });
+  }
+  if (approval.paths.length !== scene.paths.length) {
+    errors.push({ code: 'approval.mismatch', path: '/approval/paths', message: 'Approved plan path count does not match the scene.' });
+  } else {
+    const byId = new Map(scene.paths.map((p) => [p.id, p]));
+    for (const path of approval.paths) {
+      const current = byId.get(path.id);
+      if (!current || current.points.length !== path.points.length
+        || current.points.some((pt, i) => pt[0] !== path.points[i][0] || pt[1] !== path.points[i][1])) {
+        errors.push({ code: 'approval.mismatch', path: '/approval/paths', message: `Approved path "${path.id}" does not match the scene stroke plan.` });
+        break;
+      }
+    }
+  }
+  return errors;
+}
+
+/** @param {SceneApproval} approval @returns {SceneApproval} */
+function cloneApproval(approval) {
+  if (approval.status === 'unapproved') return { status: 'unapproved' };
+  return {
+    status: 'approved',
+    sceneId: approval.sceneId,
+    sourceSha256: approval.sourceSha256,
+    paths: approval.paths.map((p) => ({
+      ...p,
+      points: p.points.map((pt) => /** @type {const} */ ([pt[0], pt[1]])),
+    })),
+    drawOrder: [...approval.drawOrder],
+    reviewedRegions: approval.reviewedRegions.map((r) => ({ ...r })),
+    revision: approval.revision,
+  };
+}
+
+/**
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function deepFreeze(value) {
+  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
