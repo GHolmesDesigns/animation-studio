@@ -14,3 +14,12 @@ export { importNarration } from './narration.js';
 export { ProjectPreview } from './preview.js';
 export { createProject, loadProject, saveProject, reviseProjectScene, remasterScene } from './io.js';
 export { ProjectSession, PROJECT_EMPTY_MESSAGE, summarizeProject } from './session.js';
+export {
+  SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_FILE, SNAPSHOT_KIND, SNAPSHOT_FONTS_DIR,
+  SNAPSHOT_SCENES_DIR, SNAPSHOT_NARRATION_DIR, SNAPSHOT_LIMITS, DEFAULT_EXPORT_SETTINGS,
+  validateSnapshotDocument, isSafeSnapshotPath,
+} from './snapshot-schema.js';
+export {
+  engineIdentity, preflightFreeze, freezeRenderSnapshot, loadRenderSnapshot,
+  buildInputIdentities,
+} from './snapshot.js';
