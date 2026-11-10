@@ -1,0 +1,739 @@
+{
+  "schemaVersion": 1,
+  "kind": "animation-studio-project",
+  "id": "prj_archived_v1",
+  "name": "Archived pilot project schema v1",
+  "fps": 30,
+  "ticksPerSecond": 600,
+  "scenes": [
+    {
+      "id": "scn_intro",
+      "name": "Intro",
+      "order": 0,
+      "source": {
+        "directory": "scenes/scn_intro",
+        "manifest": "handoff.json",
+        "manifestSha256": "d95cfa55dbb1a6e949914ace1c42e1b9040c0e5598288ad2edcca8d3ee227d6e"
+      },
+      "timing": {
+        "strokes": [
+          {
+            "pathId": "pth_desk_edge",
+            "startTicks": 0,
+            "endTicks": 1280,
+            "lengthPx": 319
+          },
+          {
+            "pathId": "pth_laptop_screen",
+            "startTicks": 1400,
+            "endTicks": 3080,
+            "lengthPx": 420
+          },
+          {
+            "pathId": "pth_laptop_base",
+            "startTicks": 3200,
+            "endTicks": 4720,
+            "lengthPx": 378
+          },
+          {
+            "pathId": "pth_card_a_outline",
+            "startTicks": 4840,
+            "endTicks": 5520,
+            "lengthPx": 172
+          },
+          {
+            "pathId": "pth_card_b_outline",
+            "startTicks": 5640,
+            "endTicks": 6300,
+            "lengthPx": 164
+          },
+          {
+            "pathId": "pth_card_a_fill",
+            "startTicks": 6420,
+            "endTicks": 6960,
+            "lengthPx": 134
+          }
+        ],
+        "durationTicks": 6960
+      },
+      "approval": {
+        "status": "approved",
+        "sceneId": "scn_intro",
+        "sourceSha256": "153153c3093b25b5f64a046b6e017bd6344e5d2b211f7b23cc11bdd7f8ae1fc1",
+        "paths": [
+          {
+            "id": "pth_desk_edge",
+            "layerId": "lyr_desk",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                0,
+                140
+              ],
+              [
+                319,
+                140
+              ]
+            ],
+            "drawIndex": 0
+          },
+          {
+            "id": "pth_laptop_screen",
+            "layerId": "lyr_laptop",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                90,
+                60
+              ],
+              [
+                230,
+                60
+              ],
+              [
+                230,
+                130
+              ],
+              [
+                90,
+                130
+              ],
+              [
+                90,
+                60
+              ]
+            ],
+            "drawIndex": 1
+          },
+          {
+            "id": "pth_laptop_base",
+            "layerId": "lyr_laptop",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                70,
+                130
+              ],
+              [
+                250,
+                130
+              ],
+              [
+                250,
+                139
+              ],
+              [
+                70,
+                139
+              ],
+              [
+                70,
+                130
+              ]
+            ],
+            "drawIndex": 2
+          },
+          {
+            "id": "pth_card_a_outline",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                200,
+                112
+              ],
+              [
+                260,
+                112
+              ],
+              [
+                260,
+                138
+              ],
+              [
+                200,
+                138
+              ],
+              [
+                200,
+                112
+              ]
+            ],
+            "drawIndex": 3
+          },
+          {
+            "id": "pth_card_b_outline",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                215,
+                118
+              ],
+              [
+                275,
+                118
+              ],
+              [
+                275,
+                140
+              ],
+              [
+                215,
+                140
+              ],
+              [
+                215,
+                118
+              ]
+            ],
+            "drawIndex": 4
+          },
+          {
+            "id": "pth_card_a_fill",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "fill",
+            "colorRole": "fill.card",
+            "color": "#D9A441",
+            "points": [
+              [
+                202,
+                114
+              ],
+              [
+                258,
+                114
+              ],
+              [
+                258,
+                136
+              ],
+              [
+                202,
+                136
+              ]
+            ],
+            "drawIndex": 5
+          }
+        ],
+        "drawOrder": [
+          "pth_desk_edge",
+          "pth_laptop_screen",
+          "pth_laptop_base",
+          "pth_card_a_outline",
+          "pth_card_b_outline",
+          "pth_card_a_fill"
+        ],
+        "reviewedRegions": [
+          {
+            "id": "reg_overlap",
+            "note": "Archived approval."
+          }
+        ],
+        "revision": 1
+      }
+    },
+    {
+      "id": "scn_middle",
+      "name": "Middle",
+      "order": 1,
+      "source": {
+        "directory": "scenes/scn_middle",
+        "manifest": "handoff.json",
+        "manifestSha256": "5b8bfe39a876b980997121092b03855dc06ddfb2ec351eb03913ab3039fc5cc7"
+      },
+      "timing": {
+        "strokes": [
+          {
+            "pathId": "pth_desk_edge",
+            "startTicks": 0,
+            "endTicks": 1280,
+            "lengthPx": 319
+          },
+          {
+            "pathId": "pth_laptop_screen",
+            "startTicks": 1400,
+            "endTicks": 3080,
+            "lengthPx": 420
+          },
+          {
+            "pathId": "pth_laptop_base",
+            "startTicks": 3200,
+            "endTicks": 4720,
+            "lengthPx": 378
+          },
+          {
+            "pathId": "pth_card_a_outline",
+            "startTicks": 4840,
+            "endTicks": 5520,
+            "lengthPx": 172
+          },
+          {
+            "pathId": "pth_card_b_outline",
+            "startTicks": 5640,
+            "endTicks": 6300,
+            "lengthPx": 164
+          },
+          {
+            "pathId": "pth_card_a_fill",
+            "startTicks": 6420,
+            "endTicks": 6960,
+            "lengthPx": 134
+          }
+        ],
+        "durationTicks": 6960
+      },
+      "approval": {
+        "status": "approved",
+        "sceneId": "scn_middle",
+        "sourceSha256": "153153c3093b25b5f64a046b6e017bd6344e5d2b211f7b23cc11bdd7f8ae1fc1",
+        "paths": [
+          {
+            "id": "pth_desk_edge",
+            "layerId": "lyr_desk",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                0,
+                140
+              ],
+              [
+                319,
+                140
+              ]
+            ],
+            "drawIndex": 0
+          },
+          {
+            "id": "pth_laptop_screen",
+            "layerId": "lyr_laptop",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                90,
+                60
+              ],
+              [
+                230,
+                60
+              ],
+              [
+                230,
+                130
+              ],
+              [
+                90,
+                130
+              ],
+              [
+                90,
+                60
+              ]
+            ],
+            "drawIndex": 1
+          },
+          {
+            "id": "pth_laptop_base",
+            "layerId": "lyr_laptop",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                70,
+                130
+              ],
+              [
+                250,
+                130
+              ],
+              [
+                250,
+                139
+              ],
+              [
+                70,
+                139
+              ],
+              [
+                70,
+                130
+              ]
+            ],
+            "drawIndex": 2
+          },
+          {
+            "id": "pth_card_a_outline",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                200,
+                112
+              ],
+              [
+                260,
+                112
+              ],
+              [
+                260,
+                138
+              ],
+              [
+                200,
+                138
+              ],
+              [
+                200,
+                112
+              ]
+            ],
+            "drawIndex": 3
+          },
+          {
+            "id": "pth_card_b_outline",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                215,
+                118
+              ],
+              [
+                275,
+                118
+              ],
+              [
+                275,
+                140
+              ],
+              [
+                215,
+                140
+              ],
+              [
+                215,
+                118
+              ]
+            ],
+            "drawIndex": 4
+          },
+          {
+            "id": "pth_card_a_fill",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "fill",
+            "colorRole": "fill.card",
+            "color": "#D9A441",
+            "points": [
+              [
+                202,
+                114
+              ],
+              [
+                258,
+                114
+              ],
+              [
+                258,
+                136
+              ],
+              [
+                202,
+                136
+              ]
+            ],
+            "drawIndex": 5
+          }
+        ],
+        "drawOrder": [
+          "pth_desk_edge",
+          "pth_laptop_screen",
+          "pth_laptop_base",
+          "pth_card_a_outline",
+          "pth_card_b_outline",
+          "pth_card_a_fill"
+        ],
+        "reviewedRegions": [
+          {
+            "id": "reg_overlap",
+            "note": "Archived approval."
+          }
+        ],
+        "revision": 1
+      }
+    },
+    {
+      "id": "scn_end",
+      "name": "End",
+      "order": 2,
+      "source": {
+        "directory": "scenes/scn_end",
+        "manifest": "handoff.json",
+        "manifestSha256": "e8f654cc2684af25f1b5dceb10117880a84249ec87dd73016482b842f823f044"
+      },
+      "timing": {
+        "strokes": [
+          {
+            "pathId": "pth_desk_edge",
+            "startTicks": 0,
+            "endTicks": 1280,
+            "lengthPx": 319
+          },
+          {
+            "pathId": "pth_laptop_screen",
+            "startTicks": 1400,
+            "endTicks": 3080,
+            "lengthPx": 420
+          },
+          {
+            "pathId": "pth_laptop_base",
+            "startTicks": 3200,
+            "endTicks": 4720,
+            "lengthPx": 378
+          },
+          {
+            "pathId": "pth_card_a_outline",
+            "startTicks": 4840,
+            "endTicks": 5520,
+            "lengthPx": 172
+          },
+          {
+            "pathId": "pth_card_b_outline",
+            "startTicks": 5640,
+            "endTicks": 6300,
+            "lengthPx": 164
+          },
+          {
+            "pathId": "pth_card_a_fill",
+            "startTicks": 6420,
+            "endTicks": 6960,
+            "lengthPx": 134
+          }
+        ],
+        "durationTicks": 6960
+      },
+      "approval": {
+        "status": "approved",
+        "sceneId": "scn_end",
+        "sourceSha256": "153153c3093b25b5f64a046b6e017bd6344e5d2b211f7b23cc11bdd7f8ae1fc1",
+        "paths": [
+          {
+            "id": "pth_desk_edge",
+            "layerId": "lyr_desk",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                0,
+                140
+              ],
+              [
+                319,
+                140
+              ]
+            ],
+            "drawIndex": 0
+          },
+          {
+            "id": "pth_laptop_screen",
+            "layerId": "lyr_laptop",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                90,
+                60
+              ],
+              [
+                230,
+                60
+              ],
+              [
+                230,
+                130
+              ],
+              [
+                90,
+                130
+              ],
+              [
+                90,
+                60
+              ]
+            ],
+            "drawIndex": 1
+          },
+          {
+            "id": "pth_laptop_base",
+            "layerId": "lyr_laptop",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                70,
+                130
+              ],
+              [
+                250,
+                130
+              ],
+              [
+                250,
+                139
+              ],
+              [
+                70,
+                139
+              ],
+              [
+                70,
+                130
+              ]
+            ],
+            "drawIndex": 2
+          },
+          {
+            "id": "pth_card_a_outline",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                200,
+                112
+              ],
+              [
+                260,
+                112
+              ],
+              [
+                260,
+                138
+              ],
+              [
+                200,
+                138
+              ],
+              [
+                200,
+                112
+              ]
+            ],
+            "drawIndex": 3
+          },
+          {
+            "id": "pth_card_b_outline",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "ink",
+            "colorRole": "ink.primary",
+            "color": "#1F2933",
+            "points": [
+              [
+                215,
+                118
+              ],
+              [
+                275,
+                118
+              ],
+              [
+                275,
+                140
+              ],
+              [
+                215,
+                140
+              ],
+              [
+                215,
+                118
+              ]
+            ],
+            "drawIndex": 4
+          },
+          {
+            "id": "pth_card_a_fill",
+            "layerId": "lyr_cards",
+            "type": "polyline",
+            "pass": "fill",
+            "colorRole": "fill.card",
+            "color": "#D9A441",
+            "points": [
+              [
+                202,
+                114
+              ],
+              [
+                258,
+                114
+              ],
+              [
+                258,
+                136
+              ],
+              [
+                202,
+                136
+              ]
+            ],
+            "drawIndex": 5
+          }
+        ],
+        "drawOrder": [
+          "pth_desk_edge",
+          "pth_laptop_screen",
+          "pth_laptop_base",
+          "pth_card_a_outline",
+          "pth_card_b_outline",
+          "pth_card_a_fill"
+        ],
+        "reviewedRegions": [
+          {
+            "id": "reg_overlap",
+            "note": "Archived approval."
+          }
+        ],
+        "revision": 1
+      }
+    }
+  ]
+}
