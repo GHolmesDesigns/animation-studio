@@ -57,6 +57,19 @@ function spanOf(timing, pathIds) {
   return { strokes, start, end, ticks: end - start };
 }
 
+test('a short object duration can place stroke ends between frames', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const timed = setObjectDrawDuration(created.project, 'scn_intro', 'lyr_cards', 5);
+  assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+  const cards = objectPathIds(scene, 'lyr_cards');
+  const span = spanOf(timed.project.scenes[0].timing, cards);
+  assert.equal(span.ticks, 5);
+  assert.ok(span.strokes.some((stroke) => stroke.endTicks - stroke.startTicks < TICKS_PER_FRAME));
+  assert.equal(timed.project.scenes[0].timing.durationTicks % TICKS_PER_FRAME, 0);
+});
+
 test('an object given N frames finishes its last stroke within one frame of that duration', () => {
   const scene = fixtureScene();
   const created = createProject('prj_fit', 'Fit', [{ scene }]);
@@ -119,8 +132,7 @@ test('fitting three objects ends the last stroke at or before the window and kee
   for (const stroke of entry.timing.strokes) {
     assert.equal(Number.isInteger(stroke.startTicks), true);
     assert.equal(Number.isInteger(stroke.endTicks), true);
-    assert.equal(stroke.startTicks % TICKS_PER_FRAME, 0);
-    assert.equal(stroke.endTicks % TICKS_PER_FRAME, 0);
+    assert.ok(stroke.endTicks > stroke.startTicks);
   }
   const last = Math.max(...entry.timing.strokes.map((stroke) => stroke.endTicks));
   assert.ok(last <= windowTicks, `last stroke ended at ${last}, window was ${windowTicks}`);
@@ -139,9 +151,9 @@ test('fitting three objects ends the last stroke at or before the window and kee
   const total = [...lengths.values()].reduce((sum, length) => sum + length, 0);
   for (const cue of entry.objectCues) {
     const length = /** @type {number} */ (lengths.get(cue.layerId));
-    const frames = (cue.drawDurationTicks ?? 0) / TICKS_PER_FRAME;
-    const ideal = (windowTicks / TICKS_PER_FRAME) * (length / total);
-    assert.ok(Math.abs(frames - ideal) < 1.01, `${cue.layerId} got ${frames} frames, share was ${ideal}`);
+    const ticks = cue.drawDurationTicks ?? 0;
+    const ideal = windowTicks * (length / total);
+    assert.ok(Math.abs(ticks - ideal) < TICKS_PER_FRAME, `${cue.layerId} got ${ticks} ticks, share was ${ideal}`);
   }
 });
 
@@ -170,24 +182,24 @@ test('a duration or window that is too short is refused and the timing stays', (
   const before = session.project;
   assert.ok(before);
 
-  const short = session.setObjectDrawDuration('scn_intro', 'lyr_cards', TICKS_PER_FRAME);
+  const short = session.setObjectDrawDuration('scn_intro', 'lyr_cards', 2);
   assert.equal(short.ok, false);
   assert.equal(short.errors[0].code, 'duration.too-short');
-  assert.equal(short.errors[0].minimumTicks, 5 * TICKS_PER_FRAME);
-  assert.match(short.errors[0].message, /100 ticks/);
+  assert.equal(short.errors[0].minimumTicks, 3);
+  assert.match(short.errors[0].message, /3 ticks/);
   assert.equal(session.project, before);
 
   const zero = session.fitSceneDrawWindow('scn_intro', 0);
   assert.equal(zero.ok, false);
   assert.equal(zero.errors[0].code, 'duration.too-short');
-  assert.equal(zero.errors[0].minimumTicks, 9 * TICKS_PER_FRAME);
-  assert.match(zero.errors[0].message, /180 ticks/);
+  assert.equal(zero.errors[0].minimumTicks, 6);
+  assert.match(zero.errors[0].message, /6 ticks/);
   assert.equal(session.project, before);
 
   const negative = session.fitSceneDrawWindow('scn_intro', -TICKS_PER_FRAME);
   assert.equal(negative.ok, false);
   assert.equal(negative.errors[0].code, 'duration.too-short');
-  assert.match(negative.errors[0].message, /180 ticks/);
+  assert.match(negative.errors[0].message, /6 ticks/);
   assert.equal(session.project, before);
 });
 

@@ -260,7 +260,11 @@ function validateSceneCues(scene, at, schemaVersion, fail) {
     } else if (seen.has(cue.layerId)) {
       fail('cue.duplicate', `${cueAt}/layerId`, `Object "${cue.layerId}" has more than one cue.`);
     } else seen.add(cue.layerId);
-    if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0
+    if (schemaVersion >= 3) {
+      if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0) {
+        fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative integer number of ticks.');
+      }
+    } else if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0
       || /** @type {number} */ (cue.cueTicks) % TICKS_PER_FRAME !== 0) {
       fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative multiple of one frame.');
     }
@@ -269,10 +273,9 @@ function validateSceneCues(scene, at, schemaVersion, fail) {
         fail('field.missing', `${cueAt}/drawDurationTicks`, 'drawDurationTicks is required (null keeps the fixed pen speed).');
       } else if (cue.drawDurationTicks !== null && (
         !Number.isInteger(cue.drawDurationTicks)
-        || /** @type {number} */ (cue.drawDurationTicks) < TICKS_PER_FRAME
-        || /** @type {number} */ (cue.drawDurationTicks) % TICKS_PER_FRAME !== 0
+        || /** @type {number} */ (cue.drawDurationTicks) <= 0
       )) {
-        fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive multiple of one frame.');
+        fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive integer number of ticks.');
       }
     }
   });

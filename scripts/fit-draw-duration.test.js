@@ -41,10 +41,10 @@ test('the fit script prints each object duration before and after', () => {
     assert.match(fitted.stdout, /px\/s/);
     assert.notEqual(readFileSync(join(dir, 'project.json'), 'utf8'), before);
 
-    const refused = run([dir, '--scene', 'scn_intro', '--object', 'lyr_cards', '--duration-frames', '1']);
+    const refused = run([dir, '--scene', 'scn_intro', '--window-frames', '0']);
     assert.equal(refused.status, 1);
     assert.match(`${refused.stdout}\n${refused.stderr}`, /before/);
-    assert.match(`${refused.stdout}\n${refused.stderr}`, /100 ticks/);
+    assert.match(`${refused.stdout}\n${refused.stderr}`, /6 ticks/);
     assert.match(refused.stdout, /unchanged/);
   } finally {
     cleanup(dir);

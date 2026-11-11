@@ -81,11 +81,11 @@ export function applyCues(scene, objectCues, holdTicks) {
       });
       continue;
     }
-    if (!isFrameAligned(cue.cueTicks)) {
+    if (!Number.isInteger(cue.cueTicks) || cue.cueTicks < 0) {
       errors.push({
         code: 'cue.invalid',
         path: '/objectCues',
-        message: `Object cue for "${cue.layerId}" must be a non-negative multiple of one frame.`,
+        message: `Object cue for "${cue.layerId}" must be a non-negative integer number of ticks.`,
       });
       continue;
     }
@@ -98,11 +98,11 @@ export function applyCues(scene, objectCues, holdTicks) {
       continue;
     }
     const duration = cue.drawDurationTicks ?? null;
-    if (duration !== null && (!Number.isInteger(duration) || duration % TICKS_PER_FRAME !== 0 || duration <= 0)) {
+    if (duration !== null && (!Number.isInteger(duration) || duration <= 0)) {
       errors.push({
         code: 'duration.invalid',
         path: '/objectCues',
-        message: `Object "${cue.layerId}" duration must be a positive multiple of one frame, or null for the fixed pen speed.`,
+        message: `Object "${cue.layerId}" duration must be a positive integer number of ticks, or null for the fixed pen speed.`,
       });
       continue;
     }
@@ -142,7 +142,7 @@ export function applyCues(scene, objectCues, holdTicks) {
         errors: [{
           code: 'duration.too-short',
           path: '/objectCues',
-          message: `Object "${layerId}" needs at least ${scheduled.minimumTicks} ticks (${scheduled.minimumTicks / TICKS_PER_FRAME} frames) so every stroke lasts one frame and every pen lift lasts one frame. ${duration} ticks is too short, so the timing was left unchanged.`,
+          message: `Object "${layerId}" needs at least ${scheduled.minimumTicks} ticks so every stroke lasts at least one tick. ${duration} ticks is too short, so the timing was left unchanged.`,
           minimumTicks: scheduled.minimumTicks,
         }],
       };
@@ -188,7 +188,10 @@ export function applyCues(scene, objectCues, holdTicks) {
   }
 
   const lastEnd = shifted.length === 0 ? 0 : Math.max(...shifted.map((s) => s.endTicks));
-  const durationTicks = lastEnd + holdTicks;
+  // Stroke ends may land between frames when a duration is tight. Pad to the
+  // next whole frame so preview and export keep an integer frame count.
+  const drawnTicks = Math.ceil(lastEnd / TICKS_PER_FRAME) * TICKS_PER_FRAME;
+  const durationTicks = drawnTicks + holdTicks;
   if (durationTicks % TICKS_PER_FRAME !== 0) {
     return {
       ok: false,
@@ -426,7 +429,7 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
     };
   }
   if (strokeCount === 0 || durationTicks < minimumTicks) {
-    const shortest = strokeCount === 0 ? TICKS_PER_FRAME : minimumTicks;
+    const shortest = strokeCount === 0 ? 1 : minimumTicks;
     return {
       ok: false,
       errors: [{
@@ -434,18 +437,8 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
         path: '/objectCues',
         message: strokeCount === 0
           ? `Object "${layerId}" has no strokes to time. The timing was left unchanged.`
-          : `Object "${layerId}" needs at least ${shortest} ticks (${shortest / TICKS_PER_FRAME} frames) so every stroke lasts one frame and every pen lift lasts one frame. ${durationTicks} ticks is too short, so the timing was left unchanged.`,
+          : `Object "${layerId}" needs at least ${shortest} ticks so every stroke lasts at least one tick. ${durationTicks} ticks is too short, so the timing was left unchanged.`,
         minimumTicks: shortest,
-      }],
-    };
-  }
-  if (durationTicks % TICKS_PER_FRAME !== 0) {
-    return {
-      ok: false,
-      errors: [{
-        code: 'duration.invalid',
-        path: '/objectCues',
-        message: 'An object duration must be a positive multiple of one frame (20 ticks).',
       }],
     };
   }
@@ -535,18 +528,8 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
       errors: [{
         code: 'duration.too-short',
         path: '/scenes',
-        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${minimumTicks} ticks (${minimumTicks / TICKS_PER_FRAME} frames). The timing was left unchanged.`,
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${minimumTicks} ticks so every stroke lasts at least one tick. The timing was left unchanged.`,
         minimumTicks,
-      }],
-    };
-  }
-  if (window % TICKS_PER_FRAME !== 0) {
-    return {
-      ok: false,
-      errors: [{
-        code: 'duration.invalid',
-        path: '/scenes',
-        message: 'The drawing window must be a whole number of frames (a multiple of 20 ticks).',
       }],
     };
   }
@@ -558,7 +541,7 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
       errors: [{
         code: 'duration.too-short',
         path: '/scenes',
-        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks} ticks (${shared.minimumTicks / TICKS_PER_FRAME} frames). The timing was left unchanged.`,
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks} ticks so every stroke lasts at least one tick. The timing was left unchanged.`,
         minimumTicks: shared.minimumTicks,
       }],
     };
