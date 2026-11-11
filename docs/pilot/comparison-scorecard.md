@@ -8,9 +8,9 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-11 (C021 matched revision Pass; C018 Fail and C010 production-sample Fail remain on record below)
+Evaluation date: 2026-11-11 (C021 owner review: pilot quality rows Fail, decision 0019; C021 timing measured; C018 Fail and C010 production-sample Fail remain on record below)
 
-Decision records: [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -35,7 +35,7 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | Scene 003–005 prepared handoffs + authored plans | Local eval: C010 handoffs with fixture-scale stroke plans; layer PNGs revealed at finals (decision 0015) | Observed — plans outside the repo; synthetic inter-object revision regression in CI |
 | Scene 005a path proposal (production sample) | `Animation Cells/1920x1080_The_Spine_Week_01-005a.png` | C019: **38** unresolved regions (was 421); `approve()` ok after resolve; propose 414 ms. Human 30-minute clearing sitting still owner-timed. |
 | Synthetic fixture contrast | `fixtures/prepared-scene` + project test for cards-before-laptop revise | Observed — CI regression for object-cue re-derivation after draw-order revise |
-| C018 stroke-only cuts (historical Fail) | `Documents/Animation Studio/pilot-eval-c018/out/` | Retained — failed source fidelity; not used for C021 Pass |
+| C018 stroke-only cuts (historical Fail) | `Documents/Animation Studio/pilot-eval-c018/out/` | Retained — failed source fidelity (owner review, 2026-11-10). C021 cuts also failed owner review on 2026-11-11 (decision 0019) |
 
 ## First-cut production time log
 
@@ -54,14 +54,14 @@ Prepared-art pilot authoring (C018; unchanged for C021 re-export). Hands-on minu
 
 | Required check | Pass condition | Current workflow | Pilot workflow | Evidence / correction notes |
 | --- | --- | --- | --- | --- |
-| Source fidelity | Final frames preserve the approved composition, character, laptop, paper-card placement, lettering, and yellow accent. | **Pass** | **Pass** | Pilot: C021 layer-reveal re-export — mean abs error **0**, max channel delta **0** vs stills. Current: owner-run C001 revision from the approved baseline (Garnie Holmes, 2026-11-11); brief does not change final stacking. C018 stroke-only Fail remains historical only. |
-| Path direction | Each visible contour draws in a deliberate direction without an obvious backward or mid-contour start. | **Pass** | **Pass** | Pilot: authored polylines. Current: same approved contours; owner revision changes only cue and draw order. |
-| Path and pass order | Contours, ink, color accents, and shading appear in the approved order; the revision changes only the named scene 005 path groups. | **Pass** | **Pass** | Both workflows: cards before laptop after revision; other cues unchanged. Pilot evidence in `evidence.json`. |
-| Pen lifts | The hand lifts at intentional path boundaries and does not drag across blank space or unrelated contours. | **Pass** | **Pass** | Pilot: engine lifts (decision 0005 / 0015). Current: existing hand-reveal workflow on approved art. |
-| Overlapping artwork | Occluded contours do not draw through the laptop, character, cards, desk, or other foreground objects; final stacking still matches `005.png`. | **Pass** | **Pass** | Pilot: finals match `005.png` (mean 0); cross-cut last-frame hash match. Current: brief keeps final stacking. |
-| Cue timing | Scene starts match the approved narration cues within one frame at 30 fps. | **Pass** | **Pass** | Both: scene 005 delayed 45 frames to pilot frame 735; 003 / 004 unchanged. |
-| Revision isolation | The 45-frame scene 005 delay and named draw-order change apply; other cues and final stacking remain unchanged. | **Pass** | **Pass** | Pilot: narration byte-identical; last-frame hash match; mid-draw differs. Current: owner applied only the C001 brief. |
-| Reopen and recovery | Approved paths, timing, and layering persist after reopen; the original cut remains reproducible. | **Pass** | **Pass** | Pilot: first-cut re-export matched `9371588D…C9AA`. Current: started from an editable copy of the approved baseline (decision 0002). |
+| Source fidelity | Final frames preserve the approved composition, character, laptop, paper-card placement, lettering, and yellow accent. | **Pass** | **Fail** | Pilot: owner review 2026-11-11 (decision 0019): only a few squares are rendered, then the PNG is displayed again. For reference, the automated check found C021 final frames mean abs error **0**, max channel delta **0** vs stills; that is because the layer PNG is shown at the end, not because the art was drawn. Current: owner-run C001 revision from the approved baseline (Garnie Holmes, 2026-11-11); brief does not change final stacking. C018 stroke-only Fail remains historical only. |
+| Path direction | Each visible contour draws in a deliberate direction without an obvious backward or mid-contour start. | **Pass** | **Fail** | Pilot: owner review 2026-11-11 (decision 0019): same reason as source fidelity; there are no real contours to judge. Current: same approved contours; owner revision changes only cue and draw order. |
+| Path and pass order | Contours, ink, color accents, and shading appear in the approved order; the revision changes only the named scene 005 path groups. | **Pass** | **Fail** | Both workflows: cards before laptop after revision; other cues unchanged. Pilot: owner review 2026-11-11 (decision 0019): same reason as source fidelity. `evidence.json` shows the object cue order is correct, but the renders do not draw the artwork. |
+| Pen lifts | The hand lifts at intentional path boundaries and does not drag across blank space or unrelated contours. | **Pass** | **Fail** | Pilot: owner review 2026-11-11 (decision 0019): there is no pen. The engine models pen lifts in its timing data (decision 0005), but nothing is drawn on screen. Current: existing hand-reveal workflow on approved art. |
+| Overlapping artwork | Occluded contours do not draw through the laptop, character, cards, desk, or other foreground objects; final stacking still matches `005.png`. | **Pass** | **Fail** | Pilot: owner review 2026-11-11 (decision 0019): same reason as source fidelity. Automated check only matched finals to `005.png` (mean 0) and last-frame hashes across cuts. Current: brief keeps final stacking. |
+| Cue timing | Scene starts match the approved narration cues within one frame at 30 fps. | **Pass** | **Pass** | Both: scene 005 delayed 45 frames to pilot frame 735; 003 / 004 unchanged. Pilot: machine-verified (frame numbers), not owner-reviewed. |
+| Revision isolation | The 45-frame scene 005 delay and named draw-order change apply; other cues and final stacking remain unchanged. | **Pass** | **Pass** | Pilot: narration byte-identical; last-frame hash match; mid-draw differs (machine-verified, not owner-reviewed). Current: owner applied only the C001 brief. |
+| Reopen and recovery | Approved paths, timing, and layering persist after reopen; the original cut remains reproducible. | **Pass** | **Pass** | Pilot: first-cut re-export matched `9371588D…C9AA` (machine-verified, not owner-reviewed). Current: started from an editable copy of the approved baseline (decision 0002). |
 
 ## Revision active-time log
 
@@ -99,17 +99,17 @@ improvement % =
 | Agreed improvement target | Approved: at least 20% less active revision time |
 | Measured improvement | **99.98%** — `(5 − 0.001) / 5 × 100`; not rounded up from a miss |
 | Measured change vs target | **Met** — 99.98% ≥ 20% |
-| All required quality rows pass | **Yes** — source fidelity and overlapping artwork Pass on both workflows for the cuts under comparison |
-| Reviewer decision | **Pass the matched revision comparison** (see decision 0017) |
-| Overall pilot result | **Pass** |
+| All required quality rows pass | **No.** Five pilot rows (source fidelity, path direction, path and pass order, pen lifts, overlapping artwork) are **Fail** per owner review on 2026-11-11 (decision 0019) |
+| Reviewer decision | **Fail** — the reviewer watched the C021 first-cut and revised-cut MP4s. Decision 0017's Pass stays withdrawn (decision 0018). |
+| Overall pilot result | **Fail** |
 
-Failed historical gates (C010 / C018) stay visible below. They do not erase this Pass.
+The timing figure is a measurement of a revision to cuts that do not draw the artwork, so it does not offset the quality Fails. Earlier failed gates (C010 / C018) stay visible below.
 
 ## Recommendation (tied to recorded results)
 
-The matched revision gate is closed: pilot layer-reveal cuts Pass visually, and active revision time is 99.98% lower than the current workflow’s 5-minute sitting.
+The matched revision gate **failed**. Active revision time is 99.98% lower than the current workflow’s 5-minute sitting, but the pilot cuts show a few squares and then the finished PNG, with no pen. Re-running the comparison needs cuts that draw the real artwork: approved path plans from the production art and a visible pen or hand. See decision 0019.
 
-**Do not start a second full production project solely from this revision-time Pass.** Prospective full-production timing stays deferred to the next real project (decision 0002).
+**Do not start a second full production project solely from this revision-time result.** Prospective full-production timing stays deferred to the next real project (decision 0002).
 
 ## Deferred full-production measurement
 
@@ -121,4 +121,4 @@ The 2026-11-10 production-sample attempt on real `005a.png` recorded **812** pat
 
 ## C018 stroke-only visual Fail (historical)
 
-Owner review on 2026-11-10 failed source fidelity and overlapping artwork for the C018 stroke-only MP4s (sparse rectangles on white). Decision 0014. Superseded for visual scoring by the C021 layer-reveal re-exports above; the Fail stays on record and is not erased.
+Owner review on 2026-11-10 failed source fidelity and overlapping artwork for the C018 stroke-only MP4s (sparse rectangles on white). Decision 0014. The owner then reviewed the C021 layer-reveal re-exports on 2026-11-11 and failed them for the same underlying reason (decision 0019), so this Fail has not been superseded. It stays on record and is not erased.

@@ -1,6 +1,6 @@
 # 0017. Matched revision comparison meets the 20% active-time target
 
-Status: accepted
+Status: superseded by 0018 (the overall Pass was withdrawn because no owner review of the C021 renders took place; the 99.98% timing measurement stands)
 
 Date: 2026-11-11
 
