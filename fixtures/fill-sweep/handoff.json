@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "sceneId": "fixture-fill-sweep",
+  "name": "Fill-sweep synthetic layer",
+  "canvas": {
+    "width": 96,
+    "height": 72
+  },
+  "colorRoles": {
+    "ink.primary": "#1F2933"
+  },
+  "reference": {
+    "file": "layer.png"
+  },
+  "layers": [
+    {
+      "id": "lyr_art",
+      "name": "Art",
+      "file": "layer.png"
+    }
+  ],
+  "paths": [
+    {
+      "id": "pth_outline",
+      "layerId": "lyr_art",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          8,
+          8
+        ],
+        [
+          40,
+          8
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          8,
+          40
+        ],
+        [
+          8,
+          8
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_outline"
+  ]
+}

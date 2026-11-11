@@ -301,7 +301,8 @@ test('layerNotDrawnShare is pinned for the prepared-scene fixture', () => {
   const expected = {
     lyr_desk: 0.925,
     lyr_laptop: 0,
-    lyr_cards: 0.3512476007677543,
+    // Fill paths use FILL_SWEEP_BRUSH_DIAMETER_PX (C023), so the card fill covers more.
+    lyr_cards: 0.2514395393474088,
   };
   for (const layer of scene.layers) {
     const raster = rasters.get(layer.id);
