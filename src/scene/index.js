@@ -10,6 +10,10 @@ export {
   DEFAULT_REVEAL_BRUSH_DIAMETER_PX, layerNotDrawnShare,
 } from './render-frame.js';
 export { loadLayerRasters, blitLayerRaster } from './layer-rasters.js';
+export {
+  loadPenAsset, loadDefaultPen, penPlacement, compositePen,
+  DEFAULT_PEN_ID, DEFAULT_PEN_MANIFEST, PEN_LIFT_OFFSET_Y,
+} from './pen.js';
 export { ScenePlayer, PREVIEW_EMPTY_MESSAGE } from './player.js';
 export { mixPlan } from './mix-plan.js';
 export { readWavHeader, buildPcmWav, ticksToSample, WAV_FORMAT_PCM } from './wav.js';
