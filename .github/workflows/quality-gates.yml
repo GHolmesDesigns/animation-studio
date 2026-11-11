@@ -24,8 +24,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      # apt-get install ffmpeg hangs indefinitely on some ubuntu-latest runners
+      # (Acquire lock / mirror stall). Use a pinned static build instead.
       - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          ver='autobuild-2026-11-10-12-39'
+          archive='ffmpeg-n9.0.2-48-gd4070a14ce-linux64-gpl-9.0.tar.xz'
+          curl -fsSL --retry 3 --retry-delay 2 \
+            -o /tmp/ffmpeg.tar.xz \
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/${ver}/${archive}"
+          tar -xJf /tmp/ffmpeg.tar.xz -C /tmp
+          sudo install -m 755 /tmp/ffmpeg-*/bin/ffmpeg /tmp/ffmpeg-*/bin/ffprobe /usr/local/bin/
+          ffmpeg -version
+          ffprobe -version
       - run: npm run qa
 
   version-bump:

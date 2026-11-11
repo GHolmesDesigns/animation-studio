@@ -78,7 +78,7 @@ The cue and path-group names above are approved for the revision comparison.
 | Existing draw sequence | The approved MP4, scene timecodes, and visible hand-following draw | Verified reference; editable path data not found |
 | Media inspection | System-installed FFmpeg/FFprobe 9.0.2 | Verified locally for duration, streams, dimensions, frame rate, audio format, and cue inspection |
 | Narration source | AAC audio embedded in the approved MP4 plus corrected `Narration handoff - 003.wav` | Cue references approved; handoff WAV restored and re-verified at C018 |
-| Existing-workflow revision timing | Not yet measured; pilot prepared-art cuts exist (C018); waiting on owner-run existing-workflow timing | **Pending** |
+| Existing-workflow revision timing | Owner (Garnie Holmes, 2026-11-11): C001 brief in the current workflow = **5** active minutes (one sitting); render wait **0** | **Verified** |
 | Full production timing | No trustworthy historical log exists; do not recreate completed work solely to manufacture one | Deferred to the next real production project |
 
 ## Approval and baseline gates
@@ -89,9 +89,9 @@ The cue and path-group names above are approved for the revision comparison.
 | Narration handoff | Corrected `00:00:32:26` WAV and reviewer-approved cue-to-phrase entries. | **Verified** — WAV restored under the Week 1 root at C018; cue-to-phrase approvals stand. |
 | Motion rubric | Reviewer accepts the rubric in `comparison-scorecard.md`. | **Approved** |
 | Improvement target | Reviewer accepts 20% less active revision time as the first comparison target. | **Approved** |
-| Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Fail** — prepared-art cuts exist but fail owner visual fidelity (sparse strokes ≠ approved stills); matched timing not run against a failed cut. See `comparison-scorecard.md` and decision 0014. |
+| Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Pass** — improvement **99.98%** ≥ 20%; see `comparison-scorecard.md` and decision 0017. |
 | Production-sample path proposal | Real `005a` proposal must be approvable after a production-acceptable review. | **Pass (technical)** — C019: 38 regions (≤ 40), `approve()` succeeds after each is resolved; propose **414 ms**. Human clearing sitting still owner-timed against the 30-minute target. |
 | Prospective production timing | On the next real project, record preparation, timing, cleanup, revision, and render wait as the work naturally occurs. | Deferred; does not replace the matched revision comparison |
-| Next trial shape | Document whether to run a second project, targeted retest, or narrower prepared-art pilot. | **Decided** — prepared-art visual sample Fail (decision 0014); need still-faithful finals before timing the existing workflow. No second full production project yet. |
+| Next trial shape | Document whether to run a second project, targeted retest, or narrower prepared-art pilot. | **Decided** — matched revision Pass (decision 0017); no second full production project yet. Prospective full-production timing on the next real project. |
 
 No pending or failed row may be marked as a pass or used to approve the pilot.
