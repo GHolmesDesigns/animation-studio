@@ -15,11 +15,27 @@ import {
   decodeMp4FrameRgb, exportFrameCount, exportNarratedMp4, loadRenderSnapshot,
   measureDecodedTolerance, probeMedia, rawFrameSha256, remasterScene, resolveBinary,
 } from './index.js';
-import { runBinaryWithFrames } from './export-ffmpeg.js';
+import { runBinary, runBinaryWithFrames } from './export-ffmpeg.js';
 
 /** At 1920×1080 RGBA, one Node Buffer (2 GiB) holds 258 frames; the old exporter failed from 259. */
 const OLD_BUFFER_LIMIT_FRAMES = 258;
 const exportStagingDirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith('as-export-'));
+
+/** @param {number} ms */
+function sleepSync(ms) {
+  const lock = new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(lock, 0, 0, ms);
+}
+
+/** @param {number} pid */
+function pidIsRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
@@ -449,4 +465,138 @@ test('a frame that cannot be composed stops the encoder and reports the reason',
   const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs: 30_000 });
   assert.equal(result.ok, false);
   assert.ok(result.errors.some((e) => e.code === 'export.failed' && e.message.includes('Composed frame 1')), JSON.stringify(result.errors));
+});
+
+test('an encoder that stops reading fails with encoder.timeout and has exited before resolve', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'export-stall-'));
+  const pidFile = join(root, 'child.pid');
+  try {
+    function* frames() {
+      for (;;) yield new Uint8Array(1 << 16);
+    }
+    // Pause stdin so the pipe backs up, and keep the event loop alive on Windows.
+    const script = [
+      "require('fs').writeFileSync(process.argv[1], String(process.pid));",
+      'process.stdin.pause();',
+      'setInterval(()=>{}, 1000);',
+    ].join('');
+    const result = await runBinaryWithFrames(
+      process.execPath,
+      ['-e', script, pidFile],
+      frames(),
+      { timeoutMs: 200 },
+    );
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'encoder.timeout'), JSON.stringify(result.errors));
+    assert.equal(existsSync(pidFile), true);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.ok(Number.isInteger(pid) && pid > 0);
+    assert.equal(pidIsRunning(pid), false, `encoder pid ${pid} must have exited before resolve`);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('slow frame composition still succeeds when the encoder keeps accepting frames', async () => {
+  const frameTotal = 5;
+  const perFrameMs = 80;
+  const timeoutMs = 100;
+  assert.ok(frameTotal * perFrameMs > timeoutMs, 'total compose time must exceed the stall limit');
+  let pulled = 0;
+  function* frames() {
+    for (let i = 0; i < frameTotal; i += 1) {
+      sleepSync(perFrameMs);
+      pulled += 1;
+      yield new Uint8Array(1024);
+    }
+  }
+  const script = `let n=0;process.stdin.on('data',c=>{n+=c.length});process.stdin.on('end',()=>process.exit(n===${1024 * frameTotal}?0:4));`;
+  const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(pulled, frameTotal);
+});
+
+test('a compose error kills the encoder before resolve and leaves the original error code', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'export-compose-err-'));
+  const pidFile = join(root, 'child.pid');
+  try {
+    function* frames() {
+      const start = Date.now();
+      while (!existsSync(pidFile) && Date.now() - start < 5_000) sleepSync(10);
+      yield new Uint8Array(1024);
+      throw new Error('Composed frame 1 is broken.');
+    }
+    const script = [
+      "require('fs').writeFileSync(process.argv[1], String(process.pid));",
+      'process.stdin.resume();',
+      'setInterval(()=>{}, 1000);',
+    ].join('');
+    const result = await runBinaryWithFrames(
+      process.execPath,
+      ['-e', script, pidFile],
+      frames(),
+      { timeoutMs: 30_000 },
+    );
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'export.failed' && e.message.includes('Composed frame 1')), JSON.stringify(result.errors));
+    assert.equal(existsSync(pidFile), true);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.equal(pidIsRunning(pid), false, `encoder pid ${pid} must have exited before resolve`);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('runBinary timeout kills the child before resolving encoder.timeout', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'export-runbinary-timeout-'));
+  const pidFile = join(root, 'child.pid');
+  try {
+    const script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(()=>{}, 1000);";
+    const result = await runBinary(process.execPath, ['-e', script, pidFile], { timeoutMs: 200 });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'encoder.timeout'), JSON.stringify(result.errors));
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.equal(pidIsRunning(pid), false, `runBinary child pid ${pid} must have exited before resolve`);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('a timed-out export returns encoder.timeout and leaves no staging folder', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut(30);
+  const stagingBefore = new Set(exportStagingDirs());
+  const pidFile = join(root, 'encoder.pid');
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    const result = await exportNarratedMp4(snapshot, out, {
+      // Bypass PATH lookup; the runEncoder hook owns the child process.
+      ffmpegPath: process.execPath,
+      ffprobePath: process.execPath,
+      runEncoder: async ({ frames, stagingPath }) => {
+        const script = [
+          "const fs=require('fs');",
+          'fs.writeFileSync(process.argv[1], String(process.pid));',
+          // Hold the staging file open so a kill-after-resolve race would surface on Windows.
+          "const fd=fs.openSync(process.argv[2], 'w');",
+          'process.stdin.pause();',
+          'setInterval(()=>{}, 1000);',
+          'process.on("exit",()=>{try{fs.closeSync(fd);}catch{}});',
+        ].join('');
+        return runBinaryWithFrames(
+          process.execPath,
+          ['-e', script, pidFile, stagingPath],
+          frames,
+          { timeoutMs: 200 },
+        );
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'encoder.timeout'), JSON.stringify(result.errors));
+    assert.equal(existsSync(out), false);
+    assert.deepEqual(exportStagingDirs().filter((name) => !stagingBefore.has(name)), []);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.equal(pidIsRunning(pid), false);
+  } finally {
+    cleanup(root);
+  }
 });
