@@ -11,6 +11,8 @@ let playTimer = null;
 /** @type {boolean} */
 let exportBusy = false;
 /** @type {AbortController | null} */
+let exportAbort = null;
+/** @type {AbortController | null} */
 let previewAbort = null;
 /** @type {string | null} */
 let previewObjectUrl = null;
@@ -29,11 +31,17 @@ const scrub = /** @type {HTMLInputElement} */ (document.getElementById('scrub'))
 const frameReadout = document.getElementById('frame-readout');
 const exportStatus = document.getElementById('export-status');
 const exportResult = document.getElementById('export-result');
+const exportProgress = document.getElementById('export-progress');
+const exportProgressBar = /** @type {HTMLProgressElement | null} */ (
+  document.getElementById('export-progress-bar')
+);
+const exportProgressLabel = document.getElementById('export-progress-label');
 const btnPlay = /** @type {HTMLButtonElement} */ (document.getElementById('btn-play'));
 const btnPause = /** @type {HTMLButtonElement} */ (document.getElementById('btn-pause'));
 const btnStepBack = /** @type {HTMLButtonElement} */ (document.getElementById('btn-step-back'));
 const btnStepForward = /** @type {HTMLButtonElement} */ (document.getElementById('btn-step-forward'));
 const btnExport = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export'));
+const btnExportCancel = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export-cancel'));
 
 /**
  * @param {string} path
@@ -53,6 +61,124 @@ async function api(path, init) {
   }
   const body = await response.json();
   return { response, body };
+}
+
+/**
+ * @param {number} percent
+ * @param {string} [statusText]
+ */
+function setExportProgress(percent, statusText) {
+  const clamped = Math.max(0, Math.min(100, Math.floor(percent)));
+  if (exportProgress) exportProgress.hidden = false;
+  if (exportProgressBar) {
+    exportProgressBar.value = clamped;
+    exportProgressBar.textContent = `${clamped}%`;
+  }
+  if (exportProgressLabel) exportProgressLabel.textContent = `${clamped}%`;
+  if (statusText !== undefined && exportStatus) exportStatus.textContent = statusText;
+}
+
+function clearExportProgress() {
+  if (exportProgress) exportProgress.hidden = true;
+  if (exportProgressBar) {
+    exportProgressBar.value = 0;
+    exportProgressBar.textContent = '0%';
+  }
+  if (exportProgressLabel) exportProgressLabel.textContent = '0%';
+}
+
+/**
+ * @param {boolean} busy
+ */
+function setExportBusy(busy) {
+  exportBusy = busy;
+  btnExport.disabled = busy || currentProjectId === null;
+  if (busy) {
+    btnExportCancel.hidden = false;
+    btnExportCancel.disabled = false;
+  } else {
+    btnExportCancel.hidden = true;
+    btnExportCancel.disabled = true;
+    exportAbort = null;
+  }
+}
+
+/**
+ * Stream NDJSON export events until done or error.
+ * @param {string} projectId
+ * @param {AbortSignal} signal
+ * @param {(progress: { phase?: string, percent?: number, frame?: number, frameCount?: number }) => void} onProgress
+ * @returns {Promise<{ ok: true, artifact: Record<string, unknown>, snapshotId: string }
+ *   | { ok: false, errors: Array<{ code?: string, message?: string }>, cancelled?: boolean }>}
+ */
+async function streamExport(projectId, signal, onProgress) {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/x-ndjson',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ stream: true }),
+    signal,
+  });
+
+  if (!response.ok || !response.body) {
+    const contentType = response.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      const body = await response.json();
+      return { ok: false, errors: body.errors ?? [{ message: 'Export failed.' }] };
+    }
+    return { ok: false, errors: [{ message: `Export failed (${response.status}).` }] };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  /** @type {{ ok: true, artifact: Record<string, unknown>, snapshotId: string }
+   *   | { ok: false, errors: Array<{ code?: string, message?: string }>, cancelled?: boolean }
+   *   | null} */
+  let finalEvent = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline = buffer.indexOf('\n');
+    while (newline !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf('\n');
+      if (!line) continue;
+      /** @type {Record<string, unknown>} */
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (event.type === 'progress') {
+        onProgress(/** @type {{ phase?: string, percent?: number, frame?: number, frameCount?: number }} */ (event));
+      } else if (event.type === 'done' && event.ok === true) {
+        finalEvent = {
+          ok: true,
+          snapshotId: /** @type {string} */ (event.snapshotId),
+          artifact: /** @type {Record<string, unknown>} */ (event.artifact),
+        };
+      } else if (event.type === 'error') {
+        const errors = /** @type {Array<{ code?: string, message?: string }>} */ (
+          event.errors ?? [{ message: 'Export failed.' }]
+        );
+        finalEvent = {
+          ok: false,
+          errors,
+          cancelled: errors.some((e) => e.code === 'export.cancelled'),
+        };
+      }
+    }
+  }
+
+  if (finalEvent) return finalEvent;
+  return { ok: false, errors: [{ message: 'Export ended without a result.' }] };
 }
 
 function routeProjectId() {
@@ -169,6 +295,7 @@ async function loadProject(projectId, options = {}) {
   }
   if (!options.keepExport) {
     if (exportStatus) exportStatus.textContent = '';
+    clearExportProgress();
     if (exportResult) {
       exportResult.hidden = true;
       exportResult.replaceChildren();
@@ -264,32 +391,64 @@ scrub.addEventListener('input', () => {
   void showFrame(Number(scrub.value));
 });
 
+btnExportCancel.addEventListener('click', () => {
+  if (!exportBusy || !exportAbort) return;
+  btnExportCancel.disabled = true;
+  if (exportStatus) exportStatus.textContent = 'Cancelling…';
+  exportAbort.abort();
+});
+
 btnExport.addEventListener('click', async () => {
   if (currentProjectId === null || exportBusy) return;
-  exportBusy = true;
-  btnExport.disabled = true;
-  if (exportStatus) exportStatus.textContent = 'Working… freezing snapshot and encoding MP4.';
+  const projectId = currentProjectId;
+  const controller = new AbortController();
+  exportAbort = controller;
+  setExportBusy(true);
+  setExportProgress(0, 'Preparing… freezing snapshot.');
   if (exportResult) {
     exportResult.hidden = true;
     exportResult.replaceChildren();
   }
   try {
-    const { response, body } = await api(`/api/projects/${encodeURIComponent(currentProjectId)}/export`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+    const result = await streamExport(projectId, controller.signal, (progress) => {
+      const percent = typeof progress.percent === 'number' ? progress.percent : 0;
+      if (progress.phase === 'freeze') {
+        setExportProgress(percent, 'Preparing… freezing snapshot.');
+        return;
+      }
+      const frame = typeof progress.frame === 'number' ? progress.frame : null;
+      const frameCount = typeof progress.frameCount === 'number' ? progress.frameCount : null;
+      const detail = frame !== null && frameCount !== null
+        ? `Encoding frame ${Math.min(frame + 1, frameCount)} of ${frameCount}…`
+        : 'Encoding MP4…';
+      setExportProgress(percent, detail);
     });
-    if (!response.ok) {
-      const error = body.errors?.[0];
+
+    if (!result.ok) {
+      if (result.cancelled || controller.signal.aborted) {
+        clearExportProgress();
+        if (exportStatus) exportStatus.textContent = 'Export cancelled.';
+        return;
+      }
+      clearExportProgress();
+      const error = result.errors[0];
       if (exportStatus) {
         exportStatus.textContent = error
-          ? `${error.code}: ${error.message}`
+          ? `${error.code ? `${error.code}: ` : ''}${error.message ?? 'Export failed.'}`
           : 'Export failed.';
       }
       return;
     }
-    if (exportStatus) exportStatus.textContent = 'Export finished.';
-    const artifact = body.artifact;
+
+    setExportProgress(100, 'Export finished.');
+    const artifact = /** @type {{
+      path: string,
+      durationSec: number,
+      frameCount: number,
+      fileSize: number,
+      folder: string,
+      folderUrl: string,
+    }} */ (result.artifact);
     if (exportResult) {
       exportResult.hidden = false;
       const lines = [
@@ -322,15 +481,19 @@ btnExport.addEventListener('click', async () => {
       linkWrap.append(open, document.createTextNode(' '), fileLink);
       exportResult.append(linkWrap);
     }
-    // Refresh freeze state without clearing the export result.
-    await loadProject(currentProjectId, { keepExport: true });
+    await loadProject(projectId, { keepExport: true });
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      clearExportProgress();
+      if (exportStatus) exportStatus.textContent = 'Export cancelled.';
+      return;
+    }
+    clearExportProgress();
     if (exportStatus) {
       exportStatus.textContent = error instanceof Error ? error.message : 'Export failed.';
     }
   } finally {
-    exportBusy = false;
-    btnExport.disabled = currentProjectId === null;
+    setExportBusy(false);
   }
 });
 

@@ -612,6 +612,112 @@ test('a compose error kills the encoder before resolve and leaves the original e
   }
 });
 
+test('encode progress callbacks advance percent across composed frames', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut(24);
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    /** @type {Array<{ phase: string, percent: number, frame?: number }>} */
+    const events = [];
+    const result = await exportNarratedMp4(snapshot, out, {
+      onProgress: (progress) => {
+        events.push({
+          phase: progress.phase,
+          percent: progress.percent,
+          frame: progress.frame,
+        });
+      },
+      runEncoder: async ({ frames }) => {
+        for (const _frame of frames) {
+          // Drain every composed frame so progress runs to 100%.
+        }
+        return {
+          ok: false,
+          errors: [{
+            code: 'encoder.failed',
+            path: '/export',
+            message: 'Stop after progress (no publish).',
+          }],
+        };
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(existsSync(out), false);
+    const encodeEvents = events.filter((event) => event.phase === 'encode');
+    assert.ok(encodeEvents.length >= 3, JSON.stringify(encodeEvents));
+    assert.ok(encodeEvents.some((event) => event.percent > 0 && event.percent < 100));
+    assert.equal(encodeEvents[encodeEvents.length - 1]?.percent, 100);
+    for (let i = 1; i < encodeEvents.length; i += 1) {
+      assert.ok(
+        encodeEvents[i].percent >= encodeEvents[i - 1].percent,
+        `percent went backwards: ${encodeEvents[i - 1].percent} → ${encodeEvents[i].percent}`,
+      );
+    }
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('aborting mid-encode returns export.cancelled and leaves no finished file', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut(40);
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    const ac = new AbortController();
+    let pulled = 0;
+    const result = await exportNarratedMp4(snapshot, out, {
+      signal: ac.signal,
+      runEncoder: async ({ frames }) => {
+        for (const _frame of frames) {
+          pulled += 1;
+          if (pulled === 3) ac.abort();
+        }
+        return { ok: true };
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'export.cancelled'), JSON.stringify(result.errors));
+    assert.equal(existsSync(out), false);
+    assert.ok(pulled >= 3 && pulled < 40, `pulled ${pulled} frames before cancel`);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('aborting a frame-fed encoder returns export.cancelled and kills the child', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'export-abort-child-'));
+  const pidFile = join(root, 'child.pid');
+  try {
+    function* frames() {
+      for (;;) yield new Uint8Array(1 << 16);
+    }
+    const script = [
+      "require('fs').writeFileSync(process.argv[1], String(process.pid));",
+      'process.stdin.resume();',
+      'setInterval(()=>{}, 1000);',
+    ].join('');
+    const ac = new AbortController();
+    const pending = runBinaryWithFrames(
+      process.execPath,
+      ['-e', script, pidFile],
+      frames(),
+      { timeoutMs: 30_000, signal: ac.signal },
+    );
+    // Wait until the child has written its pid, then abort.
+    const started = Date.now();
+    while (!existsSync(pidFile) && Date.now() - started < 5_000) {
+      sleepSync(20);
+    }
+    assert.equal(existsSync(pidFile), true, 'child should have started before abort');
+    ac.abort();
+    const result = await pending;
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'export.cancelled'), JSON.stringify(result.errors));
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.equal(pidIsRunning(pid), false, `encoder pid ${pid} must have exited before resolve`);
+  } finally {
+    cleanup(root);
+  }
+});
+
 test('runBinary timeout kills the child before resolving encoder.timeout', async () => {
   const root = mkdtempSync(join(tmpdir(), 'export-runbinary-timeout-'));
   const pidFile = join(root, 'child.pid');

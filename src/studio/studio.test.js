@@ -335,6 +335,139 @@ test('export from the page freezes, encodes, shows real path, and leaves project
   }
 });
 
+test('streamed export emits advancing progress then a done event with the artifact', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-stream-'));
+  try {
+    const projectDir = savePilotProject(projectsDir, 'stream_cut', 40);
+    const before = createHash('sha256').update(readFileSync(join(projectDir, 'project.json'))).digest('hex');
+    await withStudio({ projectsDir }, async (port) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/projects/stream_cut/export`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/x-ndjson',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ snapshotId: 'studio_stream_cut', stream: true }),
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-type') ?? '', /ndjson/);
+      const text = await response.text();
+      const events = text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+      const progress = events.filter((event) => event.type === 'progress');
+      const done = events.filter((event) => event.type === 'done');
+      assert.ok(progress.length >= 2, JSON.stringify(events));
+      assert.ok(progress.some((event) => event.percent > 0));
+      assert.equal(done.length, 1);
+      assert.equal(done[0].ok, true);
+      assert.equal(done[0].snapshotId, 'studio_stream_cut');
+      assert.equal(existsSync(done[0].artifact.path), true);
+      assert.equal(typeof done[0].artifact.folderUrl, 'string');
+      assert.equal(
+        createHash('sha256').update(readFileSync(join(projectDir, 'project.json'))).digest('hex'),
+        before,
+      );
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('aborting a streamed export returns cancelled and does not publish success', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-cancel-'));
+  try {
+    const projectDir = savePilotProject(projectsDir, 'cancel_cut', 80);
+    const before = createHash('sha256').update(readFileSync(join(projectDir, 'project.json'))).digest('hex');
+    let framesPulled = 0;
+    await withStudio({
+      projectsDir,
+      exportOptions: {
+        ffmpegPath: process.execPath,
+        ffprobePath: process.execPath,
+        runEncoder: async ({ frames, signal }) => {
+          for (const _frame of frames) {
+            framesPulled += 1;
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            if (signal?.aborted) {
+              return {
+                ok: false,
+                errors: [{
+                  code: 'export.cancelled',
+                  path: '/export',
+                  message: 'Export was cancelled.',
+                }],
+              };
+            }
+          }
+          return {
+            ok: false,
+            errors: [{
+              code: 'encoder.failed',
+              path: '/export',
+              message: 'Encoder should have been aborted.',
+            }],
+          };
+        },
+      },
+    }, async (port) => {
+      const ac = new AbortController();
+      // Headers arrive immediately; cancel after encode progress is visible.
+      const response = await fetch(`http://127.0.0.1:${port}/api/projects/cancel_cut/export`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/x-ndjson',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ snapshotId: 'studio_cancel_cut', stream: true }),
+        signal: ac.signal,
+      });
+      assert.equal(response.status, 200);
+      assert.ok(response.body);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let sawEncodeProgress = false;
+      while (!sawEncodeProgress) {
+        const { done, value } = await reader.read();
+        assert.equal(done, false, 'stream ended before encode progress');
+        buffer += decoder.decode(value, { stream: true });
+        for (const line of buffer.split('\n')) {
+          if (!line.trim()) continue;
+          try {
+            const event = JSON.parse(line);
+            if (event.type === 'progress' && event.phase === 'encode') {
+              sawEncodeProgress = true;
+              break;
+            }
+          } catch {
+            // Wait for a complete NDJSON line.
+          }
+        }
+      }
+      ac.abort();
+      let aborted = false;
+      try {
+        while (true) {
+          const { done } = await reader.read();
+          if (done) break;
+        }
+      } catch (error) {
+        aborted = error instanceof Error && error.name === 'AbortError';
+      }
+      assert.equal(aborted, true);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const published = join(projectDir, 'renders', 'studio_cancel_cut', 'export.mp4');
+      assert.equal(existsSync(published), false);
+      assert.ok(framesPulled > 0 && framesPulled < 80, `pulled ${framesPulled} frames`);
+      assert.equal(
+        createHash('sha256').update(readFileSync(join(projectDir, 'project.json'))).digest('hex'),
+        before,
+      );
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
 test('missing FFmpeg returns encoder.missing and leaves the project unchanged', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-nofmpg-'));
   try {

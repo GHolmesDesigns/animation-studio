@@ -283,25 +283,90 @@ export function createStudioServer(options = {}) {
             sendErrors(res, 400, parsed.errors);
             return;
           }
-          const result = await exportStudioProject(config.projectsDir, projectId, {
-            snapshotId: parsed.body.snapshotId,
-            exportOptions,
-          });
-          if (!result.ok) {
-            const notFound = result.errors.some((e) => e.code === 'project.not-found'
-              || e.code === 'projects.missing');
-            const missingEncoder = result.errors.some((e) => e.code === 'encoder.missing');
-            sendErrors(res, notFound ? 404 : missingEncoder ? 503 : 400, result.errors);
+          const stream = parsed.body.stream === true
+            || (typeof req.headers.accept === 'string'
+              && req.headers.accept.includes('application/x-ndjson'));
+          if (!stream) {
+            const result = await exportStudioProject(config.projectsDir, projectId, {
+              snapshotId: parsed.body.snapshotId,
+              exportOptions,
+            });
+            if (!result.ok) {
+              const notFound = result.errors.some((e) => e.code === 'project.not-found'
+                || e.code === 'projects.missing');
+              const missingEncoder = result.errors.some((e) => e.code === 'encoder.missing');
+              const cancelled = result.errors.some((e) => e.code === 'export.cancelled');
+              sendErrors(
+                res,
+                notFound ? 404 : missingEncoder ? 503 : cancelled ? 499 : 400,
+                result.errors,
+              );
+              return;
+            }
+            sendJson(res, 200, {
+              ok: true,
+              snapshotId: result.snapshotId,
+              artifact: {
+                ...result.artifact,
+                folderUrl: pathToFileURL(result.artifact.folder).href,
+              },
+            });
             return;
           }
-          sendJson(res, 200, {
-            ok: true,
-            snapshotId: result.snapshotId,
-            artifact: {
-              ...result.artifact,
-              folderUrl: pathToFileURL(result.artifact.folder).href,
-            },
+
+          const ac = new AbortController();
+          // Abort only on premature disconnect. A normal request `close` after
+          // the body is read must not cancel an in-flight encode.
+          const onResponseClose = () => {
+            if (!res.writableFinished && !ac.signal.aborted) ac.abort();
+          };
+          res.on('close', onResponseClose);
+          res.writeHead(200, {
+            'Content-Type': 'application/x-ndjson; charset=utf-8',
+            'Cache-Control': 'no-store',
           });
+          /** @param {unknown} event */
+          const writeEvent = (event) => {
+            if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`);
+          };
+          try {
+            const result = await exportStudioProject(config.projectsDir, projectId, {
+              snapshotId: parsed.body.snapshotId,
+              exportOptions,
+              signal: ac.signal,
+              onProgress: (progress) => {
+                writeEvent({ type: 'progress', ...progress });
+              },
+            });
+            if (!result.ok) {
+              writeEvent({ type: 'error', ok: false, errors: result.errors });
+              res.end();
+              return;
+            }
+            writeEvent({
+              type: 'done',
+              ok: true,
+              snapshotId: result.snapshotId,
+              artifact: {
+                ...result.artifact,
+                folderUrl: pathToFileURL(result.artifact.folder).href,
+              },
+            });
+            res.end();
+          } catch (error) {
+            writeEvent({
+              type: 'error',
+              ok: false,
+              errors: [studioError(
+                'export.failed',
+                '/export',
+                /** @type {Error} */ (error).message,
+              )],
+            });
+            res.end();
+          } finally {
+            res.off('close', onResponseClose);
+          }
           return;
         }
       }

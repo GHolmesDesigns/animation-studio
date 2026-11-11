@@ -75,6 +75,7 @@ const STDERR_TAIL_BYTES = 16_384;
  *   timeoutMs: number,
  *   stallTimeout: boolean,
  *   collectStdout: boolean,
+ *   signal?: AbortSignal | null,
  * }} options
  * @returns {Promise<
  *   | { ok: true, stdout?: Buffer, stderr?: string }
@@ -85,6 +86,18 @@ function runSpawnedBinary(binary, args, options) {
   const { timeoutMs, stallTimeout, collectStdout } = options;
   const frames = options.frames ?? null;
   const input = options.input ?? null;
+  const signal = options.signal ?? null;
+
+  if (signal?.aborted) {
+    return Promise.resolve({
+      ok: /** @type {const} */ (false),
+      errors: [{
+        code: 'export.cancelled',
+        path: '/export',
+        message: 'Export was cancelled.',
+      }],
+    });
+  }
 
   return new Promise((resolve) => {
     /** @type {Buffer[]} */
@@ -126,6 +139,10 @@ function runSpawnedBinary(binary, args, options) {
       resolve(result);
     };
 
+    const clearAbort = () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+
     /**
      * @param {{ ok: true, stdout?: Buffer, stderr?: string } | { ok: false, errors: ExportError[] }} result
      */
@@ -133,6 +150,7 @@ function runSpawnedBinary(binary, args, options) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearAbort();
       deliver(result);
     };
 
@@ -145,6 +163,7 @@ function runSpawnedBinary(binary, args, options) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearAbort();
       waitForExitAfterKill(child).then(() => deliver(result));
     };
 
@@ -159,6 +178,18 @@ function runSpawnedBinary(binary, args, options) {
         killThenFinish(timeoutResult());
       }, timeoutMs);
     };
+
+    function onAbort() {
+      killThenFinish({
+        ok: false,
+        errors: [{
+          code: 'export.cancelled',
+          path: '/export',
+          message: 'Export was cancelled.',
+        }],
+      });
+    }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
 
     if (collectStdout && child.stdout) {
       child.stdout.on('data', (/** @type {Buffer} */ chunk) => {
@@ -335,7 +366,7 @@ export function runBinary(binary, args, options = {}) {
  * @param {string} binary
  * @param {ReadonlyArray<string>} args
  * @param {Iterator<Uint8Array>} frames
- * @param {{ timeoutMs?: number }} [options]
+ * @param {{ timeoutMs?: number, signal?: AbortSignal | null }} [options]
  * @returns {Promise<{ ok: true } | { ok: false, errors: ExportError[] }>}
  */
 export function runBinaryWithFrames(binary, args, frames, options = {}) {
@@ -346,6 +377,7 @@ export function runBinaryWithFrames(binary, args, frames, options = {}) {
       timeoutMs,
       stallTimeout: true,
       collectStdout: false,
+      signal: options.signal ?? null,
     })
   );
 }

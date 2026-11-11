@@ -18,6 +18,8 @@ import { studioError } from './paths.js';
  * @param {{
  *   snapshotId?: string,
  *   exportOptions?: ExportOptions,
+ *   signal?: AbortSignal | null,
+ *   onProgress?: (progress: import('../project/export-mp4.js').ExportProgress) => void,
  * }} [options]
  */
 export async function exportStudioProject(projectsDir, projectId, options = {}) {
@@ -57,6 +59,14 @@ export async function exportStudioProject(projectsDir, projectId, options = {}) 
     };
   }
 
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      errors: [studioError('export.cancelled', '/export', 'Export was cancelled.')],
+    };
+  }
+  options.onProgress?.({ phase: 'freeze', percent: 0 });
+
   const frozen = session.freeze(snapshotId);
   if (!frozen.ok) {
     return {
@@ -69,8 +79,20 @@ export async function exportStudioProject(projectsDir, projectId, options = {}) 
     };
   }
 
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      errors: [studioError('export.cancelled', '/export', 'Export was cancelled.')],
+    };
+  }
+  options.onProgress?.({ phase: 'encode', percent: 0, frame: 0 });
+
   const outputPath = join(projectDir, RENDERS_DIR, snapshotId, 'export.mp4');
-  const exported = await session.exportSnapshot(snapshotId, outputPath, options.exportOptions ?? {});
+  const exported = await session.exportSnapshot(snapshotId, outputPath, {
+    ...(options.exportOptions ?? {}),
+    signal: options.signal ?? options.exportOptions?.signal ?? null,
+    onProgress: options.onProgress ?? options.exportOptions?.onProgress,
+  });
   if (!exported.ok) {
     return {
       ok: false,
