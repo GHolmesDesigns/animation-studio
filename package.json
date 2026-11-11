@@ -10,6 +10,7 @@
   },
   "scripts": {
     "qa": "node --test",
+    "serve": "node scripts/serve.js",
     "check:version-bump": "node scripts/release.mjs check",
     "version:next": "node scripts/release.mjs next",
     "finalize:card": "node scripts/release.mjs finalize"

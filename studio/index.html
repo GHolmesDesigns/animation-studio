@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Animation Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="brand-block">
+      <img
+        class="logo"
+        src="/logo.svg"
+        width="220"
+        height="60"
+        alt="Animation Studio"
+      >
+    </div>
+  </header>
+
+  <main id="main" class="page">
+    <section id="view-home" class="panel" hidden>
+      <h1 class="type-title">Projects</h1>
+      <p id="home-message" class="type-body notice" hidden></p>
+      <ul id="project-list" class="project-list"></ul>
+    </section>
+
+    <section id="view-project" class="panel" hidden>
+      <p class="type-label"><a href="/" id="back-link">All projects</a></p>
+      <h1 id="project-name" class="type-title"></h1>
+      <dl id="project-meta" class="meta type-body"></dl>
+      <p id="project-error" class="type-body notice" hidden></p>
+
+      <section class="preview-block" aria-labelledby="preview-heading">
+        <h2 id="preview-heading" class="type-heading">Preview</h2>
+        <div class="preview-stage">
+          <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
+        </div>
+        <div class="transport" role="group" aria-label="Preview transport">
+          <button type="button" id="btn-step-back" class="control">Step back</button>
+          <button type="button" id="btn-play" class="control control-brand">Play</button>
+          <button type="button" id="btn-pause" class="control">Pause</button>
+          <button type="button" id="btn-step-forward" class="control">Step forward</button>
+          <label class="scrub type-label" for="scrub">
+            Frame
+            <input id="scrub" type="range" min="0" max="0" value="0" step="1">
+          </label>
+          <p id="frame-readout" class="type-caption" aria-live="polite">Frame 0</p>
+        </div>
+      </section>
+
+      <section class="export-block" aria-labelledby="export-heading">
+        <h2 id="export-heading" class="type-heading">Export</h2>
+        <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
+        <p id="export-status" class="type-body" aria-live="polite"></p>
+        <div id="export-result" class="export-result type-body" hidden></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/studio.js" type="module"></script>
+</body>
+</html>

@@ -26,6 +26,7 @@ An original, AI-powered whiteboard animation studio: stroke-accurate drawing, a 
 
 ```bash
 npm run qa                          # full QA gate
+npm run serve                       # local studio page (127.0.0.1, see docs/pilot/README.md)
 npm run version:next                # next version, computed from origin/main
 npm run finalize:card -- <issue>    # assign a version after QA passes
 npm run check:version-bump          # release gate used by CI

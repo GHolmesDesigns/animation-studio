@@ -1,0 +1,276 @@
+/*
+  Animation Studio design system v1.0 — Primary theme semantic tokens.
+  Color values are only the design-system tokens (or aliases of them).
+*/
+
+:root {
+  --canvas: #FFFFFF;
+  --ink: #141820;
+  --brand: #6C3BFF;
+  --on-brand: #FFFFFF;
+  --rule: #141820;
+
+  --font-family: "Helvetica Neue", Arial, sans-serif;
+
+  /* Type styles from the design system (line heights pending sign-off). */
+  --type-display-size: 40px;
+  --type-display-line: 48px;
+  --type-display-weight: 700;
+  --type-title-size: 28px;
+  --type-title-line: 36px;
+  --type-title-weight: 700;
+  --type-heading-size: 20px;
+  --type-heading-line: 24px;
+  --type-heading-weight: 700;
+  --type-body-size: 16px;
+  --type-body-line: 24px;
+  --type-body-weight: 400;
+  --type-label-size: 14px;
+  --type-label-line: 20px;
+  --type-label-weight: 500;
+  --type-caption-size: 12px;
+  --type-caption-line: 16px;
+  --type-caption-weight: 400;
+
+  /*
+    Provisional page-local spacing and radius — not design-system tokens.
+    Swap these for real tokens once the design system defines them.
+  */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-control: 4px;
+  --logo-min-width: 220px;
+  --logo-clear: 24px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-family);
+}
+
+body {
+  line-height: var(--type-body-line);
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-4);
+  top: calc(-1 * var(--space-7));
+  background: var(--brand);
+  color: var(--on-brand);
+  padding: var(--space-2) var(--space-3);
+  z-index: 10;
+}
+
+.skip-link:focus {
+  top: var(--space-4);
+}
+
+.site-header {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--logo-clear) var(--space-6);
+}
+
+.brand-block {
+  /* Clear space around the wordmark (brand book minimum width 220px). */
+  padding: var(--logo-clear) 0;
+}
+
+.logo {
+  display: block;
+  width: max(var(--logo-min-width), 28vw);
+  max-width: 360px;
+  height: auto;
+}
+
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-7);
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.type-display {
+  font-size: var(--type-display-size);
+  line-height: var(--type-display-line);
+  font-weight: var(--type-display-weight);
+  margin: 0 0 var(--space-4);
+}
+
+.type-title {
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+  font-weight: var(--type-title-weight);
+  margin: 0 0 var(--space-4);
+}
+
+.type-heading {
+  font-size: var(--type-heading-size);
+  line-height: var(--type-heading-line);
+  font-weight: var(--type-heading-weight);
+  margin: var(--space-6) 0 var(--space-3);
+}
+
+.type-body {
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  font-weight: var(--type-body-weight);
+}
+
+.type-label {
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+}
+
+.type-caption {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  font-weight: var(--type-caption-weight);
+  margin: var(--space-2) 0 0;
+}
+
+a {
+  color: var(--ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.notice {
+  margin: 0 0 var(--space-4);
+}
+
+.project-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.project-list li {
+  border-bottom: 1px solid var(--rule);
+}
+
+.project-list a {
+  display: block;
+  padding: var(--space-4) 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.project-list a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.project-list .error {
+  padding: var(--space-4) 0;
+}
+
+.meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-5);
+}
+
+.meta dt {
+  font-weight: var(--type-label-weight);
+}
+
+.meta dd {
+  margin: 0;
+}
+
+.preview-stage {
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+  padding: var(--space-3);
+}
+
+.preview-frame {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--canvas);
+}
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-top: var(--space-4);
+}
+
+.control {
+  appearance: none;
+  border: 1px solid var(--rule);
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-family);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+  font-weight: var(--type-label-weight);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.control:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.control-brand {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+}
+
+.scrub {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex: 1 1 12rem;
+}
+
+.scrub input[type="range"] {
+  flex: 1 1 auto;
+  accent-color: var(--brand);
+}
+
+.export-result {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
+
+.export-result[hidden] {
+  display: none;
+}
