@@ -3,7 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
+  createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -37,11 +37,24 @@ import { loadRenderSnapshot } from './snapshot.js';
  *     height: number,
  *     fps: number,
  *     frameCount: number,
- *     frames: Iterable<Uint8Array>,
+ *     frames: IterableIterator<Uint8Array>,
  *     audioPath: string | null,
  *   }) => Promise<{ ok: true } | { ok: false, errors: ExportError[] }>,
  * }} ExportOptions
  */
+
+/**
+ * SHA-256 of a file read in chunks so peak memory does not grow with file size.
+ * @param {string} filePath
+ * @returns {Promise<string>}
+ */
+async function sha256FileStream(filePath) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(filePath)) {
+    hash.update(chunk);
+  }
+  return hash.digest('hex');
+}
 
 /**
  * Stall limit between accepted frames (decision 0011 addendum, C013).
@@ -51,10 +64,11 @@ const ENCODE_TIMEOUT_MS = 300_000;
 
 /**
  * Lazily compose each export frame in order. One frame is alive at a time.
+ * Single-pass: the encoder hook must not iterate `frames` twice.
  * @param {RenderSnapshot} snapshot
  * @param {number} frameCount
  * @param {number} frameBytes
- * @returns {Generator<Uint8Array>}
+ * @returns {Generator<Uint8Array, void, void>}
  */
 function* composedFrames(snapshot, frameCount, frameBytes) {
   for (let frame = 0; frame < frameCount; frame += 1) {
@@ -261,7 +275,6 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
       }]);
     }
 
-    const bytes = readFileSync(outputPath);
     /** @type {ExportArtifact} */
     const artifact = {
       path: outputPath,
@@ -269,7 +282,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
       height: settings.height,
       fps: settings.fps,
       frameCount,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha256: await sha256FileStream(outputPath),
       videoCodec: probe.videoCodec,
       audioCodec: probe.audioCodec,
       durationSec: probe.durationSec,
@@ -295,7 +308,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
  *   height: number,
  *   fps: number,
  *   frameCount: number,
- *   frames: Iterable<Uint8Array>,
+ *   frames: IterableIterator<Uint8Array>,
  *   audioPath: string | null,
  * }} args
  */
