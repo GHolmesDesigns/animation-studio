@@ -46,3 +46,11 @@ C012 started the 300 s limit when ffmpeg was spawned, so frame composition count
 Decision: the 300 s value is a **stall limit**, not a wall-clock budget for the whole cut. `runBinaryWithFrames` resets the timer each time a frame is accepted into the encoder's stdin (including after a backpressure drain). Compose time between accepts does not accumulate. An encoder that stops reading still fails with `encoder.timeout` within one stall window. Scaling the limit by `frameCount` was rejected because a stuck encoder on a short cut would then wait proportionally longer.
 
 On timeout or a frame-compose error, the runner kills the child and resolves only after the process has closed. That ordering lets the exporter's `finally` delete the staging folder without Windows `EBUSY` / `EPERM` races on `export.partial.mp4`. Failure codes stay `encoder.timeout` and `export.failed`.
+
+## Addendum (C015): one runner; exit 0 before all frames is failure
+
+Date: 2026-11-10
+
+`runBinary` and `runBinaryWithFrames` share one spawn, timeout, kill-then-resolve, and error-shaping path. Buffered probes still use a wall-clock timeout and return stdout; frame-fed encodes still use the stall timer from C013.
+
+If the child exits with code 0 before the frame iterator is exhausted, the result is `{ ok: false }` with `encoder.failed` and a message that includes how many frames were delivered. A successful exit 0 requires every frame to have been written (or the iterator to have been empty). The finished MP4's SHA-256 is hashed from a read stream so peak memory does not grow with file size.

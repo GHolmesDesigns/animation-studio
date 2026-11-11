@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,7 +19,6 @@ import { runBinary, runBinaryWithFrames } from './export-ffmpeg.js';
 
 /** At 1920×1080 RGBA, one Node Buffer (2 GiB) holds 258 frames; the old exporter failed from 259. */
 const OLD_BUFFER_LIMIT_FRAMES = 258;
-const exportStagingDirs = () => readdirSync(tmpdir()).filter((name) => name.startsWith('as-export-'));
 
 /** @param {number} ms */
 function sleepSync(ms) {
@@ -399,12 +398,16 @@ test('a cut past the old one-buffer limit exports with the right frame count and
 
 test('an encoder that fails part-way through leaves no finished file and no staging folder', async () => {
   const { root, snapshot, snapshotDir } = frozenShortCut(60);
-  const stagingBefore = new Set(exportStagingDirs());
+  // Decoy folder from another process: the check must be scoped to this export's staging root.
+  const decoyStaging = mkdtempSync(join(tmpdir(), 'as-export-'));
+  /** @type {string | null} */
+  let stagingRoot = null;
   try {
     const out = join(snapshotDir, 'export.mp4');
     let pulled = 0;
     const result = await exportNarratedMp4(snapshot, out, {
-      runEncoder: async ({ frames }) => {
+      runEncoder: async ({ frames, stagingPath }) => {
+        stagingRoot = dirname(stagingPath);
         for (const _frame of frames) {
           pulled += 1;
           if (pulled === 5) break;
@@ -418,8 +421,11 @@ test('an encoder that fails part-way through leaves no finished file and no stag
     assert.equal(result.ok, false);
     assert.equal(pulled, 5, 'frames are pulled on demand, not composed up front');
     assert.equal(existsSync(out), false);
-    assert.deepEqual(exportStagingDirs().filter((name) => !stagingBefore.has(name)), []);
+    assert.ok(stagingRoot);
+    assert.equal(existsSync(stagingRoot), false, 'the staging folder this export created must be gone');
+    assert.equal(existsSync(decoyStaging), true, 'unrelated as-export-* folders must not affect the check');
   } finally {
+    cleanup(decoyStaging);
     cleanup(root);
   }
 });
@@ -438,6 +444,65 @@ test('frames are delivered in full to the encoder process, one at a time', async
   const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs: 30_000 });
   assert.equal(result.ok, true, JSON.stringify(result.errors));
   assert.equal(pulled, frameTotal);
+});
+
+test('an encoder that exits 0 before every frame is written fails with encoder.failed', async () => {
+  // Large frames so the pipe cannot absorb the whole cut before the child exits.
+  const frameBytes = 1 << 20;
+  const frameTotal = 40;
+  let pulled = 0;
+  function* frames() {
+    for (let i = 0; i < frameTotal; i += 1) {
+      pulled += 1;
+      yield new Uint8Array(frameBytes);
+    }
+  }
+  // Exit 0 after the first stdin chunk — same shape as a mid-stream death, but success code.
+  const script = "process.stdin.once('data',()=>process.exit(0));process.stdin.resume();";
+  const result = await runBinaryWithFrames(process.execPath, ['-e', script], frames(), { timeoutMs: 30_000 });
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.errors.some((e) => e.code === 'encoder.failed' && /exited with code 0 after only \d+ frames? were delivered/.test(e.message)),
+    JSON.stringify(result.errors),
+  );
+  assert.ok(pulled < frameTotal, `composed ${pulled} of ${frameTotal} frames after the encoder had already exited`);
+});
+
+test('an early-exit-0 export leaves no finished file and no staging folder', async () => {
+  const { root, snapshot, snapshotDir } = frozenShortCut(60);
+  /** @type {string | null} */
+  let stagingRoot = null;
+  const pidFile = join(root, 'early-exit.pid');
+  try {
+    const out = join(snapshotDir, 'export.mp4');
+    const result = await exportNarratedMp4(snapshot, out, {
+      ffmpegPath: process.execPath,
+      ffprobePath: process.execPath,
+      runEncoder: async ({ frames, stagingPath }) => {
+        stagingRoot = dirname(stagingPath);
+        const script = [
+          "const fs=require('fs');",
+          'fs.writeFileSync(process.argv[1], String(process.pid));',
+          'let n=0;',
+          'process.stdin.on("data",c=>{n+=c.length; if(n>0) process.exit(0);});',
+          'process.stdin.resume();',
+        ].join('');
+        return runBinaryWithFrames(
+          process.execPath,
+          ['-e', script, pidFile],
+          frames,
+          { timeoutMs: 30_000 },
+        );
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((e) => e.code === 'encoder.failed'), JSON.stringify(result.errors));
+    assert.equal(existsSync(out), false);
+    assert.ok(stagingRoot);
+    assert.equal(existsSync(stagingRoot), false, 'the staging folder this export created must be gone');
+  } finally {
+    cleanup(root);
+  }
 });
 
 test('an encoder process that dies mid-stream is reported and frames stop being composed', async () => {
@@ -564,7 +629,8 @@ test('runBinary timeout kills the child before resolving encoder.timeout', async
 
 test('a timed-out export returns encoder.timeout and leaves no staging folder', async () => {
   const { root, snapshot, snapshotDir } = frozenShortCut(30);
-  const stagingBefore = new Set(exportStagingDirs());
+  /** @type {string | null} */
+  let stagingRoot = null;
   const pidFile = join(root, 'encoder.pid');
   try {
     const out = join(snapshotDir, 'export.mp4');
@@ -573,6 +639,7 @@ test('a timed-out export returns encoder.timeout and leaves no staging folder', 
       ffmpegPath: process.execPath,
       ffprobePath: process.execPath,
       runEncoder: async ({ frames, stagingPath }) => {
+        stagingRoot = dirname(stagingPath);
         const script = [
           "const fs=require('fs');",
           'fs.writeFileSync(process.argv[1], String(process.pid));',
@@ -593,7 +660,8 @@ test('a timed-out export returns encoder.timeout and leaves no staging folder', 
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'encoder.timeout'), JSON.stringify(result.errors));
     assert.equal(existsSync(out), false);
-    assert.deepEqual(exportStagingDirs().filter((name) => !stagingBefore.has(name)), []);
+    assert.ok(stagingRoot);
+    assert.equal(existsSync(stagingRoot), false, 'the staging folder this export created must be gone');
     const pid = Number(readFileSync(pidFile, 'utf8'));
     assert.equal(pidIsRunning(pid), false);
   } finally {
