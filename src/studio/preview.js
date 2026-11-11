@@ -1,7 +1,7 @@
 // @ts-check
 import { createHash } from 'node:crypto';
 import { ProjectPreview } from '../project/index.js';
-import { resolveSceneFrame } from '../project/export-compose.js';
+import { resolveSceneFrame, scaleNearest } from '../project/export-compose.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { encodePng } from '../scene/testing/png-encode.js';
@@ -11,6 +11,27 @@ import { studioError } from './paths.js';
  * @typedef {import('../project/io.js').Project} Project
  * @typedef {import('./paths.js').StudioError} StudioError
  */
+
+/** Largest preview edge before PNG encode (decision 0015). Full-res stays on export. */
+export const STUDIO_PREVIEW_MAX_WIDTH = 960;
+export const STUDIO_PREVIEW_MAX_HEIGHT = 540;
+/** Documented bound for one studio preview frame request (decision 0015). */
+export const STUDIO_PREVIEW_BUDGET_MS = 2000;
+
+/**
+ * Fit a bitmap into the studio preview budget with nearest-neighbour scale.
+ * @param {{ width: number, height: number, data: Uint8Array }} bitmap
+ */
+export function fitStudioPreviewBitmap(bitmap) {
+  const { width, height, data } = bitmap;
+  if (width <= STUDIO_PREVIEW_MAX_WIDTH && height <= STUDIO_PREVIEW_MAX_HEIGHT) {
+    return { width, height, data };
+  }
+  const scale = Math.min(STUDIO_PREVIEW_MAX_WIDTH / width, STUDIO_PREVIEW_MAX_HEIGHT / height);
+  const dw = Math.max(1, Math.round(width * scale));
+  const dh = Math.max(1, Math.round(height * scale));
+  return { width: dw, height: dh, data: scaleNearest(data, width, height, dw, dh) };
+}
 
 /**
  * Render one project-absolute preview frame through ProjectPreview (same engine path).
@@ -27,9 +48,11 @@ import { studioError } from './paths.js';
  *   data: Uint8Array,
  *   sha256: string,
  *   durationFrames: number,
+ *   elapsedMs: number,
  * } | { ok: false, errors: StudioError[] }}
  */
 export function renderStudioPreviewFrame(project, projectFrame) {
+  const started = performance.now();
   if (!Number.isInteger(projectFrame) || projectFrame < 0) {
     return {
       ok: false,
@@ -71,18 +94,20 @@ export function renderStudioPreviewFrame(project, projectFrame) {
       errors: [studioError('preview.failed', '/frame', 'The preview renderer returned no bitmap.')],
     };
   }
-  const sha256 = createHash('sha256').update(bitmap.data).digest('hex');
+  const fitted = fitStudioPreviewBitmap(bitmap);
+  const sha256 = createHash('sha256').update(fitted.data).digest('hex');
   return {
     ok: true,
     projectFrame,
     sceneId: resolved.scene.scene.id,
     localFrame: resolved.localFrame,
     held: resolved.held,
-    width: bitmap.width,
-    height: bitmap.height,
-    data: bitmap.data,
+    width: fitted.width,
+    height: fitted.height,
+    data: fitted.data,
     sha256,
     durationFrames,
+    elapsedMs: performance.now() - started,
   };
 }
 
