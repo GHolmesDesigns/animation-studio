@@ -10,12 +10,22 @@ import { fileURLToPath } from 'node:url';
 import { ProposalSession, analyzeLineArt, importPreparedScene, proposePaths } from './index.js';
 import { checkAnalysis } from './propose-paths.js';
 import { sandboxFlags } from './sandbox.js';
-import { buildFlattenedLineArt, SHAPES } from './testing/line-art-fixture.js';
+import { buildFlattenedLineArt, buildJunctionStressLineArt, SHAPES } from './testing/line-art-fixture.js';
 import { encodePng } from './testing/png-encode.js';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const FIXTURE = join(repo, 'fixtures', 'flattened-line-art', 'source.png');
+const STRESS = join(repo, 'fixtures', 'junction-stress', 'source.png');
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+/** Legacy cleanup tuning from before C019 — used to prove the stress fixture still trips the old load. */
+const LEGACY_TUNING = Object.freeze({
+  spurWidthMult: 2,
+  spurRounds: 4,
+  bridgeHealWidthMult: 0,
+  bridgeHealRounds: 0,
+  regionMergeWidthMult: 0,
+  inkMorphMinPixels: Number.MAX_SAFE_INTEGER,
+});
 
 /** A fresh temp folder, removed when the test ends. */
 function temp(t) {
@@ -149,6 +159,52 @@ test('a crossing of four strokes is reported as a crossing, and a speck is dropp
   assert.equal(result.regions[0].branches, 4);
   assert.equal(result.paths.length, 4);
   assert.ok(result.stats.specksDropped >= 1);
+});
+
+test('a 1-pixel diagonal crossing is one four-way region, not a pair of T-junctions', () => {
+  const w = 80; const h = 80;
+  const px = new Uint8Array(w * h * 4);
+  const ink = (x, y) => { if (x >= 0 && y >= 0 && x < w && y < h) px.set([20, 20, 20, 255], (y * w + x) * 4); };
+  for (let i = 10; i < 70; i += 1) { ink(i, i); ink(i, 80 - i); }
+  const result = analyzeLineArt({ width: w, height: h, channels: 4, data: px });
+  assert.equal(result.ok, true);
+  assert.equal(result.regions.length, 1);
+  assert.equal(result.regions[0].reason, 'crossing');
+  assert.equal(result.regions[0].branches, 4);
+});
+
+test('the junction-stress fixture collapses clustered stub noise while keeping the genuine T', () => {
+  const built = buildJunctionStressLineArt();
+  assert.ok(readFileSync(STRESS).equals(encodePng(built.pixels, built.width, built.height)));
+  const bmp = { width: built.width, height: built.height, channels: 4, data: built.pixels };
+  const cleaned = analyzeLineArt(bmp);
+  const legacy = analyzeLineArt(bmp, LEGACY_TUNING);
+  assert.equal(cleaned.ok, true);
+  assert.equal(legacy.ok, true);
+  assert.ok(legacy.regions.length >= 10, `legacy load should stay high, got ${legacy.regions.length}`);
+  assert.ok(cleaned.regions.length <= 3, `cleaned load should be small, got ${cleaned.regions.length}`);
+  assert.ok(cleaned.regions.length < legacy.regions.length);
+  // The genuine T at (55, 40) remains a review region.
+  assert.ok(cleaned.regions.some((r) => near(r.point[0], 55.5) && near(r.point[1], 40.5) && r.reason === 't-junction'));
+});
+
+test('nearby review junctions within a few stroke widths become one region', () => {
+  const w = 100; const h = 60;
+  const px = new Uint8Array(w * h * 4);
+  const ink = (x, y) => {
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      const xx = x + dx; const yy = y + dy;
+      if (xx >= 0 && yy >= 0 && xx < w && yy < h) px.set([20, 20, 20, 255], (yy * w + xx) * 4);
+    }
+  };
+  for (let x = 10; x < 90; x += 1) ink(x, 30);
+  for (let y = 10; y <= 30; y += 1) { ink(40, y); ink(48, y); }
+  const bmp = { width: w, height: h, channels: 4, data: px };
+  // Heal off so the two T-junctions survive; merge alone should fold them into one site.
+  const merged = analyzeLineArt(bmp, { bridgeHealWidthMult: 0, bridgeHealRounds: 0, regionMergeWidthMult: 4 });
+  const separate = analyzeLineArt(bmp, { bridgeHealWidthMult: 0, bridgeHealRounds: 0, regionMergeWidthMult: 0 });
+  assert.equal(separate.regions.length, 2);
+  assert.equal(merged.regions.length, 1);
 });
 
 test('proposals are deterministic: the same image gives byte-identical output', (t) => {

@@ -62,3 +62,42 @@ export function buildFlattenedLineArt({ overlap = true } = {}) {
   outline(a);
   return { width, height, pixels };
 }
+
+/** Size of the junction-stress fixture (original synthetic art). */
+export const STRESS_SIZE = Object.freeze({ width: 240, height: 160 });
+
+/**
+ * Synthetic stress sheet for review-region cleanup (C019): one genuine isolated
+ * T-junction, a dense cluster of stubs on a thick bar (many skeleton junctions
+ * under legacy tuning), and a diagonal crossing. Contains no studio artwork.
+ * @returns {{ width: number, height: number, pixels: Uint8Array }}
+ */
+export function buildJunctionStressLineArt() {
+  const { width, height } = STRESS_SIZE;
+  const pixels = new Uint8Array(width * height * 4);
+  const [r, g, b] = hex(INK);
+  const ink = (x, y, thick = STROKE) => {
+    const half = Math.floor(thick / 2);
+    for (let dy = -half; dy <= half; dy += 1) {
+      for (let dx = -half; dx <= half; dx += 1) {
+        const xx = Math.round(x + dx);
+        const yy = Math.round(y + dy);
+        if (xx >= 0 && yy >= 0 && xx < width && yy < height) pixels.set([r, g, b, 255], (yy * width + xx) * 4);
+      }
+    }
+  };
+  // Genuine T: horizontal with a vertical ending against it (must stay as review).
+  for (let x = 20; x <= 90; x += 1) ink(x, 40);
+  for (let y = 40; y <= 80; y += 1) ink(55, y);
+  // Dense stub cluster: thick bar with many short verticals (legacy: many regions).
+  for (let x = 110; x <= 210; x += 1) ink(x, 90, 4);
+  for (let x = 120; x <= 200; x += 6) {
+    for (let y = 70; y <= 110; y += 1) ink(x, y);
+  }
+  // Diagonal crossing of two strokes.
+  for (let i = -22; i <= 22; i += 1) {
+    ink(60 + i, 120 + i);
+    ink(60 + i, 120 - i);
+  }
+  return { width, height, pixels };
+}

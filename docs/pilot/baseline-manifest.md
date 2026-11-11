@@ -74,7 +74,7 @@ The cue and path-group names above are approved for the revision comparison.
 | Capability | Existing input or tool | Reuse status |
 | --- | --- | --- |
 | Layered artwork preparation | Week 1 PSD plus prepared transparent PNG components | Verified; C010 prepared scenes 003–005 with stacking intact and empty paths |
-| Flattened artwork proposal | Scene `005a.png`, with `005.png` as the approved final-frame reference | Verified input; C010 proposal is **not production-approvable** (812 paths, 421 unresolved regions) |
+| Flattened artwork proposal | Scene `005a.png`, with `005.png` as the approved final-frame reference | Verified input; C019 proposal is **38** unresolved regions (down from C010’s 812 paths / 421 regions); see decision 0006 addendum |
 | Existing draw sequence | The approved MP4, scene timecodes, and visible hand-following draw | Verified reference; editable path data not found |
 | Media inspection | System-installed FFmpeg/FFprobe 9.0.2 | Verified locally for duration, streams, dimensions, frame rate, audio format, and cue inspection |
 | Narration source | AAC audio embedded in the approved MP4 plus corrected `Narration handoff - 003.wav` | Cue references approved; handoff WAV restored and re-verified at C018 |
@@ -90,7 +90,7 @@ The cue and path-group names above are approved for the revision comparison.
 | Motion rubric | Reviewer accepts the rubric in `comparison-scorecard.md`. | **Approved** |
 | Improvement target | Reviewer accepts 20% less active revision time as the first comparison target. | **Approved** |
 | Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Fail** — prepared-art cuts exist but fail owner visual fidelity (sparse strokes ≠ approved stills); matched timing not run against a failed cut. See `comparison-scorecard.md` and decision 0014. |
-| Production-sample path proposal | Real `005a` proposal must be approvable after a production-acceptable review. | **Fail** — 421 unresolved regions; approval refused (unchanged; out of scope for C018). |
+| Production-sample path proposal | Real `005a` proposal must be approvable after a production-acceptable review. | **Pass (technical)** — C019: 38 regions (≤ 40), `approve()` succeeds after each is resolved; propose **414 ms**. Human clearing sitting still owner-timed against the 30-minute target. |
 | Prospective production timing | On the next real project, record preparation, timing, cleanup, revision, and render wait as the work naturally occurs. | Deferred; does not replace the matched revision comparison |
 | Next trial shape | Document whether to run a second project, targeted retest, or narrower prepared-art pilot. | **Decided** — prepared-art visual sample Fail (decision 0014); need still-faithful finals before timing the existing workflow. No second full production project yet. |
 

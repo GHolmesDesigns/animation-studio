@@ -34,7 +34,7 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | Narration WAV (manifest handoff) | `Narration handoff - 003.wav` under the Week 1 root | **Verified** — SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` (5,810,850 bytes) |
 | Recovered narration excerpt | Local eval only (C010): extract AAC from the approved MP4 | Not used for C018 Pass; handoff restored |
 | Scene 003–005 prepared handoffs + authored plans | Local eval: C010 handoffs with C018 fixture-scale stroke plans; scene 005 named groups `Laptop outline` (`lyr_005a`) and `Loose foreground cards` (`lyr_005b`) | Observed — plans outside the repo; synthetic inter-object revision regression in CI |
-| Scene 005a path proposal (production sample) | `Animation Cells/1920x1080_The_Spine_Week_01-005a.png` | Unchanged C010 Fail — out of scope for C018 |
+| Scene 005a path proposal (production sample) | `Animation Cells/1920x1080_The_Spine_Week_01-005a.png` | C019: **38** unresolved regions (was 421); `approve()` ok after resolve; propose 414 ms. Human 30-minute clearing sitting still owner-timed. |
 | Synthetic fixture contrast | `fixtures/prepared-scene` + project test for cards-before-laptop revise | Observed — CI regression for object-cue re-derivation after draw-order revise |
 
 ## First-cut production time log
@@ -117,6 +117,6 @@ Narration restore, freeze/export, and revision-isolation mechanics still work. T
 
 Do not rebuild the completed baseline solely to create a historical production-time number. On the next real project, prospectively record artwork preparation, cue timing, motion cleanup, revision, and render wait while the work naturally occurs. That later measurement will evaluate combined production and revision savings; it does not block this matched revision comparison.
 
-## C010 production-sample record (unchanged Fail)
+## C010 / C019 production-sample record
 
-The 2026-11-10 production-sample attempt on real `005a.png` (812 paths, 421 unresolved regions, approval refused) remains a documented Fail. C018 does not reopen that path-extraction trial.
+The 2026-11-10 production-sample attempt on real `005a.png` recorded **812** paths and **421** unresolved regions with approval refused. C019 (2026-11-11) re-ran the same outside-repo file after junction-noise cleanup: **227** paths, **38** unresolved regions (all `t-junction`), propose wall time **414 ms**, and `approve()` succeeded after every region was resolved. See decision 0006 addendum. A human clearing sitting of those 38 regions within 30 minutes remains owner-timed evidence.

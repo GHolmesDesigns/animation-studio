@@ -2,11 +2,14 @@
 // Centerline proposal for flattened ink line art (decision record 0006).
 //
 // Input class: an 8-bit RGB or RGBA bitmap of dark ink strokes on a transparent
-// or light background. The analysis thins the ink to one-pixel centerlines,
-// follows them into strokes, simplifies each stroke to a polyline, and marks
-// every place where three or more strokes meet as "review required": in flat art
-// that is where one outline passes behind another or two shapes share a contour,
-// and the pixels alone do not say which strokes continue. It never guesses.
+// or light background. The analysis cleans anti-aliased fringe on large sheets,
+// thins the ink to one-pixel centerlines, prunes spurs, heals short
+// junction–junction bridges, follows strokes into polylines, and marks places
+// where three or more strokes meet as "review required", merging junctions that
+// sit within a few stroke widths so skeleton noise is one region rather than
+// dozens. In flat art a remaining region is where one outline passes behind
+// another or two shapes share a contour; the pixels alone do not say which
+// strokes continue. It never guesses and never auto-resolves a region.
 //
 // Pure and deterministic: no I/O, no clock, no randomness. The bitmap is
 // untrusted, so the caller bounds its size before it gets here and this module
@@ -29,7 +32,19 @@ export const LINE_ART = Object.freeze({
   maxPixels: 16_000_000,
   simplifyTolerancePx: 0.5,
   minSpurPx: 4,
-  spurRounds: 4,
+  /** Spur length ceiling is at least this many stroke widths (anti-aliased nubs). */
+  spurWidthMult: 3,
+  spurRounds: 6,
+  /** Morphological open/close radius (px) on the binary ink mask before thinning. */
+  inkOpenRadius: 1,
+  inkCloseRadius: 1,
+  /** Apply ink morph only on sheets at least this many pixels (keeps small fixtures sharp). */
+  inkMorphMinPixels: 500_000,
+  /** Junction–junction bridges shorter than this many stroke widths are healed. */
+  bridgeHealWidthMult: 4.5,
+  bridgeHealRounds: 12,
+  /** Review regions whose centres lie within this many stroke widths are one region. */
+  regionMergeWidthMult: 4,
 });
 
 /**
@@ -39,7 +54,7 @@ export const LINE_ART = Object.freeze({
  * @typedef {{
  *   ok: true, width: number, height: number, ink: string,
  *   paths: ProposedPath[], regions: ReviewRegion[],
- *   stats: { inkPixels: number, skeletonPixels: number, strokeWidthPx: number, spursPruned: number, specksDropped: number },
+ *   stats: { inkPixels: number, skeletonPixels: number, strokeWidthPx: number, spursPruned: number, bridgesHealed: number, specksDropped: number },
  * }} LineArtAnalysis
  * @typedef {{ ok: false, code: string, message: string }} LineArtRefusal
  */
@@ -125,6 +140,65 @@ function removeRedundant(g, pixels, off) {
         changed = true;
       }
     }
+  }
+}
+
+/**
+ * Binary open then close on the ink mask (interior of the padded grid). Softens
+ * anti-aliased fringe nubs that would otherwise become skeleton spurs and false
+ * junctions, without changing the supported input class.
+ * @param {Uint8Array} g @param {number} W @param {number} H
+ * @param {number} openR @param {number} closeR
+ */
+function morphOpenClose(g, W, H, openR, closeR) {
+  if (openR <= 0 && closeR <= 0) return;
+  const ink = new Uint8Array((W - 2) * (H - 2));
+  const w = W - 2;
+  const h = H - 2;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) ink[y * w + x] = g[(y + 1) * W + x + 1];
+  }
+  /**
+   * @param {Uint8Array} src @param {number} r @param {'dilate' | 'erode'} mode
+   * @returns {Uint8Array}
+   */
+  const morph = (src, r, mode) => {
+    if (r <= 0) return src;
+    const dst = new Uint8Array(src.length);
+    const r2 = r * r;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        let hit = mode === 'erode' ? 1 : 0;
+        for (let dy = -r; dy <= r; dy += 1) {
+          for (let dx = -r; dx <= r; dx += 1) {
+            if (dx * dx + dy * dy > r2) continue;
+            const xx = x + dx;
+            const yy = y + dy;
+            const outside = xx < 0 || yy < 0 || xx >= w || yy >= h;
+            const on = outside ? 0 : src[yy * w + xx];
+            if (mode === 'dilate') {
+              if (on) {
+                hit = 1;
+                dy = r + 1;
+                break;
+              }
+            } else if (!on) {
+              hit = 0;
+              dy = r + 1;
+              break;
+            }
+          }
+        }
+        dst[y * w + x] = hit;
+      }
+    }
+    return dst;
+  };
+  let cur = ink;
+  if (openR > 0) cur = morph(morph(cur, openR, 'erode'), openR, 'dilate');
+  if (closeR > 0) cur = morph(morph(cur, closeR, 'dilate'), closeR, 'erode');
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) g[(y + 1) * W + x + 1] = cur[y * w + x];
   }
 }
 
@@ -326,9 +400,25 @@ const pad3 = (n) => String(n).padStart(3, '0');
 /**
  * Propose editable centerline paths for a flattened line-art bitmap.
  * @param {Bitmap} bitmap
+ * @param {{
+ *   spurWidthMult?: number, spurRounds?: number,
+ *   bridgeHealWidthMult?: number, bridgeHealRounds?: number,
+ *   regionMergeWidthMult?: number,
+ *   inkOpenRadius?: number, inkCloseRadius?: number, inkMorphMinPixels?: number,
+ * }} [tuning] Test-only overrides for the cleanup constants in `LINE_ART`.
  * @returns {LineArtAnalysis | LineArtRefusal}
  */
-export function analyzeLineArt(bitmap) {
+export function analyzeLineArt(bitmap, tuning = {}) {
+  const cfg = {
+    spurWidthMult: tuning.spurWidthMult ?? LINE_ART.spurWidthMult,
+    spurRounds: tuning.spurRounds ?? LINE_ART.spurRounds,
+    bridgeHealWidthMult: tuning.bridgeHealWidthMult ?? LINE_ART.bridgeHealWidthMult,
+    bridgeHealRounds: tuning.bridgeHealRounds ?? LINE_ART.bridgeHealRounds,
+    regionMergeWidthMult: tuning.regionMergeWidthMult ?? LINE_ART.regionMergeWidthMult,
+    inkOpenRadius: tuning.inkOpenRadius ?? LINE_ART.inkOpenRadius,
+    inkCloseRadius: tuning.inkCloseRadius ?? LINE_ART.inkCloseRadius,
+    inkMorphMinPixels: tuning.inkMorphMinPixels ?? LINE_ART.inkMorphMinPixels,
+  };
   const { width, height, channels, data } = bitmap;
   if (width * height > LINE_ART.maxPixels) {
     return refuse('input.too-large', `The image has ${width * height} pixels; at most ${LINE_ART.maxPixels} are supported.`);
@@ -356,6 +446,16 @@ export function analyzeLineArt(bitmap) {
     return refuse('input.not-line-art', 'The image is not ink line art: it has large filled, shaded, or photographic areas. Only dark strokes on a transparent or light background are supported.');
   }
 
+  // Clean anti-aliased fringe on large sheets after the input-class check so
+  // classification stays stable. Small synthetic fixtures stay unmorphosed so
+  // thin authored strokes are not eroded.
+  if (total >= cfg.inkMorphMinPixels) {
+    morphOpenClose(grid, W, H, cfg.inkOpenRadius, cfg.inkCloseRadius);
+    ink = 0;
+    for (let i = 0; i < grid.length; i += 1) if (grid[i] === 1) ink += 1;
+    if (ink < LINE_ART.minInkPixels) return refuse('input.no-line-art', 'No ink strokes long enough to trace were found.');
+  }
+
   thin(grid, W, H);
   const off = offsets(W);
   /** @type {number[]} */
@@ -365,22 +465,48 @@ export function analyzeLineArt(bitmap) {
   pixels = pixels.filter((i) => grid[i] === 1);
   const skeletonPixels = pixels.length;
   const strokeWidthPx = ink / Math.max(1, skeletonPixels);
-  const spurMax = Math.max(LINE_ART.minSpurPx, Math.ceil(2 * strokeWidthPx));
+  const spurMax = Math.max(LINE_ART.minSpurPx, Math.ceil(cfg.spurWidthMult * strokeWidthPx));
+  const healMax = Math.max(LINE_ART.minSpurPx, Math.ceil(cfg.bridgeHealWidthMult * strokeWidthPx));
+
+  /** Rebuild the pixel list and graph after clearing skeleton pixels. */
+  const refresh = () => {
+    pixels = pixels.filter((i) => grid[i] === 1);
+    removeRedundant(grid, pixels, off);
+    pixels = pixels.filter((i) => grid[i] === 1);
+    return buildGraph(grid, W, off, pixels);
+  };
 
   // Prune short side branches (thinning artefacts), then rebuild: a pruned spur can
   // turn a junction into plain stroke.
   let graph = buildGraph(grid, W, off, pixels);
   let spursPruned = 0;
-  for (let round = 0; round < LINE_ART.spurRounds; round += 1) {
+  for (let round = 0; round < cfg.spurRounds; round += 1) {
     const spurs = graph.edges.filter((e) => !e.closed && e.chain.length < spurMax &&
       ((e.a?.type === 'junction') !== (e.b?.type === 'junction')) && (e.a?.type === 'end' || e.b?.type === 'end'));
     if (spurs.length === 0) break;
     for (const s of spurs) for (const p of s.chain) grid[p] = 0;
     spursPruned += spurs.length;
-    pixels = pixels.filter((i) => grid[i] === 1);
-    removeRedundant(grid, pixels, off);
-    pixels = pixels.filter((i) => grid[i] === 1);
+    graph = refresh();
+  }
+
+  // Heal short junction–junction bridges (split diagonal crossings and clustered
+  // skeleton noise). Clearing the bridge lets the next spur pass demote leftovers.
+  let bridgesHealed = 0;
+  for (let round = 0; round < cfg.bridgeHealRounds; round += 1) {
     graph = buildGraph(grid, W, off, pixels);
+    const bridges = graph.edges.filter((e) => e.a?.type === 'junction' && e.b?.type === 'junction' && e.chain.length < healMax);
+    if (bridges.length === 0) break;
+    for (const b of bridges) for (const p of b.chain) grid[p] = 0;
+    bridgesHealed += bridges.length;
+    graph = refresh();
+  }
+  for (let round = 0; round < 3; round += 1) {
+    const spurs = graph.edges.filter((e) => !e.closed && e.chain.length < spurMax &&
+      ((e.a?.type === 'junction') !== (e.b?.type === 'junction')) && (e.a?.type === 'end' || e.b?.type === 'end'));
+    if (spurs.length === 0) break;
+    for (const s of spurs) for (const p of s.chain) grid[p] = 0;
+    spursPruned += spurs.length;
+    graph = refresh();
   }
 
   let specksDropped = graph.isolated;
@@ -417,25 +543,78 @@ export function analyzeLineArt(bitmap) {
 
   const reviewClusters = [...degree.entries()].filter(([, d]) => d >= 3).map(([c]) => c)
     .sort((a, b) => graph.clusters[a].y - graph.clusters[b].y || graph.clusters[a].x - graph.clusters[b].x);
-  const radius = Math.max(6, Math.ceil(2 * strokeWidthPx));
+
+  // Merge review junctions that sit closer than a few stroke widths (split crossings
+  // and dense skeleton-noise clusters become one region; separated real T-junctions stay).
+  const mergeRadius = Math.max(0, Math.ceil(cfg.regionMergeWidthMult * strokeWidthPx));
+  const parent = reviewClusters.map((_, i) => i);
+  /** @param {number} i */
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  if (mergeRadius > 0) {
+    for (let i = 0; i < reviewClusters.length; i += 1) {
+      for (let j = i + 1; j < reviewClusters.length; j += 1) {
+        const a = graph.clusters[reviewClusters[i]];
+        const b = graph.clusters[reviewClusters[j]];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        if (dx * dx + dy * dy <= mergeRadius * mergeRadius) {
+          const ra = find(i);
+          const rb = find(j);
+          if (ra !== rb) parent[rb] = ra;
+        }
+      }
+    }
+  }
+  /** @type {number[][]} */
+  const groups = [];
+  const groupIndex = new Map();
+  reviewClusters.forEach((c, i) => {
+    const root = find(i);
+    if (!groupIndex.has(root)) {
+      groupIndex.set(root, groups.length);
+      groups.push([]);
+    }
+    groups[/** @type {number} */ (groupIndex.get(root))].push(c);
+  });
+  groups.sort((ga, gb) => {
+    const ay = ga.reduce((s, c) => s + graph.clusters[c].y, 0) / ga.length;
+    const ax = ga.reduce((s, c) => s + graph.clusters[c].x, 0) / ga.length;
+    const by = gb.reduce((s, c) => s + graph.clusters[c].y, 0) / gb.length;
+    const bx = gb.reduce((s, c) => s + graph.clusters[c].x, 0) / gb.length;
+    return ay - by || ax - bx;
+  });
+
+  const radius = radiusFor(strokeWidthPx);
   /** @type {ReviewRegion[]} */
-  const regions = reviewClusters.map((c, i) => {
-    const branches = /** @type {number} */ (degree.get(c));
+  const regions = groups.map((group, i) => {
+    const groupSet = new Set(group);
+    let branches = group.reduce((s, c) => s + /** @type {number} */ (degree.get(c)), 0);
+    for (const p of raw) {
+      const hits = p.clusterIds.filter((c) => groupSet.has(c));
+      if (hits.length >= 2) branches -= 2;
+    }
+    if (branches < 3) branches = 3;
     const t = branches === 3;
+    const cx = group.reduce((s, c) => s + graph.clusters[c].x, 0) / group.length;
+    const cy = group.reduce((s, c) => s + graph.clusters[c].y, 0) / group.length;
+    const pathIdx = [...new Set(group.flatMap((c) => touching.get(c) ?? []))];
     return {
       id: `rev_${pad3(i + 1)}`,
       kind: 'junction',
-      reason: t ? 't-junction' : 'crossing',
-      point: [round2(graph.clusters[c].x), round2(graph.clusters[c].y)],
+      reason: t ? /** @type {const} */ ('t-junction') : /** @type {const} */ ('crossing'),
+      point: [round2(cx), round2(cy)],
       radius,
       branches,
-      pathIds: [...new Set(/** @type {number[]} */ (touching.get(c)))].map(pathIdOf),
+      pathIds: pathIdx.map(pathIdOf),
       message: t
         ? 'Three strokes meet here. One outline may pass behind another, or two shapes share a contour; confirm which strokes continue.'
         : `${branches} strokes meet here. Strokes may cross or overlap; confirm which strokes continue.`,
     };
   });
-  const regionOfCluster = new Map(reviewClusters.map((c, i) => [c, regions[i].id]));
+  const regionOfCluster = new Map();
+  groups.forEach((group, i) => {
+    for (const c of group) regionOfCluster.set(c, regions[i].id);
+  });
 
   /** @type {ProposedPath[]} */
   const paths = raw.map((p, i) => ({
@@ -452,6 +631,18 @@ export function analyzeLineArt(bitmap) {
     ink: `#${hex2(sr / Math.max(1, solid))}${hex2(sg / Math.max(1, solid))}${hex2(sb / Math.max(1, solid))}`,
     paths,
     regions,
-    stats: { inkPixels: ink, skeletonPixels, strokeWidthPx: Math.round(strokeWidthPx * 10) / 10, spursPruned, specksDropped },
+    stats: {
+      inkPixels: ink,
+      skeletonPixels,
+      strokeWidthPx: Math.round(strokeWidthPx * 10) / 10,
+      spursPruned,
+      bridgesHealed,
+      specksDropped,
+    },
   };
+}
+
+/** @param {number} strokeWidthPx */
+function radiusFor(strokeWidthPx) {
+  return Math.max(6, Math.ceil(2 * strokeWidthPx));
 }
