@@ -1,11 +1,11 @@
 // @ts-check
-// Schema for the pilot project document (decision record 0008).
+// Schema for the pilot project document (decision records 0008 and 0024).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
 // project in one pass, and it never touches the file system.
 
-export const PROJECT_SCHEMA_VERSION = 2;
+export const PROJECT_SCHEMA_VERSION = 3;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -31,7 +31,7 @@ const TICKS_PER_FRAME = 20;
  * @typedef {{
  *   strokes: ReadonlyArray<AuthoredStrokeTiming>, durationTicks: number,
  * }} AuthoredTiming
- * @typedef {{ layerId: string, cueTicks: number }} ObjectCue
+ * @typedef {{ layerId: string, cueTicks: number, drawDurationTicks: number | null }} ObjectCue
  * @typedef {{
  *   file: string,
  *   sha256: string,
@@ -188,7 +188,7 @@ export function validateProjectDocument(document) {
     validateTiming(scene.timing, `${at}/timing`, fail);
     validateApproval(scene.approval, `${at}/approval`, typeof scene.id === 'string' ? scene.id : String(i), fail);
     if (document.schemaVersion >= 2) {
-      validateSceneCues(scene, at, fail);
+      validateSceneCues(scene, at, document.schemaVersion, fail);
     }
   });
 
@@ -234,9 +234,10 @@ function validateNarration(narration, fail) {
 /**
  * @param {Record<string, unknown>} scene
  * @param {string} at
+ * @param {number} schemaVersion
  * @param {(code: string, path: string, message: string) => void} fail
  */
-function validateSceneCues(scene, at, fail) {
+function validateSceneCues(scene, at, schemaVersion, fail) {
   if (!Number.isInteger(scene.cueTicks) || /** @type {number} */ (scene.cueTicks) < 0
     || /** @type {number} */ (scene.cueTicks) % TICKS_PER_FRAME !== 0) {
     fail('cue.invalid', `${at}/cueTicks`, 'cueTicks must be a non-negative multiple of one frame.');
@@ -262,6 +263,17 @@ function validateSceneCues(scene, at, fail) {
     if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0
       || /** @type {number} */ (cue.cueTicks) % TICKS_PER_FRAME !== 0) {
       fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative multiple of one frame.');
+    }
+    if (schemaVersion >= 3) {
+      if (!Object.prototype.hasOwnProperty.call(cue, 'drawDurationTicks')) {
+        fail('field.missing', `${cueAt}/drawDurationTicks`, 'drawDurationTicks is required (null keeps the fixed pen speed).');
+      } else if (cue.drawDurationTicks !== null && (
+        !Number.isInteger(cue.drawDurationTicks)
+        || /** @type {number} */ (cue.drawDurationTicks) < TICKS_PER_FRAME
+        || /** @type {number} */ (cue.drawDurationTicks) % TICKS_PER_FRAME !== 0
+      )) {
+        fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive multiple of one frame.');
+      }
     }
   });
 }

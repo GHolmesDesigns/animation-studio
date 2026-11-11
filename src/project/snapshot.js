@@ -264,7 +264,11 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
         approval: cloneApproved(entry.approval),
         cueTicks: entry.cueTicks,
         holdTicks: entry.holdTicks,
-        objectCues: entry.objectCues.map((c) => ({ layerId: c.layerId, cueTicks: c.cueTicks })),
+        objectCues: entry.objectCues.map((c) => ({
+          layerId: c.layerId,
+          cueTicks: c.cueTicks,
+          drawDurationTicks: c.drawDurationTicks ?? null,
+        })),
       });
     }
 
@@ -539,7 +543,11 @@ export function loadRenderSnapshot(directory) {
       approval: cloneApproved(ref.approval),
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
-      objectCues: ref.objectCues.map((c) => ({ layerId: c.layerId, cueTicks: c.cueTicks })),
+      objectCues: ref.objectCues.map((c) => ({
+        layerId: c.layerId,
+        cueTicks: c.cueTicks,
+        drawDurationTicks: c.drawDurationTicks ?? null,
+      })),
     });
   }
 

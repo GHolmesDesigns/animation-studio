@@ -189,6 +189,7 @@ export class ProjectPreview {
       objectCues: this.entry.objectCues.map((c) => ({
         layerId: c.layerId,
         cueTicks: c.cueTicks,
+        drawDurationTicks: c.drawDurationTicks ?? null,
         absoluteFrame: absoluteObjectFrame(this.entry.cueTicks, c.cueTicks),
       })),
     };

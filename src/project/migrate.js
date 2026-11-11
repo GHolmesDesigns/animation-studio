@@ -35,6 +35,23 @@ export const MIGRATIONS = Object.freeze({
       objectCues: [],
     })),
   }),
+  /**
+   * Schema 3 stores an object draw duration in ticks (decision 0024).
+   * null keeps the fixed pen speed. Stroke ticks already on the document stay put.
+   * @param {ProjectDocument} doc
+   */
+  3: (doc) => ({
+    ...doc,
+    schemaVersion: 3,
+    scenes: doc.scenes.map((scene) => ({
+      ...scene,
+      objectCues: scene.objectCues.map((cue) => ({
+        layerId: cue.layerId,
+        cueTicks: cue.cueTicks,
+        drawDurationTicks: null,
+      })),
+    })),
+  }),
 });
 
 /**

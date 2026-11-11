@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+// Set one object's draw duration, or fit a scene into a window, and print each
+// object's duration before and after. A refused change leaves the project unsaved.
+//
+// Usage:
+//   node scripts/fit-draw-duration.mjs <project-folder> --scene <id> --window-frames <n> [--dry-run]
+//   node scripts/fit-draw-duration.mjs <project-folder> --scene <id> --object <layerId> --duration-frames <n> [--dry-run]
+//
+// The window is the scene-relative time the objects share. Omit --window-frames
+// only when the project has a following scene cue: the gap before that cue,
+// minus this scene's end hold, is the window.
+import { parseArgs } from 'node:util';
+import { objectPathIds } from '../src/scene/stroke-edit.js';
+import { TICKS_PER_FRAME, TICKS_PER_SECOND } from '../src/scene/timeline.js';
+import { ProjectSession } from '../src/project/session.js';
+
+const USAGE = 'Usage: node scripts/fit-draw-duration.mjs <project-folder> --scene <id> [--window-frames <n> | --object <layerId> --duration-frames <n>] [--dry-run]';
+
+const { values, positionals } = parseArgs({
+  options: {
+    scene: { type: 'string' },
+    'window-frames': { type: 'string' },
+    object: { type: 'string' },
+    'duration-frames': { type: 'string' },
+    'dry-run': { type: 'boolean' },
+  },
+  allowPositionals: true,
+});
+
+if (positionals.length !== 1 || !values.scene) {
+  console.error(USAGE);
+  process.exit(2);
+}
+
+const hasWindow = values['window-frames'] !== undefined;
+const hasObject = values.object !== undefined || values['duration-frames'] !== undefined;
+if (hasWindow && hasObject) {
+  console.error(USAGE);
+  process.exit(2);
+}
+if (hasObject && (values.object === undefined || values['duration-frames'] === undefined)) {
+  console.error(USAGE);
+  process.exit(2);
+}
+
+/** @param {string | undefined} text @param {string} flag */
+function framesOf(text, flag) {
+  if (text === undefined) return undefined;
+  if (!/^[0-9]+$/.test(text)) {
+    console.error(`${flag} must be a whole number of frames.`);
+    process.exit(2);
+  }
+  return Number(text);
+}
+
+const windowFrames = framesOf(values['window-frames'], '--window-frames');
+const durationFrames = framesOf(values['duration-frames'], '--duration-frames');
+const [folder] = positionals;
+
+const session = new ProjectSession();
+const opened = session.open(folder);
+if (!opened.ok) fail('Could not open the project:', opened.errors);
+
+const sceneId = /** @type {string} */ (values.scene);
+if (!session.project?.scenes.some((entry) => entry.scene.id === sceneId)) {
+  console.error(`This project has no scene "${sceneId}".`);
+  process.exit(1);
+}
+
+console.log(report(session.project, sceneId, 'before'));
+const result = hasObject
+  ? session.setObjectDrawDuration(
+    sceneId,
+    /** @type {string} */ (values.object),
+    /** @type {number} */ (durationFrames) * TICKS_PER_FRAME,
+  )
+  : session.fitSceneDrawWindow(sceneId, hasWindow ? /** @type {number} */ (windowFrames) * TICKS_PER_FRAME : undefined);
+
+if (!result.ok) {
+  console.log('after: unchanged');
+  fail('Refused:', result.errors);
+}
+
+console.log(report(session.project, sceneId, 'after'));
+if (values['dry-run']) {
+  console.log('Dry run: the project folder was not saved.');
+} else {
+  const saved = session.save(folder);
+  if (!saved.ok) fail('Could not save the project:', saved.errors);
+  console.log(`Saved ${folder}`);
+}
+
+/**
+ * @param {import('../src/project/io.js').Project} project
+ * @param {string} sceneId
+ * @param {string} label
+ */
+function report(project, sceneId, label) {
+  const entry = project.scenes.find((scene) => scene.scene.id === sceneId);
+  if (!entry) return `${label}: scene "${sceneId}" is not in this project.`;
+  const lines = [`${entry.scene.name} (${sceneId}) ${label}`];
+  const cues = entry.objectCues.slice().sort((a, b) => a.cueTicks - b.cueTicks || a.layerId.localeCompare(b.layerId));
+  for (const cue of cues) {
+    const ids = new Set(objectPathIds(entry.scene, cue.layerId));
+    const strokes = entry.timing.strokes.filter((stroke) => ids.has(stroke.pathId));
+    if (strokes.length === 0) continue;
+    const lengthPx = strokes.reduce((sum, stroke) => sum + stroke.lengthPx, 0);
+    const start = Math.min(...strokes.map((stroke) => stroke.startTicks));
+    const end = Math.max(...strokes.map((stroke) => stroke.endTicks));
+    const span = end - start;
+    const speed = span === 0 ? 0 : lengthPx / (span / TICKS_PER_SECOND);
+    const stored = cue.drawDurationTicks === null || cue.drawDurationTicks === undefined
+      ? 'unset'
+      : `${cue.drawDurationTicks / TICKS_PER_FRAME} frames (${cue.drawDurationTicks} ticks)`;
+    lines.push(
+      `  ${cue.layerId}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px`,
+    );
+  }
+  return lines.join('\n');
+}
+
+/**
+ * @param {string} heading
+ * @param {ReadonlyArray<{ code: string, message: string }>} errors
+ */
+function fail(heading, errors) {
+  console.error(heading);
+  for (const error of errors) console.error(`  [${error.code}] ${error.message}`);
+  process.exit(1);
+}

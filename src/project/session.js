@@ -1,6 +1,6 @@
 // @ts-check
 import { join } from 'node:path';
-import { setObjectCue, setSceneCue, setSceneHold } from './cues.js';
+import { fitSceneDrawWindow, setObjectCue, setObjectDrawDuration, setSceneCue, setSceneHold } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
 import { importNarration, narrationOverrun } from './narration.js';
@@ -150,6 +150,26 @@ export class ProjectSession {
    */
   setObjectCue(sceneId, layerId, cueTicks) {
     return this.#editProject((project) => setObjectCue(project, sceneId, layerId, cueTicks));
+  }
+
+  /**
+   * Set how long one object takes to draw, in integer ticks.
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {number} durationTicks
+   */
+  setObjectDrawDuration(sceneId, layerId, durationTicks) {
+    return this.#editProject((project) => setObjectDrawDuration(project, sceneId, layerId, durationTicks));
+  }
+
+  /**
+   * Fit a scene's objects into a drawing window. Omit the window to use the
+   * gap before the next scene cue, minus this scene's end hold.
+   * @param {string} sceneId
+   * @param {number} [windowTicks]
+   */
+  fitSceneDrawWindow(sceneId, windowTicks) {
+    return this.#editProject((project) => fitSceneDrawWindow(project, sceneId, windowTicks));
   }
 
   /**

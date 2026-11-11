@@ -379,6 +379,12 @@ function validateCues(scene, at, fail) {
       || /** @type {number} */ (cue.cueTicks) % TICKS_PER_FRAME !== 0) {
       fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative multiple of one frame.');
     }
+    if (Object.prototype.hasOwnProperty.call(cue, 'drawDurationTicks') && cue.drawDurationTicks !== null
+      && (!Number.isInteger(cue.drawDurationTicks)
+        || /** @type {number} */ (cue.drawDurationTicks) < TICKS_PER_FRAME
+        || /** @type {number} */ (cue.drawDurationTicks) % TICKS_PER_FRAME !== 0)) {
+      fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive multiple of one frame.');
+    }
   });
 }
 

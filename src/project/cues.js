@@ -1,12 +1,13 @@
 // @ts-check
-// Scene and object cue placement against narration (decision record 0009).
+// Scene and object cue placement against narration (decision records 0009 and 0024).
 //
-// Cues and holds are the values the animator edits. Stroke start/end ticks are
-// derived from the engine timeline plus those cues, then stored so reopen plays
-// the same picture without re-deriving from constants alone.
+// Cues, holds, and object draw durations are the values the animator edits.
+// Stroke start/end ticks are derived from those values, then stored so reopen
+// plays the same picture without re-deriving from constants alone.
 
 import { objectPathIds } from '../scene/stroke-edit.js';
 import { TICKS_PER_FRAME, frameToTicks, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
+import { minimumObjectTicks, scheduleObjectDrawing, shareDrawWindow } from './draw-duration.js';
 import { authorTiming } from './timing.js';
 
 /**
@@ -15,6 +16,7 @@ import { authorTiming } from './timing.js';
  * @typedef {import('./project-schema.js').AuthoredTiming} AuthoredTiming
  * @typedef {import('./project-schema.js').ObjectCue} ObjectCue
  * @typedef {import('./project-schema.js').ProjectError} ProjectError
+ * @typedef {ProjectError & { minimumTicks?: number }} CueError
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  */
@@ -43,7 +45,7 @@ export function deriveObjectCues(scene, timing) {
     if (pathIds.length === 0) continue;
     const start = byPath.get(pathIds[0]);
     if (start === undefined) continue;
-    cues.push({ layerId: layer.id, cueTicks: start });
+    cues.push({ layerId: layer.id, cueTicks: start, drawDurationTicks: null });
   }
   return cues;
 }
@@ -54,10 +56,10 @@ export function deriveObjectCues(scene, timing) {
  * @param {Scene} scene
  * @param {ReadonlyArray<ObjectCue>} objectCues
  * @param {number} holdTicks
- * @returns {{ ok: true, timing: AuthoredTiming, timeline: Timeline } | { ok: false, errors: ProjectError[] }}
+ * @returns {{ ok: true, timing: AuthoredTiming, timeline: Timeline } | { ok: false, errors: CueError[] }}
  */
 export function applyCues(scene, objectCues, holdTicks) {
-  /** @type {ProjectError[]} */
+  /** @type {CueError[]} */
   const errors = [];
   if (!isFrameAligned(holdTicks)) {
     errors.push({
@@ -68,6 +70,8 @@ export function applyCues(scene, objectCues, holdTicks) {
   }
   /** @type {Map<string, number>} */
   const cueByLayer = new Map();
+  /** @type {Map<string, number | null>} */
+  const durationByLayer = new Map();
   for (const cue of objectCues) {
     if (typeof cue.layerId !== 'string' || !scene.layers.some((l) => l.id === cue.layerId)) {
       errors.push({
@@ -93,11 +97,58 @@ export function applyCues(scene, objectCues, holdTicks) {
       });
       continue;
     }
+    const duration = cue.drawDurationTicks ?? null;
+    if (duration !== null && (!Number.isInteger(duration) || duration % TICKS_PER_FRAME !== 0 || duration <= 0)) {
+      errors.push({
+        code: 'duration.invalid',
+        path: '/objectCues',
+        message: `Object "${cue.layerId}" duration must be a positive multiple of one frame, or null for the fixed pen speed.`,
+      });
+      continue;
+    }
     cueByLayer.set(cue.layerId, cue.cueTicks);
+    durationByLayer.set(cue.layerId, duration);
   }
   if (errors.length > 0) return { ok: false, errors };
 
   const base = resolveTimeline(scene);
+  /** @type {Map<string, import('../scene/timeline.js').Stroke[]>} */
+  const grouped = new Map();
+  for (const stroke of base.strokes) {
+    const list = grouped.get(stroke.layerId);
+    if (list) list.push(stroke);
+    else grouped.set(stroke.layerId, [stroke]);
+  }
+
+  /** @type {Map<string, Map<string, { startTicks: number, endTicks: number }>>} */
+  const relative = new Map();
+  for (const [layerId, duration] of durationByLayer) {
+    if (duration === null) continue;
+    const group = grouped.get(layerId) ?? [];
+    if (group.length === 0) {
+      return {
+        ok: false,
+        errors: [{
+          code: 'duration.unknown-object',
+          path: '/objectCues',
+          message: `Object "${layerId}" has no strokes to time.`,
+        }],
+      };
+    }
+    const scheduled = scheduleObjectDrawing(group.map((stroke) => stroke.lengthPx), duration);
+    if (!scheduled.ok) {
+      return {
+        ok: false,
+        errors: [{
+          code: 'duration.too-short',
+          path: '/objectCues',
+          message: `Object "${layerId}" needs at least ${scheduled.minimumTicks} ticks (${scheduled.minimumTicks / TICKS_PER_FRAME} frames) so every stroke lasts one frame and every pen lift lasts one frame. ${duration} ticks is too short, so the timing was left unchanged.`,
+          minimumTicks: scheduled.minimumTicks,
+        }],
+      };
+    }
+    relative.set(layerId, new Map(group.map((stroke, i) => [stroke.pathId, scheduled.spans[i]])));
+  }
   /** @type {Map<string, number>} */
   const naturalFirst = new Map();
   for (const stroke of base.strokes) {
@@ -109,6 +160,14 @@ export function applyCues(scene, objectCues, holdTicks) {
     const cue = cueByLayer.has(stroke.layerId)
       ? /** @type {number} */ (cueByLayer.get(stroke.layerId))
       : natural;
+    const span = relative.get(stroke.layerId)?.get(stroke.pathId);
+    if (span) {
+      return {
+        ...stroke,
+        startTicks: cue + span.startTicks,
+        endTicks: cue + span.endTicks,
+      };
+    }
     const delta = cue - natural;
     return {
       ...stroke,
@@ -305,8 +364,14 @@ export function setObjectCue(project, sceneId, layerId, cueTicks) {
     };
   }
   const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
-    ? entry.objectCues.map((c) => (c.layerId === layerId ? { layerId, cueTicks } : c))
-    : [...entry.objectCues, { layerId, cueTicks }];
+    ? entry.objectCues.map((c) => (c.layerId === layerId
+      ? { layerId, cueTicks, drawDurationTicks: c.drawDurationTicks ?? null }
+      : { layerId: c.layerId, cueTicks: c.cueTicks, drawDurationTicks: c.drawDurationTicks ?? null }))
+    : [...entry.objectCues.map((c) => ({
+      layerId: c.layerId,
+      cueTicks: c.cueTicks,
+      drawDurationTicks: c.drawDurationTicks ?? null,
+    })), { layerId, cueTicks, drawDurationTicks: null }];
   const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
   if (!applied.ok) return applied;
   const scenes = project.scenes.map((s, i) => (i === index
@@ -318,6 +383,244 @@ export function setObjectCue(project, sceneId, layerId, cueTicks) {
     }
     : s));
   return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/**
+ * Give one object a draw duration. Other objects keep their timing.
+ * A duration that cannot give every stroke and lift one frame is refused.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {number} durationTicks
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
+ */
+export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) {
+  const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
+  if (index < 0) {
+    return {
+      ok: false,
+      errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }],
+    };
+  }
+  const entry = project.scenes[index];
+  if (!entry.scene.layers.some((l) => l.id === layerId)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.unknown-object',
+        path: '/objectCues',
+        message: `Scene "${sceneId}" has no object "${layerId}".`,
+      }],
+    };
+  }
+  const strokeCount = objectPathIds(entry.scene, layerId).length;
+  const minimumTicks = minimumObjectTicks(strokeCount);
+  if (!Number.isInteger(durationTicks)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.invalid',
+        path: '/objectCues',
+        message: 'An object duration must be an integer number of ticks.',
+      }],
+    };
+  }
+  if (strokeCount === 0 || durationTicks < minimumTicks) {
+    const shortest = strokeCount === 0 ? TICKS_PER_FRAME : minimumTicks;
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.too-short',
+        path: '/objectCues',
+        message: strokeCount === 0
+          ? `Object "${layerId}" has no strokes to time. The timing was left unchanged.`
+          : `Object "${layerId}" needs at least ${shortest} ticks (${shortest / TICKS_PER_FRAME} frames) so every stroke lasts one frame and every pen lift lasts one frame. ${durationTicks} ticks is too short, so the timing was left unchanged.`,
+        minimumTicks: shortest,
+      }],
+    };
+  }
+  if (durationTicks % TICKS_PER_FRAME !== 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.invalid',
+        path: '/objectCues',
+        message: 'An object duration must be a positive multiple of one frame (20 ticks).',
+      }],
+    };
+  }
+
+  const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
+    ? entry.objectCues.map((c) => ({
+      layerId: c.layerId,
+      cueTicks: c.cueTicks,
+      drawDurationTicks: c.layerId === layerId ? durationTicks : (c.drawDurationTicks ?? null),
+    }))
+    : [...entry.objectCues.map((c) => ({
+      layerId: c.layerId,
+      cueTicks: c.cueTicks,
+      drawDurationTicks: c.drawDurationTicks ?? null,
+    })), {
+      layerId,
+      cueTicks: deriveObjectCues(entry.scene, entry.timing).find((c) => c.layerId === layerId)?.cueTicks ?? 0,
+      drawDurationTicks: durationTicks,
+    }];
+  const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
+  if (!applied.ok) return applied;
+  const scenes = project.scenes.map((s, i) => (i === index
+    ? { ...s, objectCues, timing: applied.timing, timeline: applied.timeline }
+    : s));
+  return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/**
+ * Pack a scene's objects into a drawing window, sharing it by path length.
+ * Omitting the window uses the gap from this scene's cue to the next scene's
+ * cue, minus this scene's end hold.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {number} [windowTicks]
+ * @returns {{ ok: true, project: Project, windowTicks: number } | { ok: false, errors: CueError[] }}
+ */
+export function fitSceneDrawWindow(project, sceneId, windowTicks) {
+  const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
+  if (index < 0) {
+    return {
+      ok: false,
+      errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }],
+    };
+  }
+  const entry = project.scenes[index];
+  /** @type {number} */
+  let window;
+  if (windowTicks === undefined) {
+    const next = project.scenes[index + 1];
+    if (!next) {
+      return {
+        ok: false,
+        errors: [{
+          code: 'duration.no-window',
+          path: '/scenes',
+          message: `Scene "${sceneId}" has no following scene cue. Pass the drawing window in ticks.`,
+        }],
+      };
+    }
+    window = next.cueTicks - entry.cueTicks - entry.holdTicks;
+  } else {
+    window = windowTicks;
+  }
+  if (!Number.isInteger(window)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.invalid',
+        path: '/scenes',
+        message: 'The drawing window must be an integer number of ticks.',
+      }],
+    };
+  }
+
+  const stats = objectStats(entry.scene);
+  const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c.cueTicks]));
+  const objects = [...stats.values()].sort((a, b) => {
+    const cueA = cueOf.get(a.layerId) ?? 0;
+    const cueB = cueOf.get(b.layerId) ?? 0;
+    if (cueA !== cueB) return cueA - cueB;
+    return a.firstDraw - b.firstDraw;
+  });
+  const minimumTicks = objects.reduce((sum, object) => sum + minimumObjectTicks(object.strokeCount), 0);
+  if (window <= 0 || window < minimumTicks) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.too-short',
+        path: '/scenes',
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${minimumTicks} ticks (${minimumTicks / TICKS_PER_FRAME} frames). The timing was left unchanged.`,
+        minimumTicks,
+      }],
+    };
+  }
+  if (window % TICKS_PER_FRAME !== 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.invalid',
+        path: '/scenes',
+        message: 'The drawing window must be a whole number of frames (a multiple of 20 ticks).',
+      }],
+    };
+  }
+
+  const shared = shareDrawWindow(objects, window);
+  if (!shared.ok) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.too-short',
+        path: '/scenes',
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks} ticks (${shared.minimumTicks / TICKS_PER_FRAME} frames). The timing was left unchanged.`,
+        minimumTicks: shared.minimumTicks,
+      }],
+    };
+  }
+
+  let cursor = 0;
+  /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
+  const placed = new Map();
+  for (const object of objects) {
+    const duration = /** @type {number} */ (shared.durations.get(object.layerId));
+    placed.set(object.layerId, { cueTicks: cursor, drawDurationTicks: duration });
+    cursor += duration;
+  }
+
+  const seen = new Set(entry.objectCues.map((c) => c.layerId));
+  const objectCues = entry.objectCues.map((cue) => {
+    const place = placed.get(cue.layerId);
+    if (!place) {
+      return {
+        layerId: cue.layerId,
+        cueTicks: cue.cueTicks,
+        drawDurationTicks: cue.drawDurationTicks ?? null,
+      };
+    }
+    return { layerId: cue.layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks };
+  });
+  for (const object of objects) {
+    if (seen.has(object.layerId)) continue;
+    const place = /** @type {{ cueTicks: number, drawDurationTicks: number }} */ (placed.get(object.layerId));
+    objectCues.push({ layerId: object.layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks });
+  }
+
+  const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
+  if (!applied.ok) return applied;
+  const scenes = project.scenes.map((s, i) => (i === index
+    ? { ...s, objectCues, timing: applied.timing, timeline: applied.timeline }
+    : s));
+  return { ok: true, project: freezeProject({ ...project, scenes }), windowTicks: window };
+}
+
+/**
+ * @param {Scene} scene
+ */
+function objectStats(scene) {
+  const timeline = resolveTimeline(scene);
+  /** @type {Map<string, { layerId: string, lengthPx: number, strokeCount: number, firstDraw: number }>} */
+  const stats = new Map();
+  timeline.strokes.forEach((stroke, index) => {
+    const current = stats.get(stroke.layerId);
+    if (!current) {
+      stats.set(stroke.layerId, {
+        layerId: stroke.layerId,
+        lengthPx: stroke.lengthPx,
+        strokeCount: 1,
+        firstDraw: index,
+      });
+      return;
+    }
+    current.lengthPx += stroke.lengthPx;
+    current.strokeCount += 1;
+  });
+  return stats;
 }
 
 /**
