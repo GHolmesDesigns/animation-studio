@@ -14,6 +14,8 @@ This folder contains the fixed inputs and review records for the first Animation
 - [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md) records the matched 20% active-revision-time measurement (overall Pass superseded by 0018).
 - [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) corrects the record: the owner had not reviewed the C021 renders, so the Pass was withdrawn.
 - [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) records the owner review of the C021 renders: five visual rows and the overall pilot result are Fail.
+- [`0021-drawing-pen-compositing.md`](../decisions/0021-drawing-pen-compositing.md) records the C024 pen in `renderFrame`.
+- [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) records the owner Fail of that pen on the prepared-art pilot cut (still fixture boxes, not real scene 005 contours).
 
 `Pending` is a blocking state. A pending input, observation, or review cannot be scored as a pass and keeps the affected comparison incomplete. `Fail` is also blocking: a failed quality gate stays visible and cannot count as an overall pass.
 
