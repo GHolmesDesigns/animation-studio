@@ -33,6 +33,16 @@ Date: 2026-11-10
 
 Item 5 described FFmpeg reading a raw RGBA input file. That staging file was built from one in-memory buffer holding every frame, and Node caps a buffer at 2 GiB, so any cut longer than 258 frames at 1920×1080 failed (about 8.6 seconds). The pilot excerpt is 986 frames, and a raw file for it would be about 8.2 GB.
 
-Decision: the exporter composes each frame with `composeExportFrame` on demand and pipes it to `ffmpeg -f rawvideo -i pipe:0` with backpressure. Memory stays at about one frame whatever the length of the cut, and no raw file is written. Nothing else in this record changes: the frame source, scaling, encoder settings, visual tolerance, hash checks, and atomic publish are as decided above. The encoder time limit stays at 300 seconds; a 986-frame cut encodes in about 15 seconds on the development machine.
+Decision: the exporter composes each frame with `composeExportFrame` on demand and pipes it to `ffmpeg -f rawvideo -i pipe:0` with backpressure. Memory stays at about one frame whatever the length of the cut, and no raw file is written. Nothing else in this record changes: the frame source, scaling, encoder settings, visual tolerance, hash checks, and atomic publish are as decided above. A 986-frame cut encodes in about 15 seconds on the development machine.
 
 Measured on 2026-11-10 with the two-scene fixture cut: 696 frames peaked at about 137 MiB and 986 frames at about 147 MiB. The old code failed the 986-frame cut after allocating about 7.9 GiB.
+
+## Addendum (C013): stall timeout and kill-before-cleanup
+
+Date: 2026-11-10
+
+C012 started the 300 s limit when ffmpeg was spawned, so frame composition counted against it. At about 14 ms per frame, a cut of roughly 21,000 frames (about 12 minutes) would fail with `encoder.timeout` even while ffmpeg kept accepting frames.
+
+Decision: the 300 s value is a **stall limit**, not a wall-clock budget for the whole cut. `runBinaryWithFrames` resets the timer each time a frame is accepted into the encoder's stdin (including after a backpressure drain). Compose time between accepts does not accumulate. An encoder that stops reading still fails with `encoder.timeout` within one stall window. Scaling the limit by `frameCount` was rejected because a stuck encoder on a short cut would then wait proportionally longer.
+
+On timeout or a frame-compose error, the runner kills the child and resolves only after the process has closed. That ordering lets the exporter's `finally` delete the staging folder without Windows `EBUSY` / `EPERM` races on `export.partial.mp4`. Failure codes stay `encoder.timeout` and `export.failed`.

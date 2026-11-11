@@ -43,7 +43,10 @@ import { loadRenderSnapshot } from './snapshot.js';
  * }} ExportOptions
  */
 
-/** Encoder time limit. A 986-frame cut encodes in about 15 s, so this leaves a wide margin. */
+/**
+ * Stall limit between accepted frames (decision 0011 addendum, C013).
+ * A 986-frame cut encodes in about 15 s; 300 s leaves a wide margin for a single stall.
+ */
 const ENCODE_TIMEOUT_MS = 300_000;
 
 /**
