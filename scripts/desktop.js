@@ -158,7 +158,9 @@ export function run(action = process.argv[2], opts = {}) {
   return 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isCli = process.argv[1] !== undefined
+  && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isCli) {
   try {
     process.exitCode = run();
   } catch (err) {

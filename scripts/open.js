@@ -106,7 +106,9 @@ export async function run({
   return 'opened';
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isCli = process.argv[1] !== undefined
+  && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isCli) {
   const result = await run();
   if (result !== 'opened') process.exitCode = 1;
 }
