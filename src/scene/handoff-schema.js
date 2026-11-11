@@ -127,6 +127,16 @@ export function validateManifest(manifest) {
         fail('layer.file-invalid', `${at}/file`, 'Layer file must be a relative path inside the handoff folder.');
       }
       if (layer.bounds !== undefined) validateBounds(layer.bounds, `${at}/bounds`, String(layer.id), width, height, fail);
+      if (layer.revealBrushDiameterPx !== undefined) {
+        const d = layer.revealBrushDiameterPx;
+        if (!Number.isInteger(d) || /** @type {number} */ (d) < 1 || /** @type {number} */ (d) > 64) {
+          fail(
+            'field.invalid',
+            `${at}/revealBrushDiameterPx`,
+            'revealBrushDiameterPx must be an integer from 1 to 64 when set.',
+          );
+        }
+      }
     });
   }
 

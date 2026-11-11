@@ -7,7 +7,7 @@ import { readPngHeader } from './png.js';
 
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
- * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number }} SceneLayer
+ * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, revealBrushDiameterPx?: number }} SceneLayer
  * @typedef {{ id: string, layerId: string, type: 'polyline', pass: 'ink'|'fill'|'shading', colorRole: string, color: string, points: ReadonlyArray<readonly [number, number]>, drawIndex: number }} ScenePath
  * @typedef {{
  *   schemaVersion: 1, id: string, name: string,
@@ -130,7 +130,22 @@ export function importPreparedScene(directory) {
   manifest.layers.forEach((/** @type {any} */ layer, /** @type {number} */ i) => {
     const bounds = layer.bounds ?? { x: 0, y: 0, width, height };
     const size = checkImage(layer.file, `/layers/${i}/file`, `Layer "${layer.id}" image`, bounds.width, bounds.height);
-    if (size) layers.push({ id: layer.id, name: layer.name, file: layer.file, width: size.width, height: size.height, bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, stackIndex: i });
+    if (size) {
+      /** @type {SceneLayer} */
+      const entry = {
+        id: layer.id,
+        name: layer.name,
+        file: layer.file,
+        width: size.width,
+        height: size.height,
+        bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+        stackIndex: i,
+      };
+      if (layer.revealBrushDiameterPx !== undefined) {
+        entry.revealBrushDiameterPx = layer.revealBrushDiameterPx;
+      }
+      layers.push(entry);
+    }
   });
   if (errors.length > 0 || reference === null) return failed(errors);
 

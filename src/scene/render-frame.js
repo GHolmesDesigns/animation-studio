@@ -1,5 +1,5 @@
 // @ts-check
-// Draws one frame of a prepared scene (decision records 0005 and 0015).
+// Draws one frame of a prepared scene (decision records 0005, 0015 and 0020).
 //
 // A software rasterizer with no dependencies and no clock or randomness, so the
 // same timeline, frame, and optional layer rasters give the same bytes
@@ -7,13 +7,19 @@
 // never trigonometry or Math.hypot. Preview and export both call renderFrame;
 // there is no second renderer.
 
-import { blitLayerRaster } from './layer-rasters.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
 
 /** Opaque white paper behind the strokes. */
 export const BACKGROUND = Object.freeze([255, 255, 255, 255]);
-/** Stroke diameter in canvas pixels for each pass. */
+/** Stroke diameter in canvas pixels for each pass (stroke-only path). */
 export const PASS_WIDTH = Object.freeze({ fill: 5, shading: 3, ink: 2 });
+/**
+ * Default round-brush diameter for mask-revealing a layer PNG along drawn paths
+ * (decision 0020). Covers the measured ~4.6 px ink width on scene 005.
+ */
+export const DEFAULT_REVEAL_BRUSH_DIAMETER_PX = 6;
+/** Sentinel in the top-opaque stack map: no fully opaque layer covers the pixel. */
+const NO_OPAQUE_STACK = 255;
 
 /**
  * @typedef {{ width: number, height: number, data: Uint8Array }} Target
@@ -34,9 +40,10 @@ export function createTarget(width, height) {
  *
  * Without layer rasters, strokes paint in layer stacking order (fills, shading,
  * ink inside a layer); each shows only the part the pen has drawn by that frame
- * (decision 0005). With layer rasters (decision 0015), a layer whose strokes are
- * all complete is replaced by its PNG composited in stack order; incomplete
- * layers still use the stroke-only path.
+ * (decision 0005). With layer rasters (decision 0015 / 0020), completed layers
+ * show their whole PNG; incomplete layers reveal the PNG only under a round
+ * brush swept along the drawn portion of their paths. Lower-layer pixels are
+ * omitted wherever an upper layer is fully opaque in the final still.
  *
  * @param {Target} target RGBA, same size as the scene canvas
  * @param {import('./timeline.js').Timeline} timeline
@@ -59,16 +66,90 @@ export function renderFrame(target, timeline, frame, layerRasters = null) {
     return target;
   }
 
-  for (const layerId of orderedLayerIds(timeline, layerRasters)) {
-    if (layerComplete(timeline, layerId, ticks)) {
-      const raster = layerRasters.get(layerId);
-      if (raster) blitLayerRaster(target, raster);
-      else paintLayerStrokes(target, timeline, layerId, ticks);
-    } else {
+  const order = orderedLayerIds(timeline, layerRasters);
+  const occlusion = occlusionMapsFor(width, height, order, layerRasters);
+  for (const layerId of order) {
+    const raster = layerRasters.get(layerId);
+    if (!raster) {
       paintLayerStrokes(target, timeline, layerId, ticks);
+      continue;
+    }
+    if (layerComplete(timeline, layerId, ticks)) {
+      blitLayerRasterVisible(target, raster, occlusion.visible.get(layerId));
+    } else {
+      revealLayerUnderBrush(target, timeline, layerId, ticks, raster, occlusion.top);
     }
   }
   return target;
+}
+
+/**
+ * @typedef {{
+ *   width: number,
+ *   height: number,
+ *   orderKey: string,
+ *   top: Uint8Array,
+ *   visible: Map<string, Int32Array>,
+ * }} OcclusionMaps
+ */
+
+/** @type {WeakMap<object, OcclusionMaps>} */
+const OCCLUSION_CACHE = new WeakMap();
+
+/**
+ * Cached final-opaque stack map and per-layer visible src/dst index pairs.
+ * @param {number} width
+ * @param {number} height
+ * @param {string[]} order
+ * @param {ReadonlyMap<string, LayerRaster>} layerRasters
+ * @returns {OcclusionMaps}
+ */
+function occlusionMapsFor(width, height, order, layerRasters) {
+  const orderKey = order.join('\0');
+  const cached = OCCLUSION_CACHE.get(layerRasters);
+  if (cached && cached.width === width && cached.height === height && cached.orderKey === orderKey) {
+    return cached;
+  }
+  const top = buildTopOpaqueStack(width, height, order, layerRasters);
+  /** @type {Map<string, Int32Array>} */
+  const visible = new Map();
+  for (const layerId of order) {
+    const raster = layerRasters.get(layerId);
+    if (!raster) continue;
+    visible.set(layerId, buildVisiblePairs(width, height, raster, top));
+  }
+  const maps = { width, height, orderKey, top, visible };
+  OCCLUSION_CACHE.set(layerRasters, maps);
+  return maps;
+}
+
+/**
+ * Pack [srcIndex, dstIndex] pairs for opaque-or-semi pixels not covered by an
+ * upper fully-opaque layer. Completed layers blit only these pairs.
+ * @param {number} width
+ * @param {number} height
+ * @param {LayerRaster} raster
+ * @param {Uint8Array} topOpaque
+ */
+function buildVisiblePairs(width, height, raster, topOpaque) {
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  const { data: src, stackIndex } = raster;
+  /** @type {number[]} */
+  const pairs = [];
+  for (let y = 0; y < bh; y += 1) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= height) continue;
+    for (let x = 0; x < bw; x += 1) {
+      const tx = ox + x;
+      if (tx < 0 || tx >= width) continue;
+      const cover = topOpaque[ty * width + tx];
+      if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
+      const si = (y * bw + x) * 4;
+      if (src[si + 3] === 0) continue;
+      pairs.push(si, (ty * width + tx) * 4);
+    }
+  }
+  return Int32Array.from(pairs);
 }
 
 /**
@@ -84,6 +165,40 @@ export function renderFrameToBitmap(timeline, frame, layerRasters = null) {
     frame,
     layerRasters,
   );
+}
+
+/**
+ * Share of a layer's non-transparent pixels that a full brush sweep along every
+ * path on that layer never reaches (decision 0020). Those pixels appear only
+ * when the layer completes. Returns 0 when the layer has no non-transparent
+ * pixels.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {LayerRaster} raster
+ * @param {number} [brushDiameterPx]
+ */
+export function layerNotDrawnShare(timeline, raster, brushDiameterPx = raster.revealBrushDiameterPx) {
+  const { width, height } = timeline.canvas;
+  const coverage = new Float64Array(width * height);
+  for (const stroke of timeline.strokes) {
+    if (stroke.layerId !== raster.id) continue;
+    accumulateStrokeCoverage(coverage, width, height, stroke.points, brushDiameterPx);
+  }
+  let opaque = 0;
+  let missed = 0;
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  const { data: src } = raster;
+  for (let y = 0; y < bh; y += 1) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= height) continue;
+    for (let x = 0; x < bw; x += 1) {
+      const tx = ox + x;
+      if (tx < 0 || tx >= width) continue;
+      if (src[(y * bw + x) * 4 + 3] === 0) continue;
+      opaque += 1;
+      if (coverage[ty * width + tx] === 0) missed += 1;
+    }
+  }
+  return opaque === 0 ? 0 : missed / opaque;
 }
 
 /**
@@ -118,6 +233,149 @@ function layerComplete(timeline, layerId, ticks) {
     if (ticks < stroke.endTicks) return false;
   }
   return true;
+}
+
+/**
+ * For each canvas pixel, the stackIndex of the topmost fully opaque layer PNG
+ * pixel, or NO_OPAQUE_STACK when none. Used to hide lower ink under undrawn
+ * upper layers (decision 0020).
+ * @param {number} width
+ * @param {number} height
+ * @param {string[]} order
+ * @param {ReadonlyMap<string, LayerRaster>} layerRasters
+ */
+function buildTopOpaqueStack(width, height, order, layerRasters) {
+  const top = new Uint8Array(width * height);
+  top.fill(NO_OPAQUE_STACK);
+  for (const layerId of order) {
+    const raster = layerRasters.get(layerId);
+    if (!raster) continue;
+    const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+    const { data: src, stackIndex } = raster;
+    for (let y = 0; y < bh; y += 1) {
+      const ty = oy + y;
+      if (ty < 0 || ty >= height) continue;
+      for (let x = 0; x < bw; x += 1) {
+        const tx = ox + x;
+        if (tx < 0 || tx >= width) continue;
+        if (src[(y * bw + x) * 4 + 3] !== 255) continue;
+        top[ty * width + tx] = stackIndex;
+      }
+    }
+  }
+  return top;
+}
+
+/**
+ * @param {Target} target
+ * @param {LayerRaster} raster
+ * @param {Int32Array | undefined} pairs
+ */
+function blitLayerRasterVisible(target, raster, pairs) {
+  if (!pairs || pairs.length === 0) return;
+  const { data: src } = raster;
+  const { data: dst } = target;
+  for (let i = 0; i < pairs.length; i += 2) {
+    const si = pairs[i];
+    const di = pairs[i + 1];
+    const a = src[si + 3];
+    if (a === 255) {
+      dst[di] = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = 255;
+      continue;
+    }
+    const alpha = a / 255;
+    const inv = 1 - alpha;
+    dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
+    dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
+    dst[di + 2] = Math.round(src[si + 2] * alpha + dst[di + 2] * inv);
+    dst[di + 3] = 255;
+  }
+}
+
+/**
+ * Reveal `raster` where the brush has swept along drawn strokes of this layer.
+ * @param {Target} target
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {string} layerId
+ * @param {number} ticks
+ * @param {LayerRaster} raster
+ * @param {Uint8Array} topOpaque
+ */
+function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaque) {
+  const { width, height } = target;
+  const diameter = raster.revealBrushDiameterPx;
+  const reach = diameter / 2 + 1;
+  /** @type {Array<Array<[number, number]>>} */
+  const portions = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const index of timeline.paintOrder) {
+    const stroke = timeline.strokes[index];
+    if (stroke.layerId !== layerId) continue;
+    const length = drawnLength(stroke, ticks);
+    if (length < 0 || (length === 0 && stroke.lengthPx > 0)) continue;
+    const points = strokePortion(stroke, length);
+    portions.push(points);
+    for (const [x, y] of points) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (portions.length === 0) return;
+
+  const x0 = Math.max(0, Math.floor(minX - reach));
+  const y0 = Math.max(0, Math.floor(minY - reach));
+  const x1 = Math.min(width - 1, Math.ceil(maxX + reach));
+  const y1 = Math.min(height - 1, Math.ceil(maxY + reach));
+  if (x1 < x0 || y1 < y0) return;
+  const bwCover = x1 - x0 + 1;
+  const coverage = new Float64Array(bwCover * (y1 - y0 + 1));
+  for (const points of portions) {
+    accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, points, diameter);
+  }
+
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  const { data: src, stackIndex } = raster;
+  const { data: dst } = target;
+  const ix0 = Math.max(x0, ox);
+  const iy0 = Math.max(y0, oy);
+  const ix1 = Math.min(x1, ox + bw - 1);
+  const iy1 = Math.min(y1, oy + bh - 1);
+  for (let ty = iy0; ty <= iy1; ty += 1) {
+    for (let tx = ix0; tx <= ix1; tx += 1) {
+      const c = coverage[(ty - y0) * bwCover + (tx - x0)];
+      if (c === 0) continue;
+      const cover = topOpaque[ty * width + tx];
+      if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
+      const lx = tx - ox;
+      const ly = ty - oy;
+      const si = (ly * bw + lx) * 4;
+      const srcA = src[si + 3];
+      if (srcA === 0) continue;
+      const a = (srcA / 255) * c;
+      if (a <= 0) continue;
+      const di = (ty * width + tx) * 4;
+      if (a >= 1) {
+        dst[di] = src[si];
+        dst[di + 1] = src[si + 1];
+        dst[di + 2] = src[si + 2];
+        dst[di + 3] = 255;
+        continue;
+      }
+      const inv = 1 - a;
+      dst[di] = Math.round(src[si] * a + dst[di] * inv);
+      dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
+      dst[di + 2] = Math.round(src[si + 2] * a + dst[di + 2] * inv);
+      dst[di + 3] = 255;
+    }
+  }
 }
 
 /**
@@ -221,6 +479,91 @@ function paintStroke(target, points, diameter, color) {
       if (c === 0) continue;
       const o = (y * target.width + x) * 4;
       for (let ch = 0; ch < 3; ch += 1) data[o + ch] = Math.round(data[o + ch] + (rgb[ch] - data[o + ch]) * c);
+    }
+  }
+}
+
+/**
+ * Raise a full-canvas `coverage` buffer for not-drawn measurement.
+ * @param {Float64Array} coverage
+ * @param {number} width
+ * @param {number} height
+ * @param {ReadonlyArray<readonly [number, number]>} points
+ * @param {number} diameter
+ */
+function accumulateStrokeCoverage(coverage, width, height, points, diameter) {
+  if (points.length === 0) return;
+  const radius = diameter / 2;
+  const reach = radius + 1;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  const x0 = Math.max(0, Math.floor(minX - reach));
+  const y0 = Math.max(0, Math.floor(minY - reach));
+  const x1 = Math.min(width - 1, Math.ceil(maxX + reach));
+  const y1 = Math.min(height - 1, Math.ceil(maxY + reach));
+  if (x1 < x0 || y1 < y0) return;
+  const bw = x1 - x0 + 1;
+  const local = new Float64Array(bw * (y1 - y0 + 1));
+  accumulateStrokeCoverageLocal(local, x0, y0, x1, y1, bw, points, diameter);
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const c = local[(y - y0) * bw + (x - x0)];
+      if (c === 0) continue;
+      const k = y * width + x;
+      if (c > coverage[k]) coverage[k] = c;
+    }
+  }
+}
+
+/**
+ * Raise a bbox-local coverage buffer (origin at canvas `x0,y0`).
+ * @param {Float64Array} coverage
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ * @param {number} bw
+ * @param {ReadonlyArray<readonly [number, number]>} points
+ * @param {number} diameter
+ */
+function accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bw, points, diameter) {
+  if (points.length === 0) return;
+  const radius = diameter / 2;
+  const reach = radius + 1;
+  const segments = points.length === 1
+    ? [[points[0], points[0]]]
+    : points.slice(1).map((p, i) => [points[i], p]);
+  for (const [a, b] of segments) {
+    const sx0 = Math.max(x0, Math.floor(Math.min(a[0], b[0]) - reach));
+    const sx1 = Math.min(x1, Math.ceil(Math.max(a[0], b[0]) + reach));
+    const sy0 = Math.max(y0, Math.floor(Math.min(a[1], b[1]) - reach));
+    const sy1 = Math.min(y1, Math.ceil(Math.max(a[1], b[1]) + reach));
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const lengthSquared = dx * dx + dy * dy;
+    for (let y = sy0; y <= sy1; y += 1) {
+      const py = y + 0.5;
+      for (let x = sx0; x <= sx1; x += 1) {
+        const px = x + 0.5;
+        let t = lengthSquared === 0 ? 0 : ((px - a[0]) * dx + (py - a[1]) * dy) / lengthSquared;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const ex = px - (a[0] + t * dx);
+        const ey = py - (a[1] + t * dy);
+        let c = radius + 0.5 - Math.sqrt(ex * ex + ey * ey);
+        if (c <= 0) continue;
+        if (c > 1) c = 1;
+        const k = (y - y0) * bw + (x - x0);
+        if (c > coverage[k]) coverage[k] = c;
+      }
     }
   }
 }
