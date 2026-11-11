@@ -7,6 +7,11 @@
 // never trigonometry or Math.hypot. Preview and export both call renderFrame;
 // there is no second renderer.
 
+import {
+  FILL_SWEEP_BRUSH_DIAMETER_PX,
+  fillAreaClipMask,
+  uncoveredMask,
+} from './fill-sweep.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
 
 /** Opaque white paper behind the strokes. */
@@ -181,7 +186,8 @@ export function layerNotDrawnShare(timeline, raster, brushDiameterPx = raster.re
   const coverage = new Float64Array(width * height);
   for (const stroke of timeline.strokes) {
     if (stroke.layerId !== raster.id) continue;
-    accumulateStrokeCoverage(coverage, width, height, stroke.points, brushDiameterPx);
+    const diameter = stroke.pass === 'fill' ? FILL_SWEEP_BRUSH_DIAMETER_PX : brushDiameterPx;
+    accumulateStrokeCoverage(coverage, width, height, stroke.points, diameter);
   }
   let opaque = 0;
   let missed = 0;
@@ -297,6 +303,8 @@ function blitLayerRasterVisible(target, raster, pairs) {
 
 /**
  * Reveal `raster` where the brush has swept along drawn strokes of this layer.
+ * Ink paths use the layer brush unclipped. Fill sweeps use the fill brush and
+ * reveal only inside their own uncovered area (decision 0020 addendum).
  * @param {Target} target
  * @param {import('./timeline.js').Timeline} timeline
  * @param {string} layerId
@@ -306,21 +314,28 @@ function blitLayerRasterVisible(target, raster, pairs) {
  */
 function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaque) {
   const { width, height } = target;
-  const diameter = raster.revealBrushDiameterPx;
-  const reach = diameter / 2 + 1;
-  /** @type {Array<Array<[number, number]>>} */
+  const inkDiameter = raster.revealBrushDiameterPx;
+  /** @type {Array<{ points: Array<[number, number]>, diameter: number, clip: Uint8Array | null }>} */
   const portions = [];
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+  let maxReach = 0;
+
+  const clips = fillClipCacheFor(timeline, layerId, raster);
+
   for (const index of timeline.paintOrder) {
     const stroke = timeline.strokes[index];
     if (stroke.layerId !== layerId) continue;
     const length = drawnLength(stroke, ticks);
     if (length < 0 || (length === 0 && stroke.lengthPx > 0)) continue;
     const points = strokePortion(stroke, length);
-    portions.push(points);
+    const diameter = stroke.pass === 'fill' ? FILL_SWEEP_BRUSH_DIAMETER_PX : inkDiameter;
+    const clip = stroke.pass === 'fill' ? (clips.get(stroke.pathId) ?? null) : null;
+    portions.push({ points, diameter, clip });
+    const reach = diameter / 2 + 1;
+    if (reach > maxReach) maxReach = reach;
     for (const [x, y] of points) {
       if (x < minX) minX = x;
       if (y < minY) minY = y;
@@ -330,15 +345,21 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
   }
   if (portions.length === 0) return;
 
-  const x0 = Math.max(0, Math.floor(minX - reach));
-  const y0 = Math.max(0, Math.floor(minY - reach));
-  const x1 = Math.min(width - 1, Math.ceil(maxX + reach));
-  const y1 = Math.min(height - 1, Math.ceil(maxY + reach));
+  const x0 = Math.max(0, Math.floor(minX - maxReach));
+  const y0 = Math.max(0, Math.floor(minY - maxReach));
+  const x1 = Math.min(width - 1, Math.ceil(maxX + maxReach));
+  const y1 = Math.min(height - 1, Math.ceil(maxY + maxReach));
   if (x1 < x0 || y1 < y0) return;
   const bwCover = x1 - x0 + 1;
   const coverage = new Float64Array(bwCover * (y1 - y0 + 1));
-  for (const points of portions) {
-    accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, points, diameter);
+  for (const portion of portions) {
+    if (portion.clip) {
+      accumulateStrokeCoverageLocalClipped(
+        coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter, portion.clip, width,
+      );
+    } else {
+      accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter);
+    }
   }
 
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
@@ -376,6 +397,62 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
       dst[di + 3] = 255;
     }
   }
+}
+
+/** @type {WeakMap<object, Map<string, Map<string, Uint8Array>>>} */
+const FILL_CLIP_CACHE = new WeakMap();
+
+/**
+ * Per-fill-path clip masks for a layer, cached on the timeline.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {string} layerId
+ * @param {LayerRaster} raster
+ * @returns {Map<string, Uint8Array>}
+ */
+function fillClipCacheFor(timeline, layerId, raster) {
+  let byLayer = FILL_CLIP_CACHE.get(timeline);
+  if (!byLayer) {
+    byLayer = new Map();
+    FILL_CLIP_CACHE.set(timeline, byLayer);
+  }
+  const cached = byLayer.get(layerId);
+  if (cached) return cached;
+
+  const { width, height } = timeline.canvas;
+  /** @type {Array<ReadonlyArray<readonly [number, number]>>} */
+  const inkPolylines = [];
+  for (const stroke of timeline.strokes) {
+    if (stroke.layerId !== layerId || stroke.pass !== 'ink') continue;
+    inkPolylines.push(stroke.points);
+  }
+
+  // Expand the bounds-local PNG onto a full-canvas alpha buffer for uncovering.
+  const canvasRgba = new Uint8Array(width * height * 4);
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  const { data: src } = raster;
+  for (let y = 0; y < bh; y += 1) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= height) continue;
+    for (let x = 0; x < bw; x += 1) {
+      const tx = ox + x;
+      if (tx < 0 || tx >= width) continue;
+      const si = (y * bw + x) * 4;
+      if (src[si + 3] === 0) continue;
+      canvasRgba.set(src.subarray(si, si + 4), (ty * width + tx) * 4);
+    }
+  }
+  const uncovered = uncoveredMask(
+    canvasRgba, width, height, 4, inkPolylines, raster.revealBrushDiameterPx,
+  );
+
+  /** @type {Map<string, Uint8Array>} */
+  const clips = new Map();
+  for (const stroke of timeline.strokes) {
+    if (stroke.layerId !== layerId || stroke.pass !== 'fill') continue;
+    clips.set(stroke.pathId, fillAreaClipMask(uncovered, width, height, stroke.points));
+  }
+  byLayer.set(layerId, clips);
+  return clips;
 }
 
 /**
@@ -535,6 +612,24 @@ function accumulateStrokeCoverage(coverage, width, height, points, diameter) {
  * @param {number} diameter
  */
 function accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bw, points, diameter) {
+  accumulateStrokeCoverageLocalClipped(coverage, x0, y0, x1, y1, bw, points, diameter, null, 0);
+}
+
+/**
+ * Like accumulateStrokeCoverageLocal, but when `clip` is set only pixels marked
+ * in that full-canvas mask receive coverage (fill-sweep area clip).
+ * @param {Float64Array} coverage
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ * @param {number} bw
+ * @param {ReadonlyArray<readonly [number, number]>} points
+ * @param {number} diameter
+ * @param {Uint8Array | null} clip
+ * @param {number} canvasWidth
+ */
+function accumulateStrokeCoverageLocalClipped(coverage, x0, y0, x1, y1, bw, points, diameter, clip, canvasWidth) {
   if (points.length === 0) return;
   const radius = diameter / 2;
   const reach = radius + 1;
@@ -552,6 +647,7 @@ function accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bw, points, dia
     for (let y = sy0; y <= sy1; y += 1) {
       const py = y + 0.5;
       for (let x = sx0; x <= sx1; x += 1) {
+        if (clip && clip[y * canvasWidth + x] === 0) continue;
         const px = x + 0.5;
         let t = lengthSquared === 0 ? 0 : ((px - a[0]) * dx + (py - a[1]) * dy) / lengthSquared;
         if (t < 0) t = 0;
