@@ -1,0 +1,174 @@
+// @ts-check
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
+} from '../project/index.js';
+import { ticksToFrame } from '../scene/timeline.js';
+import { resolveProjectPath, studioError } from './paths.js';
+
+/**
+ * @typedef {import('./paths.js').StudioError} StudioError
+ * @typedef {import('../project/io.js').Project} Project
+ */
+
+/**
+ * List freeze snapshot ids beside a project directory.
+ * @param {string} projectDirectory
+ * @returns {{ snapshots: string[] } | null}
+ */
+export function readFreezeState(projectDirectory) {
+  const renders = join(projectDirectory, RENDERS_DIR);
+  if (!existsSync(renders)) return null;
+  let entries;
+  try {
+    entries = readdirSync(renders, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const snapshots = entries
+    .filter((entry) => entry.isDirectory() && existsSync(join(renders, entry.name, SNAPSHOT_FILE)))
+    .map((entry) => entry.name)
+    .sort();
+  return snapshots.length > 0 ? { snapshots } : null;
+}
+
+/**
+ * Studio-facing summary built on summarizeProject.
+ * @param {Project} project
+ * @param {string} folderId
+ */
+export function studioProjectSummary(project, folderId) {
+  const summary = summarizeProject(project);
+  const durationTicks = videoDurationTicks(project);
+  return {
+    folderId,
+    id: summary.id,
+    name: summary.name,
+    sceneCount: summary.scenes.length,
+    durationTicks,
+    durationFrames: ticksToFrame(durationTicks),
+    narration: summary.narration === null
+      ? { status: /** @type {const} */ ('missing') }
+      : {
+        status: /** @type {const} */ ('present'),
+        file: summary.narration.file,
+        durationTicks: summary.narration.durationTicks,
+        sampleRate: summary.narration.sampleRate,
+      },
+    narrationOverrun: summary.narrationOverrun,
+    freeze: project.directory === null ? null : readFreezeState(project.directory),
+    scenes: summary.scenes.map((scene) => ({
+      id: scene.id,
+      name: scene.name,
+      order: scene.order,
+      approval: scene.approval,
+      durationTicks: scene.durationTicks,
+    })),
+  };
+}
+
+/**
+ * @param {string} projectsDir
+ * @returns {{
+ *   ok: true,
+ *   projectsDir: string,
+ *   exists: boolean,
+ *   projects: Array<{ folderId: string, name: string | null, error: StudioError | null }>
+ * } | { ok: false, errors: StudioError[] }}
+ */
+export function listStudioProjects(projectsDir) {
+  if (!existsSync(projectsDir)) {
+    return {
+      ok: true,
+      projectsDir,
+      exists: false,
+      projects: [],
+      message: `The projects folder "${projectsDir}" does not exist yet. Create it and save a pilot project there.`,
+    };
+  }
+  let entries;
+  try {
+    const st = statSync(projectsDir);
+    if (!st.isDirectory()) {
+      return {
+        ok: false,
+        errors: [studioError(
+          'projects.invalid',
+          '/projects',
+          `STUDIO_PROJECTS_DIR "${projectsDir}" is not a folder.`,
+        )],
+      };
+    }
+    entries = readdirSync(projectsDir, { withFileTypes: true });
+  } catch {
+    return {
+      ok: false,
+      errors: [studioError(
+        'projects.unreadable',
+        '/projects',
+        `The projects folder "${projectsDir}" could not be read.`,
+      )],
+    };
+  }
+
+  /** @type {Array<{ folderId: string, name: string | null, error: StudioError | null }>} */
+  const projects = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const opened = openStudioProject(projectsDir, entry.name);
+    if (opened.ok) {
+      projects.push({ folderId: entry.name, name: opened.summary.name, error: null });
+    } else {
+      const first = opened.errors[0] ?? studioError('project.invalid', '/project', 'Project failed validation.');
+      // Traversal-safe listing only includes direct children; still report load errors.
+      projects.push({ folderId: entry.name, name: null, error: first });
+    }
+  }
+  projects.sort((a, b) => a.folderId.localeCompare(b.folderId));
+  return {
+    ok: true,
+    projectsDir,
+    exists: true,
+    projects,
+    message: projects.length === 0
+      ? `No saved projects in "${projectsDir}". Save a pilot project folder there to open it in the studio.`
+      : null,
+  };
+}
+
+/**
+ * Open a project through ProjectSession so load, migration and validation stay shared.
+ * @param {string} projectsDir
+ * @param {string} projectId
+ */
+export function openStudioProject(projectsDir, projectId) {
+  const resolved = resolveProjectPath(projectsDir, projectId);
+  if (!resolved.ok) return resolved;
+
+  const session = new ProjectSession();
+  const result = session.open(resolved.directory);
+  if (!result.ok) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: result.errors.map((error) => ({
+        code: error.code,
+        path: error.path,
+        message: error.message,
+      })),
+    };
+  }
+  const project = session.project;
+  if (project === null) {
+    return {
+      ok: false,
+      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+    };
+  }
+  return {
+    ok: /** @type {const} */ (true),
+    session,
+    project,
+    summary: studioProjectSummary(project, resolved.id),
+  };
+}
