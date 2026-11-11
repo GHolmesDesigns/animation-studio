@@ -7,11 +7,15 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importPreparedScene, reorderObjectPaths, resolveTimeline } from '../scene/index.js';
+import {
+  importPreparedScene, objectPathIds, renderFrameToBitmap, reorderObjectPaths,
+  resolveTimeline,
+} from '../scene/index.js';
 import {
   PROJECT_EMPTY_MESSAGE, PROJECT_FILE, PROJECT_SCHEMA_VERSION, RENDERS_DIR,
-  ProjectSession, authorTiming, createProject, loadProject, migrateProjectDocument,
-  remasterScene, saveProject, validateProjectDocument,
+  ProjectSession, authorTiming, createProject, deriveObjectCues, loadProject,
+  migrateProjectDocument, rawFrameSha256, remasterScene, saveProject,
+  validateProjectDocument,
 } from './index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -143,6 +147,96 @@ test('the animator can revise and save the reopened project', () => {
       again.project.scenes[1].timing,
       authorTiming(resolveTimeline(edited.scene)),
     );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('prepared-art revision: cards-before-laptop draw order starts cards first and keeps the final frame', () => {
+  // Detects a regression where revise() keeps prior object cues and the new
+  // inter-object draw order never changes when strokes actually start (C018).
+  const dir = mkdtempSync(join(tmpdir(), 'proj-prepared-art-'));
+  try {
+    const base = importPreparedScene(FIXTURE);
+    assert.equal(base.ok, true, JSON.stringify(base.errors));
+    const scene = remasterScene(base.scene, 'scn_005', 'Scene 005');
+    const laptopIds = objectPathIds(scene, 'lyr_laptop');
+    const cardIds = objectPathIds(scene, 'lyr_cards');
+    assert.ok(laptopIds.length >= 1 && cardIds.length >= 1);
+
+    const laptopFirstOrder = [...laptopIds, ...cardIds, ...scene.drawOrder.filter((id) => !laptopIds.includes(id) && !cardIds.includes(id))];
+    const cardsFirstOrder = [...cardIds, ...laptopIds, ...scene.drawOrder.filter((id) => !laptopIds.includes(id) && !cardIds.includes(id))];
+    assert.ok(laptopFirstOrder.indexOf(laptopIds[0]) < laptopFirstOrder.indexOf(cardIds[0]));
+    assert.ok(cardsFirstOrder.indexOf(cardIds[0]) < cardsFirstOrder.indexOf(laptopIds[0]));
+
+    const withOrder = (order) => {
+      const next = {
+        ...scene,
+        drawOrder: order,
+        paths: scene.paths.map((p) => ({ ...p, drawIndex: order.indexOf(p.id) })),
+      };
+      return next;
+    };
+
+    const approve = (s, revision) => /** @type {const} */ ({
+      status: 'approved',
+      sceneId: s.id,
+      sourceSha256: createHash('sha256').update('fixture-source').digest('hex'),
+      paths: s.paths.map((p) => ({
+        ...p,
+        points: p.points.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])),
+      })),
+      drawOrder: [...s.drawOrder],
+      reviewedRegions: [{ id: 'reg_overlap', note: 'Prepared-art path groups.' }],
+      revision,
+    });
+
+    const first = withOrder(laptopFirstOrder);
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_prepared', 'Prepared-art revision', [
+      { scene: first, approval: approve(first, 1) },
+    ]).ok, true);
+    assert.equal(session.save(dir).ok, true);
+
+    const firstStart = session.project.scenes[0].timeline.strokes.find((s) => s.pathId === laptopIds[0])?.startTicks;
+    const firstCardStart = session.project.scenes[0].timeline.strokes.find((s) => s.pathId === cardIds[0])?.startTicks;
+    assert.ok(firstStart !== undefined && firstCardStart !== undefined);
+    assert.ok(firstStart < firstCardStart, 'baseline draws laptop before cards');
+    const firstLast = rawFrameSha256(renderFrameToBitmap(
+      session.project.scenes[0].timeline,
+      session.project.scenes[0].timeline.durationFrames,
+    ));
+
+    const revised = withOrder(cardsFirstOrder);
+    assert.equal(session.revise('scn_005', revised, approve(revised, 2)).ok, true);
+    // Object cues from the baseline survive revise(); re-derive so the new order wins.
+    for (const cue of deriveObjectCues(revised, authorTiming(resolveTimeline(revised)))) {
+      assert.equal(session.setObjectCue('scn_005', cue.layerId, cue.cueTicks).ok, true);
+    }
+
+    const strokes = session.project.scenes[0].timeline.strokes;
+    const cardStart = strokes.find((s) => s.pathId === cardIds[0])?.startTicks;
+    const laptopStart = strokes.find((s) => s.pathId === laptopIds[0])?.startTicks;
+    assert.ok(cardStart !== undefined && laptopStart !== undefined);
+    assert.ok(cardStart < laptopStart, 'revised cut must start cards before laptop');
+    assert.deepEqual(session.project.scenes[0].scene.drawOrder.slice(0, cardIds.length + laptopIds.length),
+      [...cardIds, ...laptopIds]);
+
+    const revisedLast = rawFrameSha256(renderFrameToBitmap(
+      session.project.scenes[0].timeline,
+      session.project.scenes[0].timeline.durationFrames,
+    ));
+    assert.equal(revisedLast, firstLast, 'final stacking/appearance stays the same');
+
+    // Mid-draw frames must differ while the order change is visible.
+    const mid = Math.max(1, Math.min(
+      Math.floor(cardStart / 20) + 1,
+      Math.floor(laptopStart / 20) + 1,
+      session.project.scenes[0].timeline.durationFrames - 1,
+    ));
+    const midRevised = rawFrameSha256(renderFrameToBitmap(session.project.scenes[0].timeline, mid));
+    const midBaseline = rawFrameSha256(renderFrameToBitmap(resolveTimeline(first), mid));
+    assert.notEqual(midRevised, midBaseline, 'mid-draw frames must show the order change');
   } finally {
     cleanup(dir);
   }
