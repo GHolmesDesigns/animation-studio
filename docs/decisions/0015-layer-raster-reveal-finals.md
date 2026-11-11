@@ -1,10 +1,10 @@
 # 0015. Reveal prepared layer rasters when an object's strokes complete
 
-Status: accepted
+Status: accepted (section 2 superseded by 0020)
 
 Date: 2026-11-11
 
-PRD sections affected: 10.4, 10.5, AN-01, AN-05, CE-01; supersedes decision 0005 §5 for prepared-art finals when rasters are supplied
+PRD sections affected: 10.4, 10.5, AN-01, AN-05, CE-01; supersedes decision 0005 §5 for prepared-art finals when rasters are supplied; section 2 superseded by decision 0020
 
 ## Context
 

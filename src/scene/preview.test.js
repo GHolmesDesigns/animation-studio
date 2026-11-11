@@ -8,7 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FPS, PEN_LIFT_FRAMES, PREVIEW_EMPTY_MESSAGE, SceneSession, ScenePlayer, TICKS_PER_FRAME, TICKS_PER_SECOND,
-  createTarget, frameState, importPreparedScene, renderFrame, renderFrameToBitmap, resolveTimeline,
+  createTarget, frameState, importPreparedScene, loadLayerRasters, renderFrame, renderFrameToBitmap,
+  resolveTimeline,
 } from './index.js';
 import { decodePng } from './png-decode.js';
 
@@ -355,19 +356,29 @@ test('a scene with no paths opens, shows a blank page, and has nothing to play',
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the preview command prints the timing and writes a frame identical to the capture, without touching the handoff', () => {
+test('the preview command prints timing and not-drawn share, and writes a brush-reveal frame without touching the handoff', () => {
   const dir = mkdtempSync(join(tmpdir(), 'preview-'));
   try {
     const out = join(dir, 'frame.png');
     const run = (args) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'preview-scene.mjs'), FIXTURE, ...args], { encoding: 'utf8' });
-    const done = run(['--frame', String(sample('during-stroke').frame), '--out', out]);
+    const frame = sample('during-stroke').frame;
+    const before = createHash('sha256').update(readFileSync(join(FIXTURE, 'handoff.json'))).digest('hex');
+    const done = run(['--frame', String(frame), '--out', out]);
     assert.equal(done.status, 0, done.stderr);
     assert.match(done.stdout, /348 frames/);
     assert.match(done.stdout, /pen down on pth_laptop_screen/);
+    assert.match(done.stdout, /Not-drawn share/);
+    assert.match(done.stdout, /lyr_desk\s+92\.50%/);
     assert.ok(existsSync(out));
+    const { scene } = importPreparedScene(FIXTURE);
+    const expected = renderFrameToBitmap(resolveTimeline(scene), frame, loadLayerRasters(scene));
     const written = decodePng(readFileSync(out));
-    const captured = decodePng(readFileSync(join(CAPTURES, sample('during-stroke').file)));
-    assert.ok(Buffer.from(written.data).equals(Buffer.from(captured.data)));
+    assert.equal(written.channels, 4);
+    assert.ok(Buffer.from(written.data).equals(Buffer.from(expected.data)));
+    assert.equal(
+      createHash('sha256').update(readFileSync(join(FIXTURE, 'handoff.json'))).digest('hex'),
+      before,
+    );
 
     const again = run(['--frame', '0', '--out', out]);
     assert.equal(again.status, 1, 'an existing file is not overwritten');

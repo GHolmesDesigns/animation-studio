@@ -1,5 +1,5 @@
 // @ts-check
-// Load prepared layer PNGs for mask-reveal finals (decision 0015).
+// Load prepared layer PNGs for mask-reveal finals (decisions 0015 and 0020).
 //
 // Rasters are runtime-only: they are never written into authored timelines or
 // project JSON. Preview and export load them from the scene's handoff folder.
@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePng } from './png-decode.js';
+import { DEFAULT_REVEAL_BRUSH_DIAMETER_PX } from './render-frame.js';
 
 /**
  * @typedef {{
@@ -16,6 +17,7 @@ import { decodePng } from './png-decode.js';
  *   width: number,
  *   height: number,
  *   data: Uint8Array,
+ *   revealBrushDiameterPx: number,
  * }} LayerRaster
  */
 
@@ -61,6 +63,7 @@ export function loadLayerRasters(scene) {
       width: bitmap.width,
       height: bitmap.height,
       data: toRgba(bitmap),
+      revealBrushDiameterPx: layer.revealBrushDiameterPx ?? DEFAULT_REVEAL_BRUSH_DIAMETER_PX,
     });
   }
   return rasters;

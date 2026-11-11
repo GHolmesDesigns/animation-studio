@@ -5,7 +5,9 @@
 //   --frame N    frame to show, 0 to the last frame (default: the last frame)
 //   --out FILE   write that frame to a new PNG file (an existing file is not overwritten)
 import { existsSync, writeFileSync } from 'node:fs';
-import { ScenePlayer, SceneSession } from '../src/scene/index.js';
+import {
+  ScenePlayer, SceneSession, layerNotDrawnShare, loadLayerRasters, renderFrameToBitmap,
+} from '../src/scene/index.js';
 import { encodePng } from '../src/scene/testing/png-encode.js';
 
 const args = process.argv.slice(2);
@@ -30,7 +32,7 @@ if (!opened.ok) {
 
 const player = new ScenePlayer(session);
 const { timeline } = player;
-if (timeline === null) process.exit(1);
+if (timeline === null || session.scene === null) process.exit(1);
 const wanted = option('--frame');
 try {
   player.seek(wanted === undefined ? timeline.durationFrames : Number(wanted));
@@ -51,13 +53,30 @@ if (view.state === 'open') {
   for (const s of drawing.strokes) console.log(`  ${s.pathId}  ${s.state}  ${s.drawnPx.toFixed(1)} / ${s.lengthPx.toFixed(1)} px`);
 }
 
+/** @type {ReadonlyMap<string, import('../src/scene/layer-rasters.js').LayerRaster> | null} */
+let rasters = null;
+try {
+  rasters = loadLayerRasters(session.scene);
+} catch (e) {
+  console.error(`Layer rasters could not be loaded: ${/** @type {Error} */ (e).message}`);
+  process.exit(1);
+}
+
+console.log('Not-drawn share (non-transparent pixels the full brush sweep never reaches):');
+for (const layer of session.scene.layers) {
+  const raster = rasters.get(layer.id);
+  if (!raster) continue;
+  const share = layerNotDrawnShare(timeline, raster);
+  console.log(`  ${layer.id}  ${(share * 100).toFixed(2)}%  (brush ${raster.revealBrushDiameterPx} px)`);
+}
+
 const out = option('--out');
 if (out) {
   if (existsSync(out)) {
     console.error(`Not writing "${out}": it already exists.`);
     process.exit(1);
   }
-  const bitmap = player.render();
-  if (bitmap) writeFileSync(out, encodePng(bitmap.data, bitmap.width, bitmap.height), { flag: 'wx' });
+  const bitmap = renderFrameToBitmap(timeline, player.frame, rasters);
+  writeFileSync(out, encodePng(bitmap.data, bitmap.width, bitmap.height), { flag: 'wx' });
   console.log(`Wrote frame ${player.frame} to ${out}`);
 }
