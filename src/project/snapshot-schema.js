@@ -375,9 +375,13 @@ function validateCues(scene, at, fail) {
     } else if (seen.has(cue.layerId)) {
       fail('cue.duplicate', `${cueAt}/layerId`, `Object "${cue.layerId}" has more than one cue.`);
     } else seen.add(cue.layerId);
-    if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0
-      || /** @type {number} */ (cue.cueTicks) % TICKS_PER_FRAME !== 0) {
-      fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative multiple of one frame.');
+    if (!Number.isInteger(cue.cueTicks) || /** @type {number} */ (cue.cueTicks) < 0) {
+      fail('cue.invalid', `${cueAt}/cueTicks`, 'Object cueTicks must be a non-negative integer number of ticks.');
+    }
+    if (Object.prototype.hasOwnProperty.call(cue, 'drawDurationTicks') && cue.drawDurationTicks !== null
+      && (!Number.isInteger(cue.drawDurationTicks)
+        || /** @type {number} */ (cue.drawDurationTicks) <= 0)) {
+      fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive integer number of ticks.');
     }
   });
 }

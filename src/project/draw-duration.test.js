@@ -1,0 +1,331 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import {
+  mkdtempSync, readFileSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  TICKS_PER_FRAME, importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
+} from '../scene/index.js';
+import { buildPcmWav } from '../scene/wav.js';
+import {
+  PROJECT_FILE, PROJECT_SCHEMA_VERSION, ProjectPreview, ProjectSession,
+  composeExportFrame, createProject, fitSceneDrawWindow, loadProject,
+  migrateProjectDocument, openProjectPreview, rawFrameSha256, remasterScene,
+  saveProject, setObjectDrawDuration, setSceneCue, setSceneHold,
+} from './index.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
+const cleanup = (dir) => rmSync(dir, { recursive: true, force: true });
+
+/** @returns {import('../scene/import-prepared-scene.js').Scene} */
+function fixtureScene(id = 'scn_intro', name = 'Intro') {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  return remasterScene(imported.scene, id, name);
+}
+
+/** @param {import('../scene/import-prepared-scene.js').Scene} scene */
+function approve(scene) {
+  return /** @type {const} */ ({
+    status: 'approved',
+    sceneId: scene.id,
+    sourceSha256: createHash('sha256').update('fixture-source').digest('hex'),
+    paths: scene.paths.map((p) => ({
+      ...p,
+      points: p.points.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])),
+    })),
+    drawOrder: [...scene.drawOrder],
+    reviewedRegions: [{ id: 'reg_overlap', note: 'Checked the card junction.' }],
+    revision: 1,
+  });
+}
+
+/**
+ * @param {import('./project-schema.js').AuthoredTiming} timing
+ * @param {ReadonlyArray<string>} pathIds
+ */
+function spanOf(timing, pathIds) {
+  const ids = new Set(pathIds);
+  const strokes = timing.strokes.filter((stroke) => ids.has(stroke.pathId));
+  const start = Math.min(...strokes.map((stroke) => stroke.startTicks));
+  const end = Math.max(...strokes.map((stroke) => stroke.endTicks));
+  return { strokes, start, end, ticks: end - start };
+}
+
+test('a short object duration can place stroke ends between frames', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const timed = setObjectDrawDuration(created.project, 'scn_intro', 'lyr_cards', 5);
+  assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+  const cards = objectPathIds(scene, 'lyr_cards');
+  const span = spanOf(timed.project.scenes[0].timing, cards);
+  assert.equal(span.ticks, 5);
+  assert.ok(span.strokes.some((stroke) => stroke.endTicks - stroke.startTicks < TICKS_PER_FRAME));
+  assert.equal(timed.project.scenes[0].timing.durationTicks % TICKS_PER_FRAME, 0);
+});
+
+test('an object given N frames finishes its last stroke within one frame of that duration', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const cards = objectPathIds(scene, 'lyr_cards');
+  const others = created.project.scenes[0].timing.strokes
+    .filter((stroke) => !cards.includes(stroke.pathId))
+    .map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]);
+
+  const frames = 40;
+  const durationTicks = frames * TICKS_PER_FRAME;
+  const timed = setObjectDrawDuration(created.project, 'scn_intro', 'lyr_cards', durationTicks);
+  assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+  const span = spanOf(timed.project.scenes[0].timing, cards);
+  assert.ok(
+    Math.abs(span.ticks - durationTicks) <= TICKS_PER_FRAME,
+    `cards finished ${span.ticks} ticks after they started; asked for ${durationTicks}`,
+  );
+  assert.equal(timed.project.scenes[0].objectCues.find((c) => c.layerId === 'lyr_cards')?.drawDurationTicks, durationTicks);
+  assert.deepEqual(
+    timed.project.scenes[0].timing.strokes
+      .filter((stroke) => !cards.includes(stroke.pathId))
+      .map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]),
+    others,
+  );
+
+  const laptopIds = objectPathIds(scene, 'lyr_laptop');
+  const natural = spanOf(created.project.scenes[0].timing, laptopIds);
+  const halfFrames = Math.max(3, Math.round(natural.ticks / TICKS_PER_FRAME / 2));
+  const shortened = setObjectDrawDuration(timed.project, 'scn_intro', 'lyr_laptop', halfFrames * TICKS_PER_FRAME);
+  assert.equal(shortened.ok, true, JSON.stringify(shortened.errors));
+  const laptop = spanOf(shortened.project.scenes[0].timing, laptopIds);
+  const ordered = laptopIds.map((id) => laptop.strokes.find((stroke) => stroke.pathId === id));
+  assert.equal(ordered.length, 2);
+  const lift = /** @type {number} */ (ordered[1]?.startTicks) - /** @type {number} */ (ordered[0]?.endTicks);
+  assert.ok(lift >= TICKS_PER_FRAME && lift < 6 * TICKS_PER_FRAME, `pen lift was ${lift} ticks`);
+  assert.equal(lift % TICKS_PER_FRAME, 0);
+});
+
+test('fitting three objects ends the last stroke at or before the window and keeps their order', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const beforeOrder = created.project.scenes[0].objectCues
+    .slice()
+    .sort((a, b) => a.cueTicks - b.cueTicks)
+    .map((cue) => cue.layerId);
+  assert.equal(beforeOrder.length, 3);
+
+  const windowTicks = 120 * TICKS_PER_FRAME;
+  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', windowTicks);
+  assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+  const entry = fitted.project.scenes[0];
+  const afterOrder = entry.objectCues
+    .slice()
+    .sort((a, b) => a.cueTicks - b.cueTicks)
+    .map((cue) => cue.layerId);
+  assert.deepEqual(afterOrder, beforeOrder);
+
+  for (const stroke of entry.timing.strokes) {
+    assert.equal(Number.isInteger(stroke.startTicks), true);
+    assert.equal(Number.isInteger(stroke.endTicks), true);
+    assert.ok(stroke.endTicks > stroke.startTicks);
+  }
+  const last = Math.max(...entry.timing.strokes.map((stroke) => stroke.endTicks));
+  assert.ok(last <= windowTicks, `last stroke ended at ${last}, window was ${windowTicks}`);
+  assert.equal(
+    entry.objectCues.reduce((sum, cue) => sum + (cue.drawDurationTicks ?? 0), 0),
+    windowTicks,
+  );
+
+  const lengths = new Map(beforeOrder.map((layerId) => {
+    const ids = new Set(objectPathIds(scene, layerId));
+    const length = entry.timing.strokes
+      .filter((stroke) => ids.has(stroke.pathId))
+      .reduce((sum, stroke) => sum + stroke.lengthPx, 0);
+    return [layerId, length];
+  }));
+  const total = [...lengths.values()].reduce((sum, length) => sum + length, 0);
+  for (const cue of entry.objectCues) {
+    const length = /** @type {number} */ (lengths.get(cue.layerId));
+    const ticks = cue.drawDurationTicks ?? 0;
+    const ideal = windowTicks * (length / total);
+    assert.ok(Math.abs(ticks - ideal) < TICKS_PER_FRAME, `${cue.layerId} got ${ticks} ticks, share was ${ideal}`);
+  }
+});
+
+test('the default fit window is the gap before the next cue, minus the end hold', () => {
+  const created = createProject('prj_fit', 'Fit', [
+    { scene: fixtureScene('scn_intro', 'Intro') },
+    { scene: fixtureScene('scn_next', 'Next') },
+  ]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const cued = setSceneCue(created.project, 'scn_next', 200 * TICKS_PER_FRAME);
+  assert.equal(cued.ok, true, JSON.stringify(cued.errors));
+  const held = setSceneHold(cued.project, 'scn_intro', 10 * TICKS_PER_FRAME);
+  assert.equal(held.ok, true, JSON.stringify(held.errors));
+  const fitted = fitSceneDrawWindow(held.project, 'scn_intro');
+  assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+  assert.equal(fitted.windowTicks, 190 * TICKS_PER_FRAME);
+  const last = Math.max(...fitted.project.scenes[0].timing.strokes.map((stroke) => stroke.endTicks));
+  assert.equal(last, fitted.windowTicks);
+  assert.equal(fitted.project.scenes[0].holdTicks, 10 * TICKS_PER_FRAME);
+  assert.equal(fitted.project.scenes[0].timing.durationTicks, last + 10 * TICKS_PER_FRAME);
+});
+
+test('a duration or window that is too short is refused and the timing stays', () => {
+  const session = new ProjectSession();
+  assert.equal(session.create('prj_fit', 'Fit', [{ scene: fixtureScene() }]).ok, true);
+  const before = session.project;
+  assert.ok(before);
+
+  const short = session.setObjectDrawDuration('scn_intro', 'lyr_cards', 2);
+  assert.equal(short.ok, false);
+  assert.equal(short.errors[0].code, 'duration.too-short');
+  assert.equal(short.errors[0].minimumTicks, 3);
+  assert.match(short.errors[0].message, /3 ticks/);
+  assert.equal(session.project, before);
+
+  const zero = session.fitSceneDrawWindow('scn_intro', 0);
+  assert.equal(zero.ok, false);
+  assert.equal(zero.errors[0].code, 'duration.too-short');
+  assert.equal(zero.errors[0].minimumTicks, 6);
+  assert.match(zero.errors[0].message, /6 ticks/);
+  assert.equal(session.project, before);
+
+  const negative = session.fitSceneDrawWindow('scn_intro', -TICKS_PER_FRAME);
+  assert.equal(negative.ok, false);
+  assert.equal(negative.errors[0].code, 'duration.too-short');
+  assert.match(negative.errors[0].message, /6 ticks/);
+  assert.equal(session.project, before);
+});
+
+test('a project with no durations set renders the same frames as the fixed pen speed', () => {
+  const scene = fixtureScene();
+  const natural = resolveTimeline(scene);
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  assert.ok(created.project.scenes[0].objectCues.every((cue) => cue.drawDurationTicks === null));
+  assert.deepEqual(
+    created.project.scenes[0].timing.strokes.map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]),
+    natural.strokes.map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]),
+  );
+  for (const frame of [0, 4, 11, natural.durationFrames]) {
+    assert.equal(
+      rawFrameSha256(renderFrameToBitmap(created.project.scenes[0].timeline, frame)),
+      rawFrameSha256(renderFrameToBitmap(natural, frame)),
+      `frame ${frame} changed while no duration was set`,
+    );
+  }
+});
+
+test('fitted durations survive save and reopen, and a schema 2 project still opens', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-save-'));
+  try {
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_fit', 'Fit', [{ scene: fixtureScene() }]).ok, true);
+    assert.equal(session.setObjectDrawDuration('scn_intro', 'lyr_desk', 15 * TICKS_PER_FRAME).ok, true);
+    const before = session.project?.scenes[0];
+    assert.ok(before);
+    assert.equal(session.save(dir).ok, true);
+    const savedText = readFileSync(join(dir, PROJECT_FILE), 'utf8');
+    const saved = JSON.parse(savedText);
+    assert.equal(saved.schemaVersion, PROJECT_SCHEMA_VERSION);
+    session.close();
+    assert.equal(session.open(dir).ok, true);
+    assert.deepEqual(session.project?.scenes[0].objectCues, before.objectCues);
+    assert.deepEqual(session.project?.scenes[0].timing, before.timing);
+
+    saved.schemaVersion = 2;
+    for (const scene of saved.scenes) {
+      for (const cue of scene.objectCues) delete cue.drawDurationTicks;
+    }
+    writeFileSync(join(dir, PROJECT_FILE), `${JSON.stringify(saved, null, 2)}\n`);
+    const opened = loadProject(dir);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    assert.equal(opened.project.schemaVersion, 3);
+    assert.ok(opened.project.scenes[0].objectCues.every((cue) => cue.drawDurationTicks === null));
+    assert.deepEqual(opened.project.scenes[0].timing.strokes, saved.scenes[0].timing.strokes);
+
+    const legacy = migrateProjectDocument({
+      schemaVersion: 2,
+      kind: 'animation-studio-project',
+      id: 'prj_legacy',
+      name: 'Legacy',
+      fps: 30,
+      ticksPerSecond: 600,
+      narration: null,
+      scenes: [{
+        id: 'scn_intro',
+        name: 'Intro',
+        order: 0,
+        source: { directory: 'scenes/scn_intro', manifest: 'handoff.json', manifestSha256: 'a'.repeat(64) },
+        timing: { strokes: [], durationTicks: 0 },
+        approval: { status: 'unapproved' },
+        cueTicks: 0,
+        holdTicks: 0,
+        objectCues: [{ layerId: 'lyr_desk', cueTicks: 40 }],
+      }],
+    });
+    assert.equal(legacy.ok, true);
+    assert.equal(legacy.document.schemaVersion, 3);
+    assert.equal(legacy.document.scenes[0].objectCues[0].drawDurationTicks, null);
+    assert.equal(legacy.document.scenes[0].objectCues[0].cueTicks, 40);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('preview frame N and export frame N of a fitted scene share one raw frame hash', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-frame-'));
+  try {
+    const scene = fixtureScene();
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_fit', 'Fit', [{ scene, approval: approve(scene) }]).ok, true);
+    const wav = join(dir, 'voice.wav');
+    writeFileSync(wav, buildPcmWav({ durationTicks: 400 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
+    assert.equal(session.importNarration(wav).ok, true);
+    assert.equal(session.fitSceneDrawWindow('scn_intro', 90 * TICKS_PER_FRAME).ok, true);
+    assert.equal(session.save(dir).ok, true);
+    const project = session.project;
+    assert.ok(project);
+    const frozen = session.freeze('cut_fit');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+
+    const frame = 12;
+    const opened = openProjectPreview(project, 'scn_intro');
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const preview = opened.ok ? opened.preview : new ProjectPreview(project, 'scn_intro');
+    preview.seek(frame);
+    const previewBitmap = preview.render();
+    assert.ok(previewBitmap);
+    const exported = composeExportFrame(frozen.snapshot, frame);
+    assert.equal(exported.localFrame, frame);
+    assert.equal(exported.sceneId, 'scn_intro');
+    assert.equal(rawFrameSha256(previewBitmap), rawFrameSha256(exported.source));
+    assert.deepEqual(
+      frozen.snapshot.scenes[0].timing.strokes.map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]),
+      project.scenes[0].timing.strokes.map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]),
+    );
+    assert.ok(frozen.snapshot.scenes[0].objectCues.some((cue) => cue.drawDurationTicks !== null));
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('saveProject writes a schema 3 document that validates after a round trip', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-schema-'));
+  try {
+    const created = createProject('prj_fit', 'Fit', [{ scene: fixtureScene() }]);
+    assert.equal(created.ok, true);
+    const saved = saveProject(dir, created.project);
+    assert.equal(saved.ok, true, JSON.stringify(saved.errors));
+    assert.equal(saved.project.schemaVersion, 3);
+    assert.ok(saved.project.scenes[0].objectCues.every((cue) => cue.drawDurationTicks === null));
+  } finally {
+    cleanup(dir);
+  }
+});

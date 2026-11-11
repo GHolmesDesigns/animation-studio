@@ -180,7 +180,11 @@ export function saveProject(directory, project) {
         approval: cloneApproval(entry.approval),
         cueTicks: entry.cueTicks,
         holdTicks: entry.holdTicks,
-        objectCues: entry.objectCues.map((c) => ({ layerId: c.layerId, cueTicks: c.cueTicks })),
+        objectCues: entry.objectCues.map((c) => ({
+          layerId: c.layerId,
+          cueTicks: c.cueTicks,
+          drawDurationTicks: c.drawDurationTicks ?? null,
+        })),
       });
     }
 
@@ -351,7 +355,11 @@ export function loadProject(directory) {
       }
     }
     const objectCues = ref.objectCues.length > 0
-      ? ref.objectCues.map((c) => ({ layerId: c.layerId, cueTicks: c.cueTicks }))
+      ? ref.objectCues.map((c) => ({
+        layerId: c.layerId,
+        cueTicks: c.cueTicks,
+        drawDurationTicks: c.drawDurationTicks ?? null,
+      }))
       : deriveObjectCues(scene, ref.timing);
     scenes.push({
       scene,
@@ -444,11 +452,15 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
   const natural = deriveObjectCues(scene, authorTiming(resolveTimeline(scene)));
   const kept = new Map(previous.objectCues
     .filter((c) => scene.layers.some((l) => l.id === c.layerId))
-    .map((c) => [c.layerId, c.cueTicks]));
-  const objectCues = natural.map((c) => ({
-    layerId: c.layerId,
-    cueTicks: kept.has(c.layerId) ? /** @type {number} */ (kept.get(c.layerId)) : c.cueTicks,
-  }));
+    .map((c) => [c.layerId, c]));
+  const objectCues = natural.map((c) => {
+    const prior = kept.get(c.layerId);
+    return {
+      layerId: c.layerId,
+      cueTicks: prior ? prior.cueTicks : c.cueTicks,
+      drawDurationTicks: prior ? (prior.drawDurationTicks ?? null) : null,
+    };
+  });
   const applied = applyCues(scene, objectCues, previous.holdTicks);
   if (!applied.ok) return failed(applied.errors);
   const nextApproval = approval ?? previous.approval;

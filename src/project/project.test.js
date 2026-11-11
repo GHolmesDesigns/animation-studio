@@ -312,6 +312,8 @@ test('schemaVersion is validated on read and the archived v1 fixture opens', () 
   assert.equal(archived.project.narration, null);
   assert.equal(archived.project.scenes[0].cueTicks, 0);
   assert.ok(archived.project.scenes[0].objectCues.length > 0);
+  assert.ok(archived.project.scenes[0].objectCues.every((c) => c.drawDurationTicks === null));
+  assert.ok(migrated.document.scenes.every((scene) => scene.objectCues.every((c) => c.drawDurationTicks === null)));
 
   const invalid = validateProjectDocument({
     schemaVersion: '1',
