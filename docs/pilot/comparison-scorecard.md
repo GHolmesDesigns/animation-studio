@@ -54,11 +54,11 @@ Prepared-art pilot authoring (C018). Hands-on minutes exclude unattended waits.
 
 | Required check | Pass condition | Current workflow | Pilot workflow | Evidence / correction notes |
 | --- | --- | --- | --- | --- |
-| Source fidelity | Final frames preserve the approved composition, character, laptop, paper-card placement, lettering, and yellow accent. | Pending | **Pending** | Stroke-only preview (decision 0005) does not composite layer rasters; owner visual check against `003.png` / `004.png` / `005.png` still required. Not scored as Pass. |
-| Path direction | Each visible contour draws in a deliberate direction without an obvious backward or mid-contour start. | Pending | **Pass** | Authored polylines; CI + local mid-draw frames show deliberate starts. Reviewer: Garnie Holmes (prepared-art pilot). |
-| Path and pass order | Contours, ink, color accents, and shading appear in the approved order; the revision changes only the named scene 005 path groups. | Pending | **Pass** | First cut: laptop outline before cards. Revised: cards before laptop. Other scene cues unchanged. Evidence: `evidence.json` drawOrder + mid-draw hash differ. |
+| Source fidelity | Final frames preserve the approved composition, character, laptop, paper-card placement, lettering, and yellow accent. | Pending | **Fail** | Owner review (Garnie Holmes, 2026-11-10): first-cut and revised MP4s show only sparse stroke rectangles on white — not the approved stills’ composition. Stroke-only fixture-scale plans (decision 0005) do not match `003.png` / `004.png` / `005.png`. |
+| Path direction | Each visible contour draws in a deliberate direction without an obvious backward or mid-contour start. | Pending | **Pass** | Authored polylines; CI + local mid-draw frames show deliberate starts. Does not redeem source fidelity. |
+| Path and pass order | Contours, ink, color accents, and shading appear in the approved order; the revision changes only the named scene 005 path groups. | Pending | **Pass** | First cut: laptop outline before cards. Revised: cards before laptop. Other scene cues unchanged. Evidence: `evidence.json` drawOrder + mid-draw hash differ. Mechanical only. |
 | Pen lifts | The hand lifts at intentional path boundaries and does not drag across blank space or unrelated contours. | Pending | **Pass** | Engine lift between strokes (decision 0005); fixture-scale paths only. |
-| Overlapping artwork | Occluded contours do not draw through the laptop, character, cards, desk, or other foreground objects; final stacking still matches `005.png`. | Pending | **Pending** | Final stroke paint follows layer stacking; scene 005 last-frame hash matches across the revision. Pixel match to `005.png` still owner-run (stroke-only renderer). |
+| Overlapping artwork | Occluded contours do not draw through the laptop, character, cards, desk, or other foreground objects; final stacking still matches `005.png`. | Pending | **Fail** | Owner review: nothing resembling the laptop, character, cards, or desk is present to judge occlusion; finals do not match `005.png`. Cross-cut last-frame hash match is irrelevant once source fidelity fails. |
 | Cue timing | Scene starts match the approved narration cues within one frame at 30 fps. | Pending | **Pass** | First cut cues 0 / 396 / 690. Revised scene 005 at 735; 003 and 004 unchanged. |
 | Revision isolation | The 45-frame scene 005 delay and named draw-order change apply; other cues and final stacking remain unchanged. | Pending | **Pass** | Narration track byte-identical (`AD9C3FC9…584D`). Scene 005 last-frame SHA-256 identical across cuts. Mid-draw frames differ. |
 | Reopen and recovery | Approved paths, timing, and layering persist after reopen; the original cut remains reproducible. | Pending | **Pass** | Re-export of frozen `first_cut` matched SHA-256 `D8A845D5…323D`. Editable revised project reopened separately. |
@@ -99,19 +99,19 @@ improvement % =
 | Agreed improvement target | Approved: at least 20% less active revision time |
 | Measured improvement | **Pending** — current-workflow revision active time is missing; recalculation from raw entries is impossible |
 | Measured change vs target | **Not met / not measurable** — missing matched comparison cannot count as meeting the C001 20% target |
-| All required quality rows pass | **No** — source fidelity and overlapping-artwork (vs stills) remain **Pending** (owner-run); current-workflow rows remain **Pending** |
-| Reviewer decision | **Prepared-art pilot mechanics Pass; matched 20% timing Pending owner-run existing-workflow revision** (see decision 0014) |
-| Overall pilot result | **Pending** |
+| All required quality rows pass | **No** — source fidelity and overlapping artwork are **Fail** (owner review); current-workflow timing remains **Pending** |
+| Reviewer decision | **Fail the prepared-art visual sample; do not claim the 20% target** (see decision 0014) |
+| Overall pilot result | **Fail** |
 
 Failed and pending gates stay visible above. None of them count as an overall pass.
 
 ## Recommendation (tied to recorded results)
 
-The prepared-art first cut and revised cut are reproducible. Narration is restored. Automated revision-isolation checks pass. The 20% active-time target still cannot be claimed without the existing-workflow timing pass and owner visual checks against the approved stills.
+Narration restore, freeze/export, and revision-isolation mechanics still work. The exported cuts fail the approved stills: fixture-scale strokes on white are not a recognizable Week 1 composition. A failed quality gate blocks the matched revision comparison even if timing were filled in.
 
 **Do not start a second full production project yet.**
 
-**Next step:** Garnie Holmes applies the exact revision brief once in the current The Spine workflow, logs active minutes and render wait, and records visual Pass/Fail on the pending quality rows. Then recompute improvement % and accept or reject the 20% target honestly.
+**Do not spend owner time timing the existing-workflow revision against these cuts** until a prepared-art path can produce finals that pass source fidelity (likely needing layer-raster reveal or denser, still-faithful stroke plans — card separately; out of scope for C018 feature work).
 
 ## Deferred full-production measurement
 

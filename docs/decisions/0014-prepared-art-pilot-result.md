@@ -1,4 +1,4 @@
-# 0014. Prepared-art pilot: revision mechanics Pass; matched 20% timing still Pending owner run
+# 0014. Prepared-art pilot: mechanics work; visual fidelity Fail; 20% target not met
 
 Status: accepted
 
@@ -12,17 +12,17 @@ Card C018 runs the narrower prepared-art pilot recommended by decision 0012: res
 
 On 2026-11-10 the pilot workflow completed those cuts outside the repository. The narration handoff `Narration handoff - 003.wav` was restored under the Week 1 root and re-verified at SHA-256 `AD9C3FC9…584D`. First-cut and revised-cut MP4s are 1920×1080 H.264 + AAC at 30 fps. The revised cut moves scene 005 to pilot frame 735, draws cards before the laptop outline, keeps the narration track byte-identical, and matches the first cut’s scene 005 final-frame hash. Re-exporting the first-cut snapshot reproduces the original MP4 hash. A committed synthetic regression covers the object-cue re-derivation required after an inter-object draw-order revise.
 
-The existing The Spine workflow revision (same two changes, timed by the production reviewer) has not been run. Without that side’s active minutes the improvement percentage cannot be computed, and the 20% target cannot be claimed.
+Owner review of the exported MP4s against the approved stills failed source fidelity and overlapping artwork: the cuts show only sparse stroke rectangles on white, not the Week 1 composition. The stroke-only renderer (decision 0005) plus fixture-scale authored paths do not satisfy the C018 acceptance that final frames match `003.png` / `004.png` / `005.png`. The existing-workflow matched timing was not run; it is not useful against a visually failed pilot cut.
 
 ## Decision
 
-1. **Pilot-workflow revision mechanics for the prepared-art sample are Pass** for the automated evidence rows (narration restore, freeze/export, cue move, draw-order change, narration identity, final-frame identity, first-cut re-export reproducibility). Failed or pending human-eye rows stay visible on `docs/pilot/comparison-scorecard.md` and do not count as a pass.
-2. **Matched active-revision-time comparison remains Pending.** Record the pilot-side active minutes and render wait from the actual run. Leave current-workflow revision minutes Pending until Garnie Holmes applies the same brief once in the existing workflow and logs hands-on time.
-3. **Do not claim the C001 20% target** until both active-time totals exist and every required quality row passes. Do not round a missing comparison into a Pass.
-4. **Do not start a second full production project** on this incomplete timing result. Decision 0012’s path-extraction retest stays separate.
+1. **Overall prepared-art pilot result is Fail** on required visual quality. Source fidelity and overlapping artwork are Fail on the scorecard and stay visible. They do not count as a pass.
+2. **Automated revision mechanics remain documented as working** (narration restore, freeze/export, cue move, draw-order change, narration identity, cross-cut final-frame hash, first-cut re-export). Those rows do not override the visual Fail.
+3. **Do not claim the C001 20% active-revision-time target.** A failed quality gate blocks the matched comparison; missing current-workflow timing is left Pending and is not rounded into a Pass.
+4. **Do not start a second full production project** on this evidence. Do not time the existing-workflow revision against these cuts until a later card can produce prepared-art finals that pass source fidelity (for example layer-raster reveal in `renderFrame`, or denser still-faithful stroke plans). Path-extraction retest on real flattened art stays separate per decision 0012.
 
 ## Consequences
 
-- Wave 1 has a reproducible prepared-art first cut and revised cut for further review.
-- The scorecard carries honest Pending rows for owner-run timing and visual fidelity against the approved stills (stroke-only preview per decision 0005).
-- Closing the 20% gate needs only the existing-workflow timing pass plus owner visual checks—not another full production sample.
+- Wave 1 records both a reproducible prepared-art encode path and an honest visual Fail.
+- Closing the revision-time gate requires a visually acceptable prepared-art cut first, then the matched existing-workflow timing pass.
+- C018 does not add preview/export engine features; that work needs its own card if chosen.

@@ -89,9 +89,9 @@ The cue and path-group names above are approved for the revision comparison.
 | Narration handoff | Corrected `00:00:32:26` WAV and reviewer-approved cue-to-phrase entries. | **Verified** — WAV restored under the Week 1 root at C018; cue-to-phrase approvals stand. |
 | Motion rubric | Reviewer accepts the rubric in `comparison-scorecard.md`. | **Approved** |
 | Improvement target | Reviewer accepts 20% less active revision time as the first comparison target. | **Approved** |
-| Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Pending** — prepared-art pilot first and revised cuts exist (C018); existing-workflow revision timing still owner-run. See `comparison-scorecard.md` and decision 0014. |
+| Matched revision comparison | When the pilot workflow is ready, apply the exact revision once in each workflow; record active revision time and render wait separately. Do not recreate the original cut. | **Fail** — prepared-art cuts exist but fail owner visual fidelity (sparse strokes ≠ approved stills); matched timing not run against a failed cut. See `comparison-scorecard.md` and decision 0014. |
 | Production-sample path proposal | Real `005a` proposal must be approvable after a production-acceptable review. | **Fail** — 421 unresolved regions; approval refused (unchanged; out of scope for C018). |
 | Prospective production timing | On the next real project, record preparation, timing, cleanup, revision, and render wait as the work naturally occurs. | Deferred; does not replace the matched revision comparison |
-| Next trial shape | Document whether to run a second project, targeted retest, or narrower prepared-art pilot. | **Decided** — prepared-art pilot mechanics completed (decision 0014); close the 20% gate after owner-run existing-workflow timing. No second full production project yet. |
+| Next trial shape | Document whether to run a second project, targeted retest, or narrower prepared-art pilot. | **Decided** — prepared-art visual sample Fail (decision 0014); need still-faithful finals before timing the existing workflow. No second full production project yet. |
 
 No pending or failed row may be marked as a pass or used to approve the pilot.
