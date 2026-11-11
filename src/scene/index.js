@@ -15,6 +15,16 @@ export { mixPlan } from './mix-plan.js';
 export { readWavHeader, buildPcmWav, ticksToSample, WAV_FORMAT_PCM } from './wav.js';
 export { validateManifest, SUPPORTED_SCHEMA_VERSION, MANIFEST_FILE, LIMITS } from './handoff-schema.js';
 export { proposePaths, PROPOSAL_FILE, PROPOSAL_LIMITS } from './propose-paths.js';
+export { proposeFillSweeps, checkFillAnalysis } from './propose-fill-sweeps.js';
+export {
+  analyzeFillSweeps,
+  FILL_SWEEP_NOT_DRAWN_THRESHOLD,
+  FILL_SWEEP_MIN_AREA_PX,
+  FILL_SWEEP_BRUSH_DIAMETER_PX,
+  FILL_SWEEP_SPACING_PX,
+  FILL_SWEEP_COLOR_ROLE,
+  FILL_SWEEP_METHOD,
+} from './fill-sweep.js';
 export { ProposalSession, validateProposal } from './proposal-session.js';
 export { analyzeLineArt, LINE_ART } from './line-art.js';
 export { StrokeEditor } from './stroke-editor.js';
