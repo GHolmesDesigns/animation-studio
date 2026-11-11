@@ -1,6 +1,6 @@
 // @ts-check
 import { createHash } from 'node:crypto';
-import { ProjectPreview } from '../project/index.js';
+import { openProjectPreview } from '../project/index.js';
 import { resolveSceneFrame, scaleNearest } from '../project/export-compose.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { ticksToFrame } from '../scene/timeline.js';
@@ -85,7 +85,14 @@ export function renderStudioPreviewFrame(project, projectFrame) {
     };
   }
 
-  const preview = new ProjectPreview(project, resolved.scene.scene.id);
+  const opened = openProjectPreview(project, resolved.scene.scene.id);
+  if (!opened.ok) {
+    return {
+      ok: false,
+      errors: opened.errors.map((e) => studioError(e.code, e.path, e.message)),
+    };
+  }
+  const preview = opened.preview;
   preview.seek(resolved.localFrame);
   const bitmap = preview.render();
   if (bitmap === null) {

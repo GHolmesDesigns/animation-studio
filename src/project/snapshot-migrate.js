@@ -1,0 +1,101 @@
+// @ts-check
+// Forward migrations for frozen render snapshots (decision 0010 / 0021).
+//
+// Snapshot schema is separate from the editable project. v1 freezes had no pen
+// pin; v2 adds `pen` and `inputIdentities.penSha256`.
+
+import { SNAPSHOT_SCHEMA_VERSION } from './snapshot-schema.js';
+
+/**
+ * @typedef {import('./snapshot-schema.js').SnapshotDocument} SnapshotDocument
+ * @typedef {import('./snapshot-schema.js').SnapshotError} SnapshotError
+ */
+
+/**
+ * @type {Readonly<Record<number, (doc: Record<string, unknown>) => Record<string, unknown>>>}
+ */
+export const SNAPSHOT_MIGRATIONS = Object.freeze({
+  /**
+   * Schema 2 pins the drawing pen (or null when the cut had none).
+   * @param {Record<string, unknown>} doc
+   */
+  2: (doc) => {
+    const identities = isObject(doc.inputIdentities)
+      ? { ...doc.inputIdentities, penSha256: null }
+      : doc.inputIdentities;
+    return {
+      ...doc,
+      schemaVersion: 2,
+      pen: null,
+      inputIdentities: identities,
+    };
+  },
+});
+
+/**
+ * Bring a parsed snapshot document up to SNAPSHOT_SCHEMA_VERSION.
+ * @param {unknown} document
+ * @returns {{ ok: true, document: SnapshotDocument, migratedFrom: number } | { ok: false, errors: SnapshotError[] }}
+ */
+export function migrateSnapshotDocument(document) {
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    return {
+      ok: false,
+      errors: [{ code: 'snapshot.invalid', path: '', message: 'The snapshot must be a JSON object.' }],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  let current = { ...document };
+  if (!Number.isInteger(current.schemaVersion)) {
+    return {
+      ok: false,
+      errors: [{ code: 'schema.invalid', path: '/schemaVersion', message: 'schemaVersion must be an integer.' }],
+    };
+  }
+  const migratedFrom = /** @type {number} */ (current.schemaVersion);
+  if (migratedFrom > SNAPSHOT_SCHEMA_VERSION) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'schema.unsupported-version',
+        path: '/schemaVersion',
+        message: `Unsupported snapshot schemaVersion ${migratedFrom}; this studio opens version ${SNAPSHOT_SCHEMA_VERSION}.`,
+      }],
+    };
+  }
+  while (/** @type {number} */ (current.schemaVersion) < SNAPSHOT_SCHEMA_VERSION) {
+    const next = /** @type {number} */ (current.schemaVersion) + 1;
+    const step = SNAPSHOT_MIGRATIONS[next];
+    if (typeof step !== 'function') {
+      return {
+        ok: false,
+        errors: [{
+          code: 'schema.migration-missing',
+          path: '/schemaVersion',
+          message: `No forward migration from snapshot schemaVersion ${current.schemaVersion} to ${next}.`,
+        }],
+      };
+    }
+    current = step(current);
+    if (current.schemaVersion !== next) {
+      return {
+        ok: false,
+        errors: [{
+          code: 'schema.migration-failed',
+          path: '/schemaVersion',
+          message: `Migration to snapshot schemaVersion ${next} did not set schemaVersion correctly.`,
+        }],
+      };
+    }
+  }
+  return {
+    ok: true,
+    document: /** @type {SnapshotDocument} */ (/** @type {unknown} */ (current)),
+    migratedFrom,
+  };
+}
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+function isObject(v) {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
