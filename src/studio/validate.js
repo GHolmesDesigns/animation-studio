@@ -58,7 +58,7 @@ export function parsePreviewFormat(value) {
 
 /**
  * @param {unknown} body
- * @returns {{ ok: true, body: { snapshotId?: string } } | { ok: false, errors: StudioError[] }}
+ * @returns {{ ok: true, body: { snapshotId?: string, stream?: boolean } } | { ok: false, errors: StudioError[] }}
  */
 export function parseExportBody(body) {
   if (body === undefined || body === null) {
@@ -74,7 +74,7 @@ export function parseExportBody(body) {
   const record = /** @type {Record<string, unknown>} */ (body);
   const keys = Object.keys(record);
   for (const key of keys) {
-    if (key !== 'snapshotId') {
+    if (key !== 'snapshotId' && key !== 'stream') {
       return {
         ok: false,
         errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
@@ -89,10 +89,17 @@ export function parseExportBody(body) {
       };
     }
   }
-  return {
-    ok: true,
-    body: record.snapshotId === undefined ? {} : { snapshotId: record.snapshotId },
-  };
+  if (record.stream !== undefined && typeof record.stream !== 'boolean') {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/stream', 'stream must be a boolean when set.')],
+    };
+  }
+  /** @type {{ snapshotId?: string, stream?: boolean }} */
+  const out = {};
+  if (record.snapshotId !== undefined) out.snapshotId = /** @type {string} */ (record.snapshotId);
+  if (record.stream !== undefined) out.stream = /** @type {boolean} */ (record.stream);
+  return { ok: true, body: out };
 }
 
 /**

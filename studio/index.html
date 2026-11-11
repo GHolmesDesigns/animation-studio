@@ -53,7 +53,17 @@
 
       <section class="export-block" aria-labelledby="export-heading">
         <h2 id="export-heading" class="type-heading">Export</h2>
-        <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
+        <div class="export-actions">
+          <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
+          <button type="button" id="btn-export-cancel" class="control" hidden disabled aria-label="Cancel export">Cancel</button>
+        </div>
+        <div id="export-progress" class="export-progress" hidden>
+          <label class="type-label" for="export-progress-bar">
+            Progress
+            <span id="export-progress-label" class="type-caption">0%</span>
+          </label>
+          <progress id="export-progress-bar" max="100" value="0">0%</progress>
+        </div>
         <p id="export-status" class="type-body" aria-live="polite"></p>
         <div id="export-result" class="export-result type-body" hidden></div>
       </section>

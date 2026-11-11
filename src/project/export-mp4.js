@@ -28,8 +28,16 @@ import { loadRenderSnapshot } from './snapshot.js';
  *  durationSec: number,
  * }} ExportArtifact
  * @typedef {{
+ *   phase: 'freeze' | 'encode',
+ *   frame?: number,
+ *   frameCount?: number,
+ *   percent: number,
+ * }} ExportProgress
+ * @typedef {{
  *   ffmpegPath?: string,
  *   ffprobePath?: string,
+ *   signal?: AbortSignal | null,
+ *   onProgress?: (progress: ExportProgress) => void,
  *   runEncoder?: (args: {
  *     ffmpeg: string,
  *     stagingPath: string,
@@ -39,9 +47,22 @@ import { loadRenderSnapshot } from './snapshot.js';
  *     frameCount: number,
  *     frames: IterableIterator<Uint8Array>,
  *     audioPath: string | null,
+ *     signal?: AbortSignal | null,
  *   }) => Promise<{ ok: true } | { ok: false, errors: ExportError[] }>,
  * }} ExportOptions
  */
+
+/** @returns {{ ok: false, errors: ExportError[] }} */
+function cancelled() {
+  return {
+    ok: false,
+    errors: [{
+      code: 'export.cancelled',
+      path: '/export',
+      message: 'Export was cancelled.',
+    }],
+  };
+}
 
 /**
  * SHA-256 of a file read in chunks so peak memory does not grow with file size.
@@ -68,16 +89,35 @@ const ENCODE_TIMEOUT_MS = 300_000;
  * @param {RenderSnapshot} snapshot
  * @param {number} frameCount
  * @param {number} frameBytes
+ * @param {{
+ *   signal?: AbortSignal | null,
+ *   onProgress?: (progress: ExportProgress) => void,
+ * }} [hooks]
  * @returns {Generator<Uint8Array, void, void>}
  */
-function* composedFrames(snapshot, frameCount, frameBytes) {
+function* composedFrames(snapshot, frameCount, frameBytes, hooks = {}) {
   for (let frame = 0; frame < frameCount; frame += 1) {
+    if (hooks.signal?.aborted) {
+      throw Object.assign(new Error('Export was cancelled.'), { code: 'export.cancelled' });
+    }
+    hooks.onProgress?.({
+      phase: 'encode',
+      frame,
+      frameCount,
+      percent: Math.min(99, Math.floor((frame / frameCount) * 100)),
+    });
     const { data } = composeExportFrame(snapshot, frame).output;
     if (data.byteLength !== frameBytes) {
       throw new Error(`Composed frame ${frame} is ${data.byteLength} bytes, expected ${frameBytes}.`);
     }
     yield data;
   }
+  hooks.onProgress?.({
+    phase: 'encode',
+    frame: frameCount,
+    frameCount,
+    percent: 100,
+  });
 }
 
 /**
@@ -163,6 +203,8 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
     }]);
   }
 
+  if (options.signal?.aborted) return cancelled();
+
   const stagingRoot = mkdtempSync(join(tmpdir(), 'as-export-'));
   const stagingPath = join(stagingRoot, 'export.partial.mp4');
   /** @type {string | null} */
@@ -171,7 +213,12 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
   try {
     // Raw RGBA frames are composed one at a time and piped to ffmpeg, so memory
     // and disk use do not grow with the length of the cut.
-    const frames = composedFrames(snapshot, frameCount, settings.width * settings.height * 4);
+    const frames = composedFrames(
+      snapshot,
+      frameCount,
+      settings.width * settings.height * 4,
+      { signal: options.signal ?? null, onProgress: options.onProgress },
+    );
 
     const mix = snapshotMixPlan(snapshot);
     if (mix.clips.length > 0 && snapshot.narrationBytes !== null) {
@@ -185,6 +232,8 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
       }]);
     }
 
+    if (options.signal?.aborted) return cancelled();
+
     const encode = options.runEncoder
       ? await options.runEncoder({
         ffmpeg,
@@ -195,6 +244,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
         frameCount,
         frames,
         audioPath,
+        signal: options.signal ?? null,
       })
       : await encodeWithFfmpeg({
         ffmpeg,
@@ -205,6 +255,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
         frameCount,
         frames,
         audioPath,
+        signal: options.signal ?? null,
       });
 
     if (!encode.ok) {
@@ -289,10 +340,12 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
     };
     return { ok: /** @type {const} */ (true), artifact };
   } catch (e) {
+    const err = /** @type {Error & { code?: string }} */ (e);
+    if (err.code === 'export.cancelled' || options.signal?.aborted) return cancelled();
     errors.push({
       code: 'export.failed',
       path: '/export',
-      message: /** @type {Error} */ (e).message,
+      message: err.message,
     });
     return failed(errors);
   } finally {
@@ -310,6 +363,7 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
  *   frameCount: number,
  *   frames: IterableIterator<Uint8Array>,
  *   audioPath: string | null,
+ *   signal?: AbortSignal | null,
  * }} args
  */
 async function encodeWithFfmpeg(args) {
@@ -345,7 +399,10 @@ async function encodeWithFfmpeg(args) {
   }
   cmd.push(args.stagingPath);
 
-  const result = await runBinaryWithFrames(args.ffmpeg, cmd, args.frames, { timeoutMs: ENCODE_TIMEOUT_MS });
+  const result = await runBinaryWithFrames(args.ffmpeg, cmd, args.frames, {
+    timeoutMs: ENCODE_TIMEOUT_MS,
+    signal: args.signal ?? null,
+  });
   if (!result.ok) return result;
   return { ok: /** @type {const} */ (true) };
 }
