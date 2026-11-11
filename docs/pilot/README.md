@@ -19,3 +19,19 @@ This folder contains the fixed inputs and review records for the first Animation
 4. `GET /api/status` returns `{ app: "animation-studio", version, projectsDir }` so other local tools can recognize this server.
 
 Projects are still created and revised with the existing scripts; the page does not import PSDs or edit strokes.
+
+## Windows desktop icon
+
+1. From the repo folder on Windows, run `npm run desktop:install`. This creates an **Animation Studio** shortcut on the Desktop and in the Start menu. Both run `node scripts/open.js` minimized, using the checked-in `studio/logo-icon.ico`.
+2. Double-click either shortcut. If the studio is not already running, the launcher starts `scripts/serve.js` (no console window) and opens the page in the default browser within about 10 seconds. Repeated clicks reuse the same server.
+3. `npm run desktop:remove` deletes only those two shortcuts.
+4. `npm run open` is the same launcher from a terminal.
+
+### Troubleshooting
+
+| Symptom | What to do |
+|---|---|
+| Message box says the port is in use | Another program is answering on that port (default `3847`). Stop it, or set `PORT` to a free port and run `npm run desktop:install` again so the shortcut still targets this repo. |
+| Message box says the server did not start | Run `npm run serve` in a terminal to see the error. Fix that, then try the icon again. |
+| Console flashes or Node is missing | Install Node.js 22+, reopen a terminal in the repo, and run `npm run desktop:install` so the shortcut points at the current `node.exe`. |
+| Wrong or missing icon art | Confirm `studio/logo-icon.ico` and `studio/logo-icon.svg` are present, then re-run `npm run desktop:install`. |

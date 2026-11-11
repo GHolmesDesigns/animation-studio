@@ -11,6 +11,9 @@
   "scripts": {
     "qa": "node --test",
     "serve": "node scripts/serve.js",
+    "open": "node scripts/open.js",
+    "desktop:install": "node scripts/desktop.js install",
+    "desktop:remove": "node scripts/desktop.js remove",
     "check:version-bump": "node scripts/release.mjs check",
     "version:next": "node scripts/release.mjs next",
     "finalize:card": "node scripts/release.mjs finalize"
