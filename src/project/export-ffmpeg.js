@@ -42,6 +42,25 @@ export function resolveBinary(name, explicit) {
 }
 
 /**
+ * Kill a child if it is still running and resolve only after it has exited.
+ * Waiting on `exit` (not only `close`) ensures file handles are released before
+ * callers delete staging files — needed to avoid Windows EBUSY/EPERM races.
+ * Callers must set their own settled flag before calling so the close handler
+ * does not also deliver a result.
+ * @param {import('node:child_process').ChildProcess} child
+ * @returns {Promise<void>}
+ */
+function waitForExitAfterKill(child) {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve();
+  }
+  return new Promise((done) => {
+    child.once('exit', () => done());
+    child.kill('SIGKILL');
+  });
+}
+
+/**
  * @param {string} binary
  * @param {ReadonlyArray<string>} args
  * @param {{ input?: Buffer | null, timeoutMs?: number }} [options]
@@ -55,6 +74,7 @@ export function runBinary(binary, args, options = {}) {
     /** @type {Buffer[]} */
     const stderrChunks = [];
     let settled = false;
+    let exited = false;
     const child = spawn(binary, [...args], {
       stdio: [options.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -62,20 +82,22 @@ export function runBinary(binary, args, options = {}) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      child.kill('SIGKILL');
-      resolve({
-        ok: false,
+      clearTimeout(timer);
+      const result = {
+        ok: /** @type {const} */ (false),
         errors: [{
           code: 'encoder.timeout',
           path: '/export',
           message: `${binary} timed out after ${timeoutMs} ms.`,
         }],
-      });
+      };
+      waitForExitAfterKill(child).then(() => resolve(result));
     }, timeoutMs);
 
     child.stdout.on('data', (chunk) => stdoutChunks.push(chunk));
     child.stderr.on('data', (chunk) => stderrChunks.push(chunk));
     child.on('error', (err) => {
+      exited = true;
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -89,6 +111,7 @@ export function runBinary(binary, args, options = {}) {
       });
     });
     child.on('close', (code) => {
+      exited = true;
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -124,6 +147,10 @@ const STDERR_TAIL_BYTES = 16_384;
  * `ffmpeg -f rawvideo -i pipe:0`). Frames are pulled lazily and written with
  * backpressure, so memory stays at about one frame whatever the cut length
  * (decision 0011, addendum). Stops pulling frames as soon as the process exits.
+ *
+ * The timeout is a stall limit: it resets each time a frame is accepted into
+ * the child's stdin (including after backpressure drains). Compose time between
+ * accepts does not accumulate against the limit.
  * @param {string} binary
  * @param {ReadonlyArray<string>} args
  * @param {Iterable<Uint8Array>} frames
@@ -143,24 +170,46 @@ export function runBinaryWithFrames(binary, args, frames, options = {}) {
       windowsHide: true,
     });
 
+    const timeoutResult = () => ({
+      ok: /** @type {const} */ (false),
+      errors: [{
+        code: 'encoder.timeout',
+        path: '/export',
+        message: `${binary} timed out after ${timeoutMs} ms.`,
+      }],
+    });
+
     /** @param {{ ok: true } | { ok: false, errors: ExportError[] }} result */
     const finish = (result) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(stallTimer);
       resolve(result);
     };
-    const timer = setTimeout(() => {
-      finish({
-        ok: false,
-        errors: [{
-          code: 'encoder.timeout',
-          path: '/export',
-          message: `${binary} timed out after ${timeoutMs} ms.`,
-        }],
-      });
-      child.kill('SIGKILL');
+
+    /**
+     * Kill if still running, then deliver the result only after the process has closed
+     * so callers can delete staging files without Windows EBUSY/EPERM races.
+     * @param {{ ok: true } | { ok: false, errors: ExportError[] }} result
+     */
+    const killThenFinish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(stallTimer);
+      waitForExitAfterKill(child).then(() => resolve(result));
+    };
+
+    let stallTimer = setTimeout(() => {
+      killThenFinish(timeoutResult());
     }, timeoutMs);
+
+    const bumpStallTimer = () => {
+      if (settled) return;
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        killThenFinish(timeoutResult());
+      }, timeoutMs);
+    };
 
     child.stderr.on('data', (/** @type {Buffer} */ chunk) => {
       stderrTail.push(chunk);
@@ -182,6 +231,7 @@ export function runBinaryWithFrames(binary, args, frames, options = {}) {
     });
     child.on('close', (code) => {
       exited = true;
+      if (settled) return;
       if (code === 0) {
         finish({ ok: true });
         return;
@@ -218,10 +268,13 @@ export function runBinaryWithFrames(binary, args, frames, options = {}) {
           if (exited || settled) return;
           const chunk = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength);
           if (!child.stdin.write(chunk)) await drained();
+          if (exited || settled) return;
+          // Frame bytes were accepted into the pipe (or drained after backpressure).
+          bumpStallTimer();
         }
-        if (!exited) child.stdin.end();
+        if (!exited && !settled) child.stdin.end();
       } catch (e) {
-        finish({
+        killThenFinish({
           ok: false,
           errors: [{
             code: 'export.failed',
@@ -229,7 +282,6 @@ export function runBinaryWithFrames(binary, args, frames, options = {}) {
             message: /** @type {Error} */ (e).message,
           }],
         });
-        child.kill('SIGKILL');
       }
     })();
   });
