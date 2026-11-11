@@ -30,3 +30,47 @@ A flat drawing does not say which of three strokes meeting at a point continues 
 - The pilot's real `005a.png` (recorded as 1913×969 in decision 0004) has not been run through this card in the repository, because the artwork stays outside it. The synthetic fixture and an anti-aliased 1913×969 stress image were used instead; run the command above on the real file before relying on the result.
 - `proposal.json` is local state the user could edit. The checks above stop a proposal from being opened as approved or against a different image; they are not a defense against a user who rewrites both the review state and the scene.
 - Stack unchanged from 0003: plain ES modules with JSDoc types and `node --test`. The TypeScript port decided there now also covers these modules.
+
+## Addendum (C019) — cut the review load on real flattened art
+
+Date: 2026-11-11
+
+### Cause on real `005a.png` (owner-run measurement)
+
+Before this change, `005a.png` (1913×969) produced **812** paths, **707** review-required strokes and **421** unresolved regions (**401** `t-junction`, **20** `crossing`) in about **250 ms** of analysis. Stroke width ≈ 4.6 px.
+
+| Cause (OBS) | Count / note |
+| --- | --- |
+| Regions within 4 px of another (split crossings / micro-bridges) | 55 pairs |
+| Regions within 8 px of another | 173 pairs |
+| Regions that fall into a multi-junction proximity cluster at 3× stroke width | 277 of 421 (55 clusters); largest cluster 59 |
+| Isolated singles at 3× stroke width | 144 |
+| Short junction–junction bridges (< ~3× stroke width) on the raw skeleton | 315 |
+| Spurs pruned under the old 2×-width rule | 45 |
+
+Most of the load is dense skeleton noise on thick / anti-aliased ink (clustered T-junctions and short bridges), not 421 separate artistic questions. Genuinely separated T-junctions (card-overlap style) are a minority.
+
+### Change
+
+Without changing the input class, sandbox, error codes, or approval gates:
+
+1. Morphological open/close (1 px) on sheets ≥ 500 000 pixels before thinning, to reduce anti-aliased fringe nubs.
+2. Spur pruning at **3×** stroke width (was 2×), more rounds.
+3. Heal junction–junction bridges shorter than **4.5×** stroke width.
+4. Merge review regions whose centres lie within **4×** stroke width into one region (split diagonal crossings and dense clusters become one site).
+
+Separated real T-junctions on the synthetic fixture (≈ 44 px apart) stay as two regions. `approve()` still refuses while any region is unresolved.
+
+### After (owner-run, same `005a.png` and prepared components)
+
+| Input | Paths | Review-required paths | Regions (by reason) | Wall time (`proposePaths`) |
+| --- | ---: | ---: | --- | ---: |
+| `005a.png` before | 812 | 707 | 421 (401 t-junction, 20 crossing) | ~250 ms analysis / ~0.4 s propose |
+| `005a.png` after | 227 | 87 | **38** (38 t-junction) | **414 ms** propose |
+| `005b.png` after | 140 | 59 | 27 (27 t-junction) | 153 ms |
+| `005c.png` after | 181 | 140 | 71 (56 t-junction, 15 crossing) | 108 ms |
+| `005d.png` after | 32 | 3 | 1 (1 t-junction) | 90 ms |
+| Synthetic fixture | 6 | 3 | 2 (unchanged) | — |
+| `fixtures/junction-stress` | — | — | ≤ 3 after; ≥ 10 under legacy tuning | — |
+
+`approve()` after resolving all 38 regions on `005a` succeeds. No production artwork was added to the repository. Reviewer threshold used: the card’s proposed **40** regions / **30** minutes (no confirming comment on the issue before build). Machine resolve+approve of the 38 regions is sub-second; a human clearing pass at ≤ 40 regions remains an owner-timed sitting.

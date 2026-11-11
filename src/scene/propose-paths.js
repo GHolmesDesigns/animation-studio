@@ -218,7 +218,7 @@ export function checkAnalysis(a, width, height) {
   if (typeof a.ink !== 'string' || !HEX.test(a.ink)) return 'bad ink color';
   if (!Array.isArray(a.paths) || a.paths.length === 0 || a.paths.length > LIMITS.paths) return 'bad path count';
   if (!Array.isArray(a.regions) || a.regions.length > LIMITS.paths) return 'bad region count';
-  if (typeof a.stats !== 'object' || a.stats === null || !['inkPixels', 'skeletonPixels', 'strokeWidthPx', 'spursPruned', 'specksDropped'].every((k) => isNum(a.stats[k]))) return 'bad statistics';
+  if (typeof a.stats !== 'object' || a.stats === null || !['inkPixels', 'skeletonPixels', 'strokeWidthPx', 'spursPruned', 'bridgesHealed', 'specksDropped'].every((k) => isNum(a.stats[k]))) return 'bad statistics';
   /** @type {Set<string>} */
   const pathIds = new Set();
   /** @type {Set<string>} */
