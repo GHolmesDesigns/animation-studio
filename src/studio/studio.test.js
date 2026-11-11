@@ -17,7 +17,10 @@ import {
 } from '../project/index.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { createStudioServer } from './http.js';
-import { renderStudioPreviewFrame } from './preview.js';
+import {
+  fitStudioPreviewBitmap, renderStudioPreviewFrame, STUDIO_PREVIEW_BUDGET_MS,
+} from './preview.js';
+import { clearStudioProjectCache } from './projects.js';
 import { DEFAULT_PORT } from './config.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -202,6 +205,7 @@ test('project list and open match summarizeProject name, scene count and duratio
 
 test('preview frame pixels hash-match ProjectPreview for the same project frame', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-preview-'));
+  clearStudioProjectCache();
   try {
     savePilotProject(projectsDir, 'preview_cut');
     const session = new ProjectSession();
@@ -215,7 +219,8 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
       preview.seek(studioFrame.localFrame);
       const bitmap = preview.render();
       assert.ok(bitmap);
-      const expected = createHash('sha256').update(bitmap.data).digest('hex');
+      const fitted = fitStudioPreviewBitmap(bitmap);
+      const expected = createHash('sha256').update(fitted.data).digest('hex');
       assert.equal(studioFrame.sha256, expected);
     }
 
@@ -232,6 +237,71 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
       assert.equal(createHash('sha256').update(bytes).digest('hex'), studioFrame.sha256);
     });
   } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('a 1080p preview frame returns within the documented studio budget', () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-1080-'));
+  const src = mkdtempSync(join(tmpdir(), 'studio-1080-src-'));
+  clearStudioProjectCache();
+  try {
+    const sceneDir = join(src, 'hd');
+    mkdirSync(join(sceneDir, 'layers'), { recursive: true });
+    const w = 1920;
+    const h = 1080;
+    const ink = new Uint8Array(w * h * 4);
+    for (let x = 100; x < 400; x += 1) {
+      for (let t = -1; t <= 1; t += 1) {
+        const y = 200 + t;
+        const o = (y * w + x) * 4;
+        ink[o] = 0x1f;
+        ink[o + 1] = 0x29;
+        ink[o + 2] = 0x33;
+        ink[o + 3] = 255;
+      }
+    }
+    writeFileSync(join(sceneDir, 'reference.png'), encodePng(ink, w, h));
+    writeFileSync(join(sceneDir, 'layers', 'mark.png'), encodePng(ink, w, h));
+    writeFileSync(join(sceneDir, 'handoff.json'), `${JSON.stringify({
+      schemaVersion: 1,
+      sceneId: 'fixture-hd',
+      name: '1080p preview fixture',
+      canvas: { width: w, height: h },
+      colorRoles: { 'ink.primary': '#1F2933' },
+      reference: { file: 'reference.png' },
+      layers: [{ id: 'lyr_mark', name: 'Mark', file: 'layers/mark.png' }],
+      paths: [{
+        id: 'pth_mark',
+        layerId: 'lyr_mark',
+        type: 'polyline',
+        pass: 'ink',
+        colorRole: 'ink.primary',
+        points: [[100, 200], [400, 200]],
+      }],
+      drawOrder: ['pth_mark'],
+    }, null, 2)}\n`);
+    const imported = importPreparedScene(sceneDir);
+    assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+    const scene = remasterScene(imported.scene, 'scn_hd', 'HD');
+    const projectDir = join(projectsDir, 'hd_cut');
+    mkdirSync(projectDir, { recursive: true });
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_hd', 'HD preview', [{ scene, approval: approve(scene) }]).ok, true);
+    assert.equal(session.save(projectDir).ok, true);
+    assert.equal(session.open(projectDir).ok, true);
+    const project = /** @type {any} */ (session.project);
+    const frame = renderStudioPreviewFrame(project, project.scenes[0].timeline.durationFrames - 1);
+    assert.equal(frame.ok, true, JSON.stringify(frame));
+    assert.ok(frame.width <= 960 && frame.height <= 540, 'preview is scaled for the studio');
+    assert.ok(
+      frame.elapsedMs < STUDIO_PREVIEW_BUDGET_MS,
+      `1080p preview took ${frame.elapsedMs}ms (budget ${STUDIO_PREVIEW_BUDGET_MS}ms)`,
+    );
+  } finally {
+    clearStudioProjectCache();
+    cleanup(src);
     cleanup(projectsDir);
   }
 });

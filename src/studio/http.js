@@ -236,6 +236,7 @@ export function createStudioServer(options = {}) {
             sendErrors(res, notFound ? 404 : 400, opened.errors);
             return;
           }
+          if (req.destroyed || res.writableEnded) return;
           const encoded = encodeStudioPreviewFrame(
             opened.project,
             frameParsed.frame,
@@ -245,6 +246,8 @@ export function createStudioServer(options = {}) {
             sendErrors(res, 400, encoded.errors);
             return;
           }
+          // Client moved on (scrub/play); skip the body so sockets do not linger in CLOSE_WAIT.
+          if (req.destroyed || res.writableEnded) return;
           res.writeHead(200, {
             'Content-Type': encoded.contentType,
             'Content-Length': encoded.body.byteLength,
@@ -256,6 +259,7 @@ export function createStudioServer(options = {}) {
             'X-Scene-Id': encoded.frame.sceneId,
             'X-Local-Frame': String(encoded.frame.localFrame),
             'X-Duration-Frames': String(encoded.frame.durationFrames),
+            'X-Preview-Elapsed-Ms': String(Math.round(encoded.frame.elapsedMs)),
           });
           res.end(encoded.body);
           return;

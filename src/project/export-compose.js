@@ -5,6 +5,7 @@
 // local frame, and 1080p scale so preview and export stay on one frame source.
 
 import { createHash } from 'node:crypto';
+import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { BACKGROUND, createTarget, renderFrame } from '../scene/render-frame.js';
 import { mixPlan } from '../scene/mix-plan.js';
 import { TICKS_PER_FRAME, ticksToFrame } from '../scene/timeline.js';
@@ -13,6 +14,21 @@ import { videoDurationTicks } from './cues.js';
 /** Agreed visual tolerance for decoded MP4 samples vs raw export frames. */
 export const DECODED_FRAME_MAX_MEAN_ABS_ERROR = 8;
 export const DECODED_FRAME_MAX_CHANNEL_DELTA = 48;
+
+/** @type {WeakMap<object, ReadonlyMap<string, import('../scene/layer-rasters.js').LayerRaster>>} */
+const LAYER_RASTER_CACHE = new WeakMap();
+
+/**
+ * Load (and cache) layer rasters for a project scene entry.
+ * @param {ProjectScene} entry
+ */
+function layerRastersForScene(entry) {
+  const cached = LAYER_RASTER_CACHE.get(entry);
+  if (cached) return cached;
+  const rasters = loadLayerRasters(entry.scene);
+  LAYER_RASTER_CACHE.set(entry, rasters);
+  return rasters;
+}
 
 /**
  * @typedef {import('./snapshot.js').RenderSnapshot} RenderSnapshot
@@ -188,6 +204,7 @@ export function composeExportFrame(snapshot, projectFrame) {
     createTarget(resolved.scene.timeline.canvas.width, resolved.scene.timeline.canvas.height),
     resolved.scene.timeline,
     local,
+    layerRastersForScene(resolved.scene),
   );
   return {
     projectFrame,

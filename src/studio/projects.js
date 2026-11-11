@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
+  PROJECT_FILE, ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { resolveProjectPath, studioError } from './paths.js';
@@ -137,12 +137,15 @@ export function listStudioProjects(projectsDir) {
   };
 }
 
+/** @type {Map<string, { mtimeMs: number, opened: ReturnType<typeof openStudioProjectUncached> }>} */
+const PROJECT_CACHE = new Map();
+
 /**
  * Open a project through ProjectSession so load, migration and validation stay shared.
  * @param {string} projectsDir
  * @param {string} projectId
  */
-export function openStudioProject(projectsDir, projectId) {
+function openStudioProjectUncached(projectsDir, projectId) {
   const resolved = resolveProjectPath(projectsDir, projectId);
   if (!resolved.ok) return resolved;
 
@@ -171,4 +174,36 @@ export function openStudioProject(projectsDir, projectId) {
     project,
     summary: studioProjectSummary(project, resolved.id),
   };
+}
+
+/**
+ * Open a project, reusing an in-process cache while `project.json` is unchanged
+ * so scrubbing does not re-parse the handoff on every frame (decision 0015).
+ * @param {string} projectsDir
+ * @param {string} projectId
+ */
+export function openStudioProject(projectsDir, projectId) {
+  const resolved = resolveProjectPath(projectsDir, projectId);
+  if (!resolved.ok) return resolved;
+
+  let mtimeMs = 0;
+  try {
+    mtimeMs = statSync(join(resolved.directory, PROJECT_FILE)).mtimeMs;
+  } catch {
+    return openStudioProjectUncached(projectsDir, projectId);
+  }
+
+  const cacheKey = `${projectsDir}\0${resolved.id}`;
+  const hit = PROJECT_CACHE.get(cacheKey);
+  if (hit && hit.mtimeMs === mtimeMs && hit.opened.ok) return hit.opened;
+
+  const opened = openStudioProjectUncached(projectsDir, projectId);
+  if (opened.ok) PROJECT_CACHE.set(cacheKey, { mtimeMs, opened });
+  else PROJECT_CACHE.delete(cacheKey);
+  return opened;
+}
+
+/** Drop cached studio projects (tests). */
+export function clearStudioProjectCache() {
+  PROJECT_CACHE.clear();
 }

@@ -10,6 +10,12 @@ let currentFrame = 0;
 let playTimer = null;
 /** @type {boolean} */
 let exportBusy = false;
+/** @type {AbortController | null} */
+let previewAbort = null;
+/** @type {string | null} */
+let previewObjectUrl = null;
+/** @type {number} */
+let previewToken = 0;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -62,6 +68,8 @@ function stopPlayback() {
 }
 
 /**
+ * One in-flight preview at a time so scrub/play does not pile up abandoned
+ * responses on the local server (decision 0015).
  * @param {number} frame
  */
 async function showFrame(frame) {
@@ -70,8 +78,23 @@ async function showFrame(frame) {
   currentFrame = clamped;
   scrub.value = String(clamped);
   if (frameReadout) frameReadout.textContent = `Frame ${clamped} of ${durationFrames - 1}`;
-  const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${clamped}&format=png&t=${Date.now()}`;
-  previewFrame.src = url;
+
+  if (previewAbort) previewAbort.abort();
+  const controller = new AbortController();
+  previewAbort = controller;
+  const token = ++previewToken;
+  const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${clamped}&format=png`;
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'image/png' } });
+    if (!response.ok) return;
+    const blob = await response.blob();
+    if (token !== previewToken) return;
+    if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = URL.createObjectURL(blob);
+    previewFrame.src = previewObjectUrl;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+  }
 }
 
 /**
@@ -219,14 +242,20 @@ btnPlay.addEventListener('click', () => {
   if (currentProjectId === null || durationFrames < 1) return;
   stopPlayback();
   if (currentFrame >= durationFrames - 1) {
-    void showFrame(0);
+    currentFrame = 0;
   }
+  /** @type {boolean} */
+  let advancing = false;
   playTimer = window.setInterval(() => {
+    if (advancing) return;
     if (currentFrame >= durationFrames - 1) {
       stopPlayback();
       return;
     }
-    void showFrame(currentFrame + 1);
+    advancing = true;
+    void showFrame(currentFrame + 1).finally(() => {
+      advancing = false;
+    });
   }, 1000 / 30);
 });
 
