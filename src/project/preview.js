@@ -5,6 +5,7 @@
 // transport chooses the project-absolute tick and reports the matching PCM
 // sample so preview and a later audio device stay locked to the same clock.
 
+import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { ScenePlayer } from '../scene/player.js';
 import { frameToTicks, ticksToFrame } from '../scene/timeline.js';
 import { ticksToSample } from '../scene/wav.js';
@@ -21,6 +22,9 @@ import {
  * Session adapter that feeds ScenePlayer an authored project timeline.
  */
 class AuthoredSceneSession {
+  /** @type {ReadonlyMap<string, import('../scene/layer-rasters.js').LayerRaster> | null} */
+  #layerRasters = null;
+
   /** @param {ProjectScene} entry */
   constructor(entry) {
     this.entry = entry;
@@ -37,6 +41,15 @@ class AuthoredSceneSession {
    */
   timelineFor(_scene) {
     return this.entry.timeline;
+  }
+
+  /**
+   * Prepared-art finals load layer PNGs once per preview session (decision 0015).
+   * @param {import('../scene/import-prepared-scene.js').Scene} scene
+   */
+  layerRastersFor(scene) {
+    if (this.#layerRasters === null) this.#layerRasters = loadLayerRasters(scene);
+    return this.#layerRasters;
   }
 }
 

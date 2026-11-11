@@ -1,11 +1,13 @@
 // @ts-check
-// Draws one frame of a prepared scene (decision record 0005).
+// Draws one frame of a prepared scene (decision records 0005 and 0015).
 //
 // A software rasterizer with no dependencies and no clock or randomness, so the
-// same timeline and frame give the same bytes everywhere. It only uses +, -, *, /
-// and sqrt (all exactly rounded by IEEE 754), never trigonometry or Math.hypot.
-// Preview and export both call renderFrame; there is no second renderer.
+// same timeline, frame, and optional layer rasters give the same bytes
+// everywhere. It only uses +, -, *, / and sqrt (all exactly rounded by IEEE 754),
+// never trigonometry or Math.hypot. Preview and export both call renderFrame;
+// there is no second renderer.
 
+import { blitLayerRaster } from './layer-rasters.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
 
 /** Opaque white paper behind the strokes. */
@@ -15,6 +17,7 @@ export const PASS_WIDTH = Object.freeze({ fill: 5, shading: 3, ink: 2 });
 
 /**
  * @typedef {{ width: number, height: number, data: Uint8Array }} Target
+ * @typedef {import('./layer-rasters.js').LayerRaster} LayerRaster
  */
 
 /**
@@ -28,14 +31,20 @@ export function createTarget(width, height) {
 
 /**
  * Draw `frame` of `timeline` into `target`, replacing whatever it held.
- * Strokes paint in layer stacking order (fills, shading, ink inside a layer);
- * each shows only the part the pen has drawn by that frame.
+ *
+ * Without layer rasters, strokes paint in layer stacking order (fills, shading,
+ * ink inside a layer); each shows only the part the pen has drawn by that frame
+ * (decision 0005). With layer rasters (decision 0015), a layer whose strokes are
+ * all complete is replaced by its PNG composited in stack order; incomplete
+ * layers still use the stroke-only path.
+ *
  * @param {Target} target RGBA, same size as the scene canvas
  * @param {import('./timeline.js').Timeline} timeline
  * @param {number} frame integer from 0 to timeline.durationFrames
+ * @param {ReadonlyMap<string, LayerRaster> | null} [layerRasters]
  * @returns {Target}
  */
-export function renderFrame(target, timeline, frame) {
+export function renderFrame(target, timeline, frame, layerRasters = null) {
   assertFrame(timeline, frame);
   const { width, height } = timeline.canvas;
   if (target.width !== width || target.height !== height || target.data.length !== width * height * 4) {
@@ -45,12 +54,19 @@ export function renderFrame(target, timeline, frame) {
   for (let i = 0; i < data.length; i += 4) data.set(BACKGROUND, i);
 
   const ticks = frameToTicks(frame);
-  for (const index of timeline.paintOrder) {
-    const stroke = timeline.strokes[index];
-    const length = drawnLength(stroke, ticks);
-    // Not started, or started this very frame with nothing drawn yet.
-    if (length < 0 || (length === 0 && stroke.lengthPx > 0)) continue;
-    paintStroke(target, strokePortion(stroke, length), PASS_WIDTH[stroke.pass], stroke.color);
+  if (layerRasters === null || layerRasters.size === 0) {
+    paintStrokeOnly(target, timeline, ticks);
+    return target;
+  }
+
+  for (const layerId of orderedLayerIds(timeline, layerRasters)) {
+    if (layerComplete(timeline, layerId, ticks)) {
+      const raster = layerRasters.get(layerId);
+      if (raster) blitLayerRaster(target, raster);
+      else paintLayerStrokes(target, timeline, layerId, ticks);
+    } else {
+      paintLayerStrokes(target, timeline, layerId, ticks);
+    }
   }
   return target;
 }
@@ -59,9 +75,86 @@ export function renderFrame(target, timeline, frame) {
  * Convenience: render a frame into a new target.
  * @param {import('./timeline.js').Timeline} timeline
  * @param {number} frame
+ * @param {ReadonlyMap<string, LayerRaster> | null} [layerRasters]
  */
-export function renderFrameToBitmap(timeline, frame) {
-  return renderFrame(createTarget(timeline.canvas.width, timeline.canvas.height), timeline, frame);
+export function renderFrameToBitmap(timeline, frame, layerRasters = null) {
+  return renderFrame(
+    createTarget(timeline.canvas.width, timeline.canvas.height),
+    timeline,
+    frame,
+    layerRasters,
+  );
+}
+
+/**
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {ReadonlyMap<string, LayerRaster>} layerRasters
+ * @returns {string[]}
+ */
+function orderedLayerIds(timeline, layerRasters) {
+  /** @type {Map<string, number>} */
+  const stack = new Map();
+  for (const stroke of timeline.strokes) {
+    if (!stack.has(stroke.layerId)) stack.set(stroke.layerId, stroke.stackIndex);
+  }
+  for (const raster of layerRasters.values()) {
+    if (!stack.has(raster.id)) stack.set(raster.id, raster.stackIndex);
+  }
+  return [...stack.entries()]
+    .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+    .map(([id]) => id);
+}
+
+/**
+ * A layer is complete when every one of its strokes has finished. Layers with
+ * no strokes (static art) are complete immediately so their rasters appear.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {string} layerId
+ * @param {number} ticks
+ */
+function layerComplete(timeline, layerId, ticks) {
+  for (const stroke of timeline.strokes) {
+    if (stroke.layerId !== layerId) continue;
+    if (ticks < stroke.endTicks) return false;
+  }
+  return true;
+}
+
+/**
+ * @param {Target} target
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {number} ticks
+ */
+function paintStrokeOnly(target, timeline, ticks) {
+  for (const index of timeline.paintOrder) {
+    paintOneStroke(target, timeline.strokes[index], ticks);
+  }
+}
+
+/**
+ * @param {Target} target
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {string} layerId
+ * @param {number} ticks
+ */
+function paintLayerStrokes(target, timeline, layerId, ticks) {
+  for (const index of timeline.paintOrder) {
+    const stroke = timeline.strokes[index];
+    if (stroke.layerId !== layerId) continue;
+    paintOneStroke(target, stroke, ticks);
+  }
+}
+
+/**
+ * @param {Target} target
+ * @param {import('./timeline.js').Stroke} stroke
+ * @param {number} ticks
+ */
+function paintOneStroke(target, stroke, ticks) {
+  const length = drawnLength(stroke, ticks);
+  // Not started, or started this very frame with nothing drawn yet.
+  if (length < 0 || (length === 0 && stroke.lengthPx > 0)) return;
+  paintStroke(target, strokePortion(stroke, length), PASS_WIDTH[stroke.pass], stroke.color);
 }
 
 /**

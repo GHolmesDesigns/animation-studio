@@ -12,6 +12,9 @@ export const PREVIEW_EMPTY_MESSAGE = 'No scene is open to preview. Open a prepar
  * and no control writes to the scene's paths or timing. Opening a different
  * scene (through the session) resets the playhead; a failed open leaves both the
  * scene and the playhead where they were.
+ *
+ * Layer-raster reveal (decision 0015) is opt-in via `session.layerRastersFor(scene)`.
+ * Mechanics tests that omit it keep the stroke-only path from decision 0005.
  */
 export class ScenePlayer {
   #session;
@@ -19,12 +22,14 @@ export class ScenePlayer {
   #scene = null;
   /** @type {import('./timeline.js').Timeline | null} */
   #timeline = null;
+  /** @type {ReadonlyMap<string, import('./layer-rasters.js').LayerRaster> | null} */
+  #layerRasters = null;
   /** @type {object | null} */
   #lineage = null;
   #ticks = 0;
   #playing = false;
 
-  /** @param {{ scene: import('./import-prepared-scene.js').Scene | null, lineage?: object }} session a SceneSession, or an editor whose scene changes while the work stays the same */
+  /** @param {{ scene: import('./import-prepared-scene.js').Scene | null, lineage?: object, layerRastersFor?: (scene: import('./import-prepared-scene.js').Scene) => ReadonlyMap<string, import('./layer-rasters.js').LayerRaster> | null, timelineFor?: (scene: import('./import-prepared-scene.js').Scene) => import('./timeline.js').Timeline }} session a SceneSession, or an editor whose scene changes while the work stays the same */
   constructor(session) {
     this.#session = session;
   }
@@ -49,6 +54,9 @@ export class ScenePlayer {
       : (typeof this.#session.timelineFor === 'function'
         ? this.#session.timelineFor(scene)
         : resolveTimeline(scene));
+    this.#layerRasters = scene === null || typeof this.#session.layerRastersFor !== 'function'
+      ? null
+      : this.#session.layerRastersFor(scene);
     if (sameWork && this.#timeline !== null) {
       this.#ticks = Math.min(this.#ticks, this.#timeline.durationTicks);
       if (this.#ticks >= this.#timeline.durationTicks) this.#playing = false;
@@ -161,6 +169,6 @@ export class ScenePlayer {
   render() {
     this.#sync();
     if (this.#timeline === null) return null;
-    return renderFrameToBitmap(this.#timeline, ticksToFrame(this.#ticks));
+    return renderFrameToBitmap(this.#timeline, ticksToFrame(this.#ticks), this.#layerRasters);
   }
 }

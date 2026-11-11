@@ -6,6 +6,7 @@ export {
   TICKS_PER_SECOND, TICKS_PER_FRAME, FPS, PEN_SPEED_PX_PER_SECOND, PEN_LIFT_FRAMES,
 } from './timeline.js';
 export { renderFrame, renderFrameToBitmap, createTarget, BACKGROUND, PASS_WIDTH } from './render-frame.js';
+export { loadLayerRasters, blitLayerRaster } from './layer-rasters.js';
 export { ScenePlayer, PREVIEW_EMPTY_MESSAGE } from './player.js';
 export { mixPlan } from './mix-plan.js';
 export { readWavHeader, buildPcmWav, ticksToSample, WAV_FORMAT_PCM } from './wav.js';
