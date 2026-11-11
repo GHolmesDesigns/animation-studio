@@ -1,6 +1,6 @@
 # 0016. Layer-reveal prepared-art cuts Pass visually; matched 20% timing still needs existing-workflow run
 
-Status: accepted
+Status: superseded by 0017
 
 Date: 2026-11-11
 

@@ -3,14 +3,15 @@
 This folder contains the fixed inputs and review records for the first Animation Studio production pilot.
 
 - [`baseline-manifest.md`](baseline-manifest.md) identifies the selected source segment, artwork, narration, cue points, revision brief, reviewer, reusable tools, and gates.
-- [`comparison-scorecard.md`](comparison-scorecard.md) is the rubric, time log, linked outputs, and evaluation results for comparing the current workflow with the pilot workflow (C010 production-sample Fail; C018 stroke-only Fail; C021 layer-reveal visual Pass with matched timing still Pending).
+- [`comparison-scorecard.md`](comparison-scorecard.md) is the rubric, time log, linked outputs, and evaluation results for comparing the current workflow with the pilot workflow (C010 / C018 Fail history; C021 matched revision **Pass** at 99.98% improvement).
 - [`0001-internal-production-pilot.md`](../decisions/0001-internal-production-pilot.md) records the Wave 1 sequence and scope.
 - [`0002-measure-revision-before-full-production.md`](../decisions/0002-measure-revision-before-full-production.md) records why the first pilot compares revision time and defers full-production timing to the next real project.
 - [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) records the C010 Fail on the production sample and the decision to run a narrower prepared-art pilot next.
 - [`0013-local-studio-server.md`](../decisions/0013-local-studio-server.md) records the local studio page used to open, preview and export a saved pilot project.
 - [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) records the C018 prepared-art first/revised cuts and the still-Pending matched 20% timing gate.
 - [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) records when prepared layer rasters appear in `renderFrame`.
-- [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) records the C021 visual Pass and the still-Pending existing-workflow timing gate.
+- [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) records the C021 visual Pass before existing-workflow timing landed.
+- [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md) records the matched 20% active-revision-time Pass.
 
 `Pending` is a blocking state. A pending input, observation, or review cannot be scored as a pass and keeps the affected comparison incomplete. `Fail` is also blocking: a failed quality gate stays visible and cannot count as an overall pass.
 
