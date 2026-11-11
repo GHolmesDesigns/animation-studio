@@ -6,12 +6,15 @@
 // sample so preview and a later audio device stay locked to the same clock.
 
 import { loadLayerRasters } from '../scene/layer-rasters.js';
+import { DEFAULT_PEN_MANIFEST, loadDefaultPen, loadPenAsset } from '../scene/pen.js';
 import { ScenePlayer } from '../scene/player.js';
 import { frameToTicks, ticksToFrame } from '../scene/timeline.js';
 import { ticksToSample } from '../scene/wav.js';
 import {
   absoluteFrameFromTicks, absoluteObjectFrame, narrationOverrun, videoDurationTicks,
 } from './cues.js';
+
+export { loadPenAsset, loadDefaultPen, DEFAULT_PEN_MANIFEST };
 
 /**
  * @typedef {import('./io.js').Project} Project
@@ -24,11 +27,17 @@ import {
 class AuthoredSceneSession {
   /** @type {ReadonlyMap<string, import('../scene/layer-rasters.js').LayerRaster> | null} */
   #layerRasters = null;
+  /** @type {import('../scene/pen.js').PenSprite | null} */
+  #pen;
 
-  /** @param {ProjectScene} entry */
-  constructor(entry) {
+  /**
+   * @param {ProjectScene} entry
+   * @param {import('../scene/pen.js').PenSprite | null} pen
+   */
+  constructor(entry, pen) {
     this.entry = entry;
     this.lineage = entry;
+    this.#pen = pen;
   }
 
   get scene() {
@@ -51,6 +60,38 @@ class AuthoredSceneSession {
     if (this.#layerRasters === null) this.#layerRasters = loadLayerRasters(scene);
     return this.#layerRasters;
   }
+
+  /**
+   * Project preview uses the validated pen (decision 0021).
+   * @param {import('../scene/import-prepared-scene.js').Scene} _scene
+   */
+  penFor(_scene) {
+    return this.#pen;
+  }
+}
+
+/**
+ * Open a project preview after validating the default pen. On failure the
+ * caller's open project is left unchanged (decision 0021).
+ * @param {Project} project
+ * @param {string} sceneId
+ * @returns {{ ok: true, preview: ProjectPreview } | { ok: false, errors: import('../scene/pen.js').PenError[] }}
+ */
+export function openProjectPreview(project, sceneId) {
+  const pen = loadPenAsset(DEFAULT_PEN_MANIFEST);
+  if (!pen.ok) return pen;
+  try {
+    return { ok: true, preview: new ProjectPreview(project, sceneId, pen.pen) };
+  } catch (e) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'preview.failed',
+        path: '/scenes',
+        message: /** @type {Error} */ (e).message,
+      }],
+    };
+  }
 }
 
 /**
@@ -69,17 +110,19 @@ export class ProjectPreview {
   /**
    * @param {Project} project
    * @param {string} sceneId
+   * @param {import('../scene/pen.js').PenSprite | null} [pen] validated pen; default loads the repository marker
    */
-  constructor(project, sceneId) {
+  constructor(project, sceneId, pen = undefined) {
     const sceneIndex = project.scenes.findIndex((s) => s.scene.id === sceneId);
     if (sceneIndex < 0) {
       throw new RangeError(`This project has no scene "${sceneId}".`);
     }
+    const resolvedPen = pen === undefined ? loadDefaultPen() : pen;
     this.#project = project;
     this.#sceneIndex = sceneIndex;
     const entry = project.scenes[sceneIndex];
     this.#projectOriginTicks = entry.cueTicks;
-    this.#player = new ScenePlayer(new AuthoredSceneSession(entry));
+    this.#player = new ScenePlayer(new AuthoredSceneSession(entry, resolvedPen));
   }
 
   /** @returns {ProjectScene} */

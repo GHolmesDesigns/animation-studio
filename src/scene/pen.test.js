@@ -1,0 +1,201 @@
+// @ts-check
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { importPreparedScene } from './import-prepared-scene.js';
+import { loadLayerRasters } from './layer-rasters.js';
+import {
+  DEFAULT_PEN_MANIFEST, loadDefaultPen, loadPenAsset, penPlacement,
+} from './pen.js';
+import { decodePng } from './png-decode.js';
+import { renderFrameToBitmap } from './render-frame.js';
+import { encodePng } from './testing/png-encode.js';
+import { PLACEHOLDER_PEN, buildPlaceholderPenPixels } from './testing/pen-placeholder.js';
+import {
+  PEN_LIFT_FRAMES, drawnLength, frameToTicks, resolveTimeline, strokePortion, ticksToFrame,
+} from './timeline.js';
+
+const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
+const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
+const CAPTURES = join(ROOT, 'fixtures', 'prepared-scene-captures');
+
+const sha = (bitmap) => createHash('sha256').update(bitmap.data).digest('hex');
+
+/** @param {number} ax @param {number} ay @param {number} bx @param {number} by */
+const dist = (ax, ay, bx, by) => Math.sqrt((ax - bx) ** 2 + (ay - by) ** 2);
+
+test('with no pen supplied, stroke-only capture hashes stay unchanged', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const timeline = resolveTimeline(imported.scene);
+  const samples = JSON.parse(readFileSync(join(CAPTURES, 'frame-samples.json'), 'utf8'));
+  for (const s of samples.samples) {
+    const rendered = renderFrameToBitmap(timeline, s.frame);
+    const captured = decodePng(readFileSync(join(CAPTURES, s.file)));
+    assert.ok(Buffer.from(rendered.data).equals(Buffer.from(captured.data)), `${s.name} capture drifted`);
+    assert.equal(sha(rendered), sha(renderFrameToBitmap(timeline, s.frame, null, null)));
+  }
+});
+
+test('tip anchor stays within 2 px of the drawn end on every drawing frame', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const timeline = resolveTimeline(imported.scene);
+  const pen = loadDefaultPen();
+  let checked = 0;
+  for (let frame = 0; frame <= timeline.durationFrames; frame += 1) {
+    const ticks = frameToTicks(frame);
+    const active = timeline.strokes.find((s) => ticks >= s.startTicks && ticks < s.endTicks);
+    if (!active) continue;
+    const place = penPlacement(timeline, frame, pen);
+    assert.equal(place.visible, true);
+    if (!place.visible) continue;
+    assert.equal(place.lifted, false);
+    const portion = strokePortion(active, drawnLength(active, ticks));
+    const tip = portion[portion.length - 1];
+    assert.ok(
+      dist(place.x, place.y, tip[0], tip[1]) <= 2,
+      `frame ${frame}: tip ${place.x},${place.y} vs ${tip[0]},${tip[1]}`,
+    );
+    checked += 1;
+  }
+  assert.ok(checked > 0);
+});
+
+test('between strokes the pen travels from one end to the next start and reveals nothing new', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const timeline = resolveTimeline(imported.scene);
+  const pen = loadDefaultPen();
+  assert.ok(timeline.strokes.length >= 2);
+  const a = timeline.strokes[0];
+  const b = timeline.strokes[1];
+  const liftStart = ticksToFrame(a.endTicks);
+  const liftEnd = ticksToFrame(b.startTicks);
+  assert.equal(liftEnd - liftStart, PEN_LIFT_FRAMES);
+
+  const endA = strokePortion(a, a.lengthPx).at(-1);
+  const startB = strokePortion(b, 0).at(-1);
+  assert.ok(endA && startB);
+
+  const inkBefore = inkFingerprint(renderFrameToBitmap(timeline, liftStart));
+  for (let frame = liftStart; frame < liftEnd; frame += 1) {
+    const place = penPlacement(timeline, frame, pen);
+    assert.equal(place.visible, true);
+    if (!place.visible) continue;
+    assert.equal(place.lifted, true);
+    const t = (frameToTicks(frame) - a.endTicks) / (b.startTicks - a.endTicks);
+    const expectedX = endA[0] + (startB[0] - endA[0]) * t + pen.liftOffset.x;
+    const expectedY = endA[1] + (startB[1] - endA[1]) * t + pen.liftOffset.y;
+    assert.ok(dist(place.x, place.y, expectedX, expectedY) < 1e-9);
+
+    const withoutPen = renderFrameToBitmap(timeline, frame, null, null);
+    assert.equal(inkFingerprint(withoutPen), inkBefore, `lift frame ${frame} revealed new stroke ink`);
+    assert.equal(drawnLength(b, frameToTicks(frame)), -1);
+  }
+});
+
+test('pen composites above an opaque upper layer without baking into later frames', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const timeline = resolveTimeline(imported.scene);
+  const rasters = loadLayerRasters(imported.scene);
+  const pen = loadDefaultPen();
+
+  let mid = -1;
+  for (let frame = 0; frame < timeline.durationFrames; frame += 1) {
+    const ticks = frameToTicks(frame);
+    if (timeline.strokes.some((s) => ticks >= s.startTicks && ticks < s.endTicks)) {
+      mid = frame;
+      break;
+    }
+  }
+  assert.ok(mid >= 0);
+
+  const withPen = renderFrameToBitmap(timeline, mid, rasters, pen);
+  const without = renderFrameToBitmap(timeline, mid, rasters, null);
+  assert.notEqual(sha(withPen), sha(without));
+
+  const finalWithNull = renderFrameToBitmap(timeline, timeline.durationFrames, rasters, null);
+  const finalAfterPenPath = renderFrameToBitmap(timeline, timeline.durationFrames, rasters, pen);
+  assert.equal(sha(finalAfterPenPath), sha(finalWithNull));
+});
+
+test('final frame and end-hold frames contain no pen', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const base = resolveTimeline(imported.scene);
+  const pen = loadDefaultPen();
+
+  const finalNo = renderFrameToBitmap(base, base.durationFrames, null, null);
+  const finalYes = renderFrameToBitmap(base, base.durationFrames, null, pen);
+  assert.equal(sha(finalYes), sha(finalNo));
+
+  const holdFrames = PEN_LIFT_FRAMES + 3;
+  const held = {
+    ...base,
+    durationTicks: base.durationTicks + holdFrames * base.ticksPerFrame,
+    durationFrames: base.durationFrames + holdFrames,
+  };
+  Object.freeze(held);
+  for (let frame = held.durationFrames - 3; frame <= held.durationFrames; frame += 1) {
+    const place = penPlacement(held, frame, pen);
+    assert.equal(place.visible, false, `hold frame ${frame} still shows a pen`);
+    assert.equal(
+      sha(renderFrameToBitmap(held, frame, null, pen)),
+      sha(renderFrameToBitmap(held, frame, null, null)),
+    );
+  }
+});
+
+test('pen.anchor-outside refuses a bad asset', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pen-bad-'));
+  try {
+    const pixels = buildPlaceholderPenPixels();
+    writeFileSync(join(dir, PLACEHOLDER_PEN.file), encodePng(pixels, PLACEHOLDER_PEN.width, PLACEHOLDER_PEN.height));
+    writeFileSync(join(dir, 'bad.json'), `${JSON.stringify({
+      id: 'bad-pen',
+      file: PLACEHOLDER_PEN.file,
+      tipAnchor: { x: 99, y: 99 },
+      rest: { x: -10, y: -10 },
+      liftOffset: { x: 0, y: -12 },
+    }, null, 2)}\n`);
+    const loaded = loadPenAsset(join(dir, 'bad.json'));
+    assert.equal(loaded.ok, false);
+    if (loaded.ok) return;
+    assert.equal(loaded.errors[0].code, 'pen.anchor-outside');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('default placeholder pen loads from the repository asset', () => {
+  const pen = loadPenAsset(DEFAULT_PEN_MANIFEST);
+  assert.equal(pen.ok, true);
+  if (!pen.ok) return;
+  assert.equal(pen.pen.id, PLACEHOLDER_PEN.id);
+  assert.equal(pen.pen.width, PLACEHOLDER_PEN.width);
+  assert.equal(pen.pen.height, PLACEHOLDER_PEN.height);
+});
+
+/**
+ * Stable fingerprint of non-background pixels (stroke ink), ignoring the pen overlay.
+ * @param {{ width: number, height: number, data: Uint8Array }} bitmap
+ */
+function inkFingerprint(bitmap) {
+  const parts = [];
+  for (let i = 0; i < bitmap.data.length; i += 4) {
+    if (bitmap.data[i] === 255 && bitmap.data[i + 1] === 255 && bitmap.data[i + 2] === 255) continue;
+    parts.push(`${i}:${bitmap.data[i]},${bitmap.data[i + 1]},${bitmap.data[i + 2]}`);
+  }
+  return createHash('sha256').update(parts.join('|')).digest('hex');
+}

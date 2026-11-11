@@ -15,11 +15,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { MANIFEST_FILE } from '../scene/handoff-schema.js';
+import { DEFAULT_PEN_MANIFEST, loadPenAsset } from '../scene/pen.js';
 import { RENDERS_DIR } from './project-schema.js';
+import { migrateSnapshotDocument } from './snapshot-migrate.js';
 import { timelineFromAuthored } from './timing.js';
 import {
   DEFAULT_EXPORT_SETTINGS, SNAPSHOT_FILE, SNAPSHOT_FONTS_DIR, SNAPSHOT_KIND,
-  SNAPSHOT_LIMITS, SNAPSHOT_NARRATION_DIR, SNAPSHOT_SCENES_DIR,
+  SNAPSHOT_LIMITS, SNAPSHOT_NARRATION_DIR, SNAPSHOT_PEN_DIR, SNAPSHOT_SCENES_DIR,
   SNAPSHOT_SCHEMA_VERSION, validateSnapshotDocument,
 } from './snapshot-schema.js';
 
@@ -32,6 +34,7 @@ import {
  * @typedef {import('./snapshot-schema.js').ExportSettings} ExportSettings
  * @typedef {import('./snapshot-schema.js').EngineIdentity} EngineIdentity
  * @typedef {import('./snapshot-schema.js').FontPin} FontPin
+ * @typedef {import('./snapshot-schema.js').PenPin} PenPin
  * @typedef {import('./snapshot-schema.js').InputIdentities} InputIdentities
  * @typedef {import('../scene/import-prepared-scene.js').Scene} Scene
  * @typedef {{
@@ -132,6 +135,11 @@ export function preflightFreeze(project, fonts = []) {
     }
   });
 
+  const pen = loadPenAsset(DEFAULT_PEN_MANIFEST);
+  if (!pen.ok) {
+    for (const err of pen.errors) fail(err.code, err.path, err.message);
+  }
+
   return errors;
 }
 
@@ -140,7 +148,7 @@ export function preflightFreeze(project, fonts = []) {
  * Leaves the editable project files untouched.
  * @param {Project} project
  * @param {string} snapshotId
- * @param {{ fonts?: ReadonlyArray<FontPin>, export?: Partial<ExportSettings> }} [options]
+ * @param {{ fonts?: ReadonlyArray<FontPin>, export?: Partial<ExportSettings>, penManifest?: string | null }} [options]
  * @returns {{ ok: true, snapshot: RenderSnapshot } | { ok: false, errors: SnapshotError[] }}
  */
 export function freezeRenderSnapshot(project, snapshotId, options = {}) {
@@ -326,7 +334,44 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       });
     }
 
-    const inputIdentities = buildInputIdentities(sceneRefs, narration, frozenFonts, engine, exportSettings);
+    /** @type {PenPin | null} */
+    let frozenPen = null;
+    const penManifest = options.penManifest === undefined
+      ? DEFAULT_PEN_MANIFEST
+      : options.penManifest;
+    if (penManifest !== null) {
+      const loadedPen = loadPenAsset(penManifest);
+      if (!loadedPen.ok) {
+        rmSync(staging, { recursive: true, force: true });
+        return failed(loadedPen.errors);
+      }
+      mkdirSync(join(staging, SNAPSHOT_PEN_DIR), { recursive: true });
+      const penFileName = loadedPen.pen.file.split('/').pop() ?? 'pen.png';
+      const pinnedRel = `${SNAPSHOT_PEN_DIR}/${penFileName}`;
+      const dest = join(staging, ...pinnedRel.split('/'));
+      cpSync(join(dirname(penManifest), ...loadedPen.pen.file.split('/')), dest);
+      const digest = createHash('sha256').update(readFileSync(dest)).digest('hex');
+      if (digest !== loadedPen.pen.sha256) {
+        rmSync(staging, { recursive: true, force: true });
+        return failed([{
+          code: 'pen.changed',
+          path: '/pen/sha256',
+          message: `Pen "${loadedPen.pen.id}" does not match its digest after copy.`,
+        }]);
+      }
+      frozenPen = {
+        id: loadedPen.pen.id,
+        file: pinnedRel,
+        sha256: digest,
+        tipAnchor: { ...loadedPen.pen.tipAnchor },
+        rest: { ...loadedPen.pen.rest },
+        liftOffset: { ...loadedPen.pen.liftOffset },
+      };
+    }
+
+    const inputIdentities = buildInputIdentities(
+      sceneRefs, narration, frozenFonts, engine, exportSettings, frozenPen,
+    );
 
     /** @type {SnapshotDocument} */
     const document = {
@@ -338,6 +383,7 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       projectSchemaVersion: project.schemaVersion,
       engine,
       fonts: frozenFonts,
+      pen: frozenPen,
       export: exportSettings,
       narration,
       scenes: sceneRefs,
@@ -427,9 +473,11 @@ export function loadRenderSnapshot(directory) {
     }]);
   }
 
-  const schemaErrors = validateSnapshotDocument(parsed);
+  const migrated = migrateSnapshotDocument(parsed);
+  if (!migrated.ok) return failed(migrated.errors);
+  const schemaErrors = validateSnapshotDocument(migrated.document);
   if (schemaErrors.length > 0) return failed(schemaErrors);
-  const document = /** @type {SnapshotDocument} */ (parsed);
+  const document = migrated.document;
 
   /** @type {ProjectScene[]} */
   const scenes = [];
@@ -537,6 +585,25 @@ export function loadRenderSnapshot(directory) {
     }
   }
 
+  if (document.pen !== null) {
+    const penPath = join(root, ...document.pen.file.split('/'));
+    if (!existsSync(penPath)) {
+      return failed([{
+        code: 'pen.missing',
+        path: '/pen/file',
+        message: `Required pen "${document.pen.id}" is missing from the snapshot.`,
+      }]);
+    }
+    const digest = createHash('sha256').update(readFileSync(penPath)).digest('hex');
+    if (digest !== document.pen.sha256) {
+      return failed([{
+        code: 'pen.changed',
+        path: '/pen/sha256',
+        message: `Pen "${document.pen.id}" no longer matches the frozen digest.`,
+      }]);
+    }
+  }
+
   return {
     ok: true,
     snapshot: deepFreeze({
@@ -555,9 +622,10 @@ export function loadRenderSnapshot(directory) {
  * @param {ReadonlyArray<FontPin>} fonts
  * @param {EngineIdentity} engine
  * @param {ExportSettings} exportSettings
+ * @param {PenPin | null} [pen]
  * @returns {InputIdentities}
  */
-export function buildInputIdentities(scenes, narration, fonts, engine, exportSettings) {
+export function buildInputIdentities(scenes, narration, fonts, engine, exportSettings, pen = null) {
   return Object.freeze({
     scenes: Object.freeze(scenes.map((scene) => Object.freeze({
       id: scene.id,
@@ -571,6 +639,7 @@ export function buildInputIdentities(scenes, narration, fonts, engine, exportSet
     }))),
     narrationSha256: narration === null ? null : narration.sha256,
     fontsSha256: sha256Text(JSON.stringify(fonts)),
+    penSha256: pen === null ? null : pen.sha256,
     engine,
     export: exportSettings,
   });

@@ -11,13 +11,14 @@ export {
   isFrameAligned,
 } from './cues.js';
 export { importNarration } from './narration.js';
-export { ProjectPreview } from './preview.js';
+export { ProjectPreview, openProjectPreview } from './preview.js';
+export { migrateSnapshotDocument, SNAPSHOT_MIGRATIONS } from './snapshot-migrate.js';
 export { createProject, loadProject, saveProject, reviseProjectScene, remasterScene } from './io.js';
 export { ProjectSession, PROJECT_EMPTY_MESSAGE, summarizeProject } from './session.js';
 export {
   SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_FILE, SNAPSHOT_KIND, SNAPSHOT_FONTS_DIR,
-  SNAPSHOT_SCENES_DIR, SNAPSHOT_NARRATION_DIR, SNAPSHOT_LIMITS, DEFAULT_EXPORT_SETTINGS,
-  validateSnapshotDocument, isSafeSnapshotPath,
+  SNAPSHOT_SCENES_DIR, SNAPSHOT_NARRATION_DIR, SNAPSHOT_PEN_DIR, SNAPSHOT_LIMITS,
+  DEFAULT_EXPORT_SETTINGS, validateSnapshotDocument, isSafeSnapshotPath,
 } from './snapshot-schema.js';
 export {
   engineIdentity, preflightFreeze, freezeRenderSnapshot, loadRenderSnapshot,
@@ -26,8 +27,8 @@ export {
 export {
   DECODED_FRAME_MAX_CHANNEL_DELTA, DECODED_FRAME_MAX_MEAN_ABS_ERROR,
   composeExportFrame, cueProjectFrame, exportFrameCount, fitToExportSize,
-  measureDecodedTolerance, rawFrameSha256, resolveSceneFrame, scaleNearest,
-  snapshotMixPlan,
+  measureDecodedTolerance, penForSnapshot, rawFrameSha256, resolveSceneFrame,
+  scaleNearest, snapshotMixPlan,
 } from './export-compose.js';
 export { exportNarratedMp4, exportSnapshotDirectory, decodeMp4FrameRgb } from './export-mp4.js';
 export { resolveBinary, probeMedia } from './export-ffmpeg.js';

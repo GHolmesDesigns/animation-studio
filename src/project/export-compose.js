@@ -5,7 +5,10 @@
 // local frame, and 1080p scale so preview and export stay on one frame source.
 
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadLayerRasters } from '../scene/layer-rasters.js';
+import { decodePng } from '../scene/png-decode.js';
 import { BACKGROUND, createTarget, renderFrame } from '../scene/render-frame.js';
 import { mixPlan } from '../scene/mix-plan.js';
 import { TICKS_PER_FRAME, ticksToFrame } from '../scene/timeline.js';
@@ -17,6 +20,8 @@ export const DECODED_FRAME_MAX_CHANNEL_DELTA = 48;
 
 /** @type {WeakMap<object, ReadonlyMap<string, import('../scene/layer-rasters.js').LayerRaster>>} */
 const LAYER_RASTER_CACHE = new WeakMap();
+/** @type {WeakMap<object, import('../scene/pen.js').PenSprite | null>} */
+const PEN_CACHE = new WeakMap();
 
 /**
  * Load (and cache) layer rasters for a project scene entry.
@@ -28,6 +33,58 @@ function layerRastersForScene(entry) {
   const rasters = loadLayerRasters(entry.scene);
   LAYER_RASTER_CACHE.set(entry, rasters);
   return rasters;
+}
+
+/**
+ * Load the frozen pen sprite for a snapshot (null when the cut has no pen).
+ * Reads the pinned PNG under the snapshot folder — never the repository default.
+ * @param {RenderSnapshot} snapshot
+ * @returns {import('../scene/pen.js').PenSprite | null}
+ */
+export function penForSnapshot(snapshot) {
+  if (PEN_CACHE.has(snapshot)) {
+    return /** @type {import('../scene/pen.js').PenSprite | null} */ (PEN_CACHE.get(snapshot));
+  }
+  const pin = snapshot.document.pen;
+  if (pin === null) {
+    PEN_CACHE.set(snapshot, null);
+    return null;
+  }
+  const bytes = readFileSync(join(snapshot.directory, ...pin.file.split('/')));
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  if (digest !== pin.sha256) {
+    throw new Error(`Frozen pen "${pin.id}" digest mismatch.`);
+  }
+  const bitmap = decodePng(bytes);
+  if (pin.tipAnchor.x < 0 || pin.tipAnchor.y < 0
+    || pin.tipAnchor.x >= bitmap.width || pin.tipAnchor.y >= bitmap.height) {
+    throw new Error(`Frozen pen "${pin.id}" tip anchor lies outside the sprite.`);
+  }
+  /** @type {import('../scene/pen.js').PenSprite} */
+  const pen = Object.freeze({
+    id: pin.id,
+    file: pin.file,
+    sha256: digest,
+    width: bitmap.width,
+    height: bitmap.height,
+    data: bitmap.channels === 4
+      ? bitmap.data
+      : (() => {
+        const out = new Uint8Array(bitmap.width * bitmap.height * 4);
+        for (let i = 0, p = 0; i < bitmap.data.length; i += 3, p += 4) {
+          out[p] = bitmap.data[i];
+          out[p + 1] = bitmap.data[i + 1];
+          out[p + 2] = bitmap.data[i + 2];
+          out[p + 3] = 255;
+        }
+        return out;
+      })(),
+    tipAnchor: Object.freeze({ ...pin.tipAnchor }),
+    rest: Object.freeze({ ...pin.rest }),
+    liftOffset: Object.freeze({ ...pin.liftOffset }),
+  });
+  PEN_CACHE.set(snapshot, pen);
+  return pen;
 }
 
 /**
@@ -205,6 +262,7 @@ export function composeExportFrame(snapshot, projectFrame) {
     resolved.scene.timeline,
     local,
     layerRastersForScene(resolved.scene),
+    penForSnapshot(snapshot),
   );
   return {
     projectFrame,

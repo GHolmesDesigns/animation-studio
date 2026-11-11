@@ -1,0 +1,310 @@
+// @ts-check
+// Drawing pen sprite: tip placement, lift travel, and asset load (decision 0021).
+//
+// One pen per render. When omitted from renderFrame, pixels match the pre-pen
+// engine. Tip, lift, and rest motion use only +, -, *, / so frames stay
+// deterministic. AN-03's hand set stays deferred.
+
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { decodePng } from './png-decode.js';
+import {
+  PEN_LIFT_TICKS, assertFrame, drawnLength, frameToTicks, strokePortion,
+} from './timeline.js';
+
+/** Fixed canvas-pixel lift above the paper while the pen travels between strokes. */
+export const PEN_LIFT_OFFSET_Y = -12;
+
+/** Default repository pen (placeholder marker). Production asset is separate. */
+export const DEFAULT_PEN_ID = 'placeholder-marker';
+export const DEFAULT_PEN_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  'assets',
+  'pen',
+);
+export const DEFAULT_PEN_MANIFEST = join(DEFAULT_PEN_DIR, `${DEFAULT_PEN_ID}.json`);
+
+/**
+ * @typedef {{ code: string, path: string, message: string }} PenError
+ * @typedef {{
+ *   id: string,
+ *   file: string,
+ *   sha256: string,
+ *   width: number,
+ *   height: number,
+ *   data: Uint8Array,
+ *   tipAnchor: { x: number, y: number },
+ *   rest: { x: number, y: number },
+ *   liftOffset: { x: number, y: number },
+ * }} PenSprite
+ * @typedef {{
+ *   visible: false,
+ * } | {
+ *   visible: true,
+ *   x: number,
+ *   y: number,
+ *   lifted: boolean,
+ *   pathId?: string,
+ * }} PenPlacement
+ */
+
+/**
+ * Tip position for compositing at `frame`, or hidden.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {number} frame
+ * @param {Pick<PenSprite, 'rest' | 'liftOffset'>} pen
+ * @returns {PenPlacement}
+ */
+export function penPlacement(timeline, frame, pen) {
+  assertFrame(timeline, frame);
+  const strokes = timeline.strokes;
+  if (strokes.length === 0) return { visible: false };
+  // Final frame always matches the approved still with no pen.
+  if (frame >= timeline.durationFrames) return { visible: false };
+
+  const ticks = frameToTicks(frame);
+  const first = strokes[0];
+  const last = strokes[strokes.length - 1];
+  const lift = pen.liftOffset;
+
+  const active = strokes.findIndex((s) => ticks >= s.startTicks && ticks < s.endTicks);
+  if (active >= 0) {
+    const s = strokes[active];
+    const portion = strokePortion(s, drawnLength(s, ticks));
+    const tip = portion[portion.length - 1];
+    return { visible: true, x: tip[0], y: tip[1], lifted: false, pathId: s.pathId };
+  }
+
+  if (ticks < first.startTicks) {
+    const gap = first.startTicks;
+    const windowStart = Math.max(0, first.startTicks - PEN_LIFT_TICKS);
+    if (ticks < windowStart || gap === 0) return { visible: false };
+    const start = strokePoint(first, 0);
+    const t = (ticks - windowStart) / (first.startTicks - windowStart);
+    return {
+      visible: true,
+      x: pen.rest.x + (start[0] - pen.rest.x) * t + lift.x,
+      y: pen.rest.y + (start[1] - pen.rest.y) * t + lift.y,
+      lifted: true,
+    };
+  }
+
+  for (let i = 0; i < strokes.length - 1; i += 1) {
+    const a = strokes[i];
+    const b = strokes[i + 1];
+    if (ticks < a.endTicks || ticks >= b.startTicks) continue;
+    const from = strokePoint(a, a.lengthPx);
+    const to = strokePoint(b, 0);
+    const span = b.startTicks - a.endTicks;
+    const t = span === 0 ? 1 : (ticks - a.endTicks) / span;
+    return {
+      visible: true,
+      x: from[0] + (to[0] - from[0]) * t + lift.x,
+      y: from[1] + (to[1] - from[1]) * t + lift.y,
+      lifted: true,
+    };
+  }
+
+  // After the last stroke (final frame and any end hold) the pen is off-screen
+  // so the still matches the approved art. Exit travel to rest is instantaneous
+  // here; C025 owns timing windows if a visible exit path is added later.
+  if (ticks >= last.endTicks) return { visible: false };
+
+  return { visible: false };
+}
+
+/**
+ * Load and validate a pen sprite from a manifest beside its PNG.
+ * Refuses missing files, unsupported PNGs, and tip anchors outside the sprite.
+ * @param {string} manifestPath
+ * @returns {{ ok: true, pen: PenSprite } | { ok: false, errors: PenError[] }}
+ */
+export function loadPenAsset(manifestPath) {
+  if (!existsSync(manifestPath)) {
+    return failed([{
+      code: 'pen.missing',
+      path: '/pen',
+      message: `Pen manifest "${manifestPath}" is missing.`,
+    }]);
+  }
+
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } catch {
+    return failed([{
+      code: 'pen.unsupported',
+      path: '/pen',
+      message: 'Pen manifest is not valid JSON.',
+    }]);
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return failed([{
+      code: 'pen.unsupported',
+      path: '/pen',
+      message: 'Pen manifest must be a JSON object.',
+    }]);
+  }
+
+  const id = typeof raw.id === 'string' ? raw.id : '';
+  const file = typeof raw.file === 'string' ? raw.file : '';
+  if (!id || !file) {
+    return failed([{
+      code: 'pen.unsupported',
+      path: '/pen',
+      message: 'Pen manifest needs id and file.',
+    }]);
+  }
+
+  const tip = readPoint(raw.tipAnchor);
+  const rest = readPoint(raw.rest);
+  if (!tip || !rest) {
+    return failed([{
+      code: 'pen.unsupported',
+      path: '/pen',
+      message: 'Pen manifest needs tipAnchor and rest as {x, y} numbers.',
+    }]);
+  }
+
+  const liftOffset = readPoint(raw.liftOffset) ?? { x: 0, y: PEN_LIFT_OFFSET_Y };
+  const pngPath = join(dirname(manifestPath), ...file.split('/'));
+  if (!existsSync(pngPath)) {
+    return failed([{
+      code: 'pen.missing',
+      path: '/pen/file',
+      message: `Pen image "${file}" is missing.`,
+    }]);
+  }
+
+  const bytes = readFileSync(pngPath);
+  /** @type {import('./png-decode.js').Bitmap} */
+  let bitmap;
+  try {
+    bitmap = decodePng(bytes);
+  } catch (e) {
+    return failed([{
+      code: 'pen.unsupported',
+      path: '/pen/file',
+      message: `Pen image is not a supported PNG (${/** @type {Error} */ (e).message}).`,
+    }]);
+  }
+
+  if (tip.x < 0 || tip.y < 0 || tip.x >= bitmap.width || tip.y >= bitmap.height) {
+    return failed([{
+      code: 'pen.anchor-outside',
+      path: '/pen/tipAnchor',
+      message: `Pen tip anchor (${tip.x}, ${tip.y}) lies outside the ${bitmap.width}×${bitmap.height} sprite.`,
+    }]);
+  }
+
+  return {
+    ok: true,
+    pen: Object.freeze({
+      id,
+      file,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      width: bitmap.width,
+      height: bitmap.height,
+      data: toRgba(bitmap),
+      tipAnchor: Object.freeze({ ...tip }),
+      rest: Object.freeze({ ...rest }),
+      liftOffset: Object.freeze({ ...liftOffset }),
+    }),
+  };
+}
+
+/**
+ * Load the repository default pen. Throws only on programmer error; callers that
+ * must leave an open project unchanged should use loadPenAsset and check `ok`.
+ * @returns {PenSprite}
+ */
+export function loadDefaultPen() {
+  const loaded = loadPenAsset(DEFAULT_PEN_MANIFEST);
+  if (!loaded.ok) {
+    throw new Error(loaded.errors.map((e) => e.message).join('; '));
+  }
+  return loaded.pen;
+}
+
+/**
+ * Alpha-composite the pen sprite onto `target` so the tip anchor sits on the tip.
+ * @param {{ width: number, height: number, data: Uint8Array }} target
+ * @param {PenSprite} pen
+ * @param {PenPlacement} placement
+ */
+export function compositePen(target, pen, placement) {
+  if (!placement.visible) return;
+  const ox = Math.round(placement.x - pen.tipAnchor.x);
+  const oy = Math.round(placement.y - pen.tipAnchor.y);
+  const { data: src, width: bw, height: bh } = pen;
+  const { data: dst, width: tw, height: th } = target;
+  for (let y = 0; y < bh; y += 1) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= th) continue;
+    for (let x = 0; x < bw; x += 1) {
+      const tx = ox + x;
+      if (tx < 0 || tx >= tw) continue;
+      const si = (y * bw + x) * 4;
+      const a = src[si + 3];
+      if (a === 0) continue;
+      const di = (ty * tw + tx) * 4;
+      if (a === 255) {
+        dst[di] = src[si];
+        dst[di + 1] = src[si + 1];
+        dst[di + 2] = src[si + 2];
+        dst[di + 3] = 255;
+        continue;
+      }
+      const alpha = a / 255;
+      const inv = 1 - alpha;
+      dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
+      dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
+      dst[di + 2] = Math.round(src[si + 2] * alpha + dst[di + 2] * inv);
+      dst[di + 3] = 255;
+    }
+  }
+}
+
+/**
+ * @param {import('./timeline.js').Stroke} stroke
+ * @param {number} length
+ * @returns {[number, number]}
+ */
+function strokePoint(stroke, length) {
+  const portion = strokePortion(stroke, length);
+  const tip = portion[portion.length - 1];
+  return [tip[0], tip[1]];
+}
+
+/** @param {unknown} value @returns {{ x: number, y: number } | null} */
+function readPoint(value) {
+  if (typeof value !== 'object' || value === null) return null;
+  const x = /** @type {{ x?: unknown }} */ (value).x;
+  const y = /** @type {{ y?: unknown }} */ (value).y;
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+    return null;
+  }
+  return { x, y };
+}
+
+/** @param {import('./png-decode.js').Bitmap} bitmap */
+function toRgba(bitmap) {
+  if (bitmap.channels === 4) return bitmap.data;
+  const out = new Uint8Array(bitmap.width * bitmap.height * 4);
+  for (let i = 0, p = 0; i < bitmap.data.length; i += 3, p += 4) {
+    out[p] = bitmap.data[i];
+    out[p + 1] = bitmap.data[i + 1];
+    out[p + 2] = bitmap.data[i + 2];
+    out[p + 3] = 255;
+  }
+  return out;
+}
+
+/** @param {PenError[]} errors */
+function failed(errors) {
+  return /** @type {{ ok: false, errors: PenError[] }} */ ({ ok: false, errors });
+}

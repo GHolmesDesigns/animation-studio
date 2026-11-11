@@ -4,12 +4,13 @@
 // A snapshot is external input on load: nothing here trusts its shape.
 // Validation is pure and collects every problem it can find.
 
-export const SNAPSHOT_SCHEMA_VERSION = 1;
+export const SNAPSHOT_SCHEMA_VERSION = 2;
 export const SNAPSHOT_FILE = 'snapshot.json';
 export const SNAPSHOT_KIND = 'animation-studio-render-snapshot';
 export const SNAPSHOT_FONTS_DIR = 'fonts';
 export const SNAPSHOT_SCENES_DIR = 'scenes';
 export const SNAPSHOT_NARRATION_DIR = 'narration';
+export const SNAPSHOT_PEN_DIR = 'pen';
 
 export const SNAPSHOT_LIMITS = Object.freeze({
   documentBytes: 4 * 1024 * 1024,
@@ -43,6 +44,14 @@ const TICKS_PER_FRAME = 20;
  * }} ExportSettings
  * @typedef {{ id: string, file: string, sha256: string, family: string }} FontPin
  * @typedef {{
+ *   id: string,
+ *   file: string,
+ *   sha256: string,
+ *   tipAnchor: { x: number, y: number },
+ *   rest: { x: number, y: number },
+ *   liftOffset: { x: number, y: number },
+ * }} PenPin
+ * @typedef {{
  *   name: string,
  *   version: string,
  *   modules: { resolveTimeline: string, renderFrame: string, mixPlan: string },
@@ -60,6 +69,7 @@ const TICKS_PER_FRAME = 20;
  *   }>,
  *   narrationSha256: string | null,
  *   fontsSha256: string,
+ *   penSha256: string | null,
  *   engine: EngineIdentity,
  *   export: ExportSettings,
  * }} InputIdentities
@@ -85,6 +95,7 @@ const TICKS_PER_FRAME = 20;
  *   projectSchemaVersion: number,
  *   engine: EngineIdentity,
  *   fonts: ReadonlyArray<FontPin>,
+ *   pen: PenPin | null,
  *   export: ExportSettings,
  *   narration: NarrationRef | null,
  *   scenes: ReadonlyArray<SnapshotSceneRef>,
@@ -135,7 +146,7 @@ export function validateSnapshotDocument(document) {
   }
   if (document.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
     fail('schema.unsupported-version', '/schemaVersion',
-      `Unsupported snapshot schemaVersion ${JSON.stringify(document.schemaVersion)}; this studio opens version ${SNAPSHOT_SCHEMA_VERSION}.`);
+      `Unsupported snapshot schemaVersion ${JSON.stringify(document.schemaVersion)}; this studio opens version ${SNAPSHOT_SCHEMA_VERSION} (migrate v1 with migrateSnapshotDocument).`);
     return errors;
   }
 
@@ -156,6 +167,7 @@ export function validateSnapshotDocument(document) {
   validateEngine(document.engine, fail);
   validateExport(document.export, fail);
   validateFonts(document.fonts, fail);
+  validatePen(document.pen, fail);
   validateNarration(document.narration, fail);
 
   if (!Array.isArray(document.scenes) || document.scenes.length === 0) {
@@ -469,10 +481,45 @@ function validateInputIdentities(identities, fail) {
   if (typeof identities.fontsSha256 !== 'string' || !SHA256.test(identities.fontsSha256)) {
     fail('field.invalid', '/inputIdentities/fontsSha256', 'fontsSha256 must be a lowercase SHA-256 hex digest.');
   }
+  if (identities.penSha256 !== null
+    && (typeof identities.penSha256 !== 'string' || !SHA256.test(identities.penSha256))) {
+    fail('field.invalid', '/inputIdentities/penSha256', 'penSha256 must be null or a SHA-256 digest.');
+  }
   validateEngine(identities.engine, (code, path, message) => {
     fail(code, path.replace('/engine', '/inputIdentities/engine'), message);
   });
   validateExport(identities.export, (code, path, message) => {
     fail(code, path.replace('/export', '/inputIdentities/export'), message);
   });
+}
+
+/**
+ * @param {unknown} pen
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validatePen(pen, fail) {
+  if (pen === null) return;
+  if (!isObject(pen)) {
+    fail('pen.invalid', '/pen', 'pen must be null or an object.');
+    return;
+  }
+  if (typeof pen.id !== 'string' || !ID.test(pen.id)) {
+    fail('pen.invalid', '/pen/id', 'pen id must be a stable identifier.');
+  }
+  if (typeof pen.file !== 'string' || !isSafeSnapshotPath(pen.file)
+    || !String(pen.file).startsWith(`${SNAPSHOT_PEN_DIR}/`)) {
+    fail('pen.invalid', '/pen/file', `pen.file must be a relative path under "${SNAPSHOT_PEN_DIR}/".`);
+  }
+  if (typeof pen.sha256 !== 'string' || !SHA256.test(pen.sha256)) {
+    fail('pen.invalid', '/pen/sha256', 'pen.sha256 must be a lowercase SHA-256 hex digest.');
+  }
+  for (const key of /** @type {const} */ (['tipAnchor', 'rest', 'liftOffset'])) {
+    if (!isObject(pen[key])
+      || typeof /** @type {Record<string, unknown>} */ (pen[key]).x !== 'number'
+      || typeof /** @type {Record<string, unknown>} */ (pen[key]).y !== 'number'
+      || !Number.isFinite(/** @type {number} */ (/** @type {Record<string, unknown>} */ (pen[key]).x))
+      || !Number.isFinite(/** @type {number} */ (/** @type {Record<string, unknown>} */ (pen[key]).y))) {
+      fail('pen.invalid', `/pen/${key}`, `${key} must be {x, y} finite numbers.`);
+    }
+  }
 }

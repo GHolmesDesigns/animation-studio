@@ -1,0 +1,16 @@
+{
+  "id": "placeholder-marker",
+  "file": "placeholder-marker.png",
+  "tipAnchor": {
+    "x": 8,
+    "y": 30
+  },
+  "rest": {
+    "x": -40,
+    "y": -40
+  },
+  "liftOffset": {
+    "x": 0,
+    "y": -12
+  }
+}

@@ -1,5 +1,5 @@
 // @ts-check
-// Draws one frame of a prepared scene (decision records 0005, 0015 and 0020).
+// Draws one frame of a prepared scene (decision records 0005, 0015, 0020, 0021).
 //
 // A software rasterizer with no dependencies and no clock or randomness, so the
 // same timeline, frame, and optional layer rasters give the same bytes
@@ -12,6 +12,7 @@ import {
   fillAreaClipMask,
   uncoveredMask,
 } from './fill-sweep.js';
+import { compositePen, penPlacement } from './pen.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
 
 /** Opaque white paper behind the strokes. */
@@ -29,6 +30,7 @@ const NO_OPAQUE_STACK = 255;
 /**
  * @typedef {{ width: number, height: number, data: Uint8Array }} Target
  * @typedef {import('./layer-rasters.js').LayerRaster} LayerRaster
+ * @typedef {import('./pen.js').PenSprite} PenSprite
  */
 
 /**
@@ -48,15 +50,18 @@ export function createTarget(width, height) {
  * (decision 0005). With layer rasters (decision 0015 / 0020), completed layers
  * show their whole PNG; incomplete layers reveal the PNG only under a round
  * brush swept along the drawn portion of their paths. Lower-layer pixels are
- * omitted wherever an upper layer is fully opaque in the final still.
+ * omitted wherever an upper layer is fully opaque in the final still. When a pen
+ * sprite is supplied it composites last (decision 0021); omitting it keeps
+ * bytes identical to the pre-pen engine.
  *
  * @param {Target} target RGBA, same size as the scene canvas
  * @param {import('./timeline.js').Timeline} timeline
  * @param {number} frame integer from 0 to timeline.durationFrames
  * @param {ReadonlyMap<string, LayerRaster> | null} [layerRasters]
+ * @param {PenSprite | null} [pen]
  * @returns {Target}
  */
-export function renderFrame(target, timeline, frame, layerRasters = null) {
+export function renderFrame(target, timeline, frame, layerRasters = null, pen = null) {
   assertFrame(timeline, frame);
   const { width, height } = timeline.canvas;
   if (target.width !== width || target.height !== height || target.data.length !== width * height * 4) {
@@ -68,22 +73,25 @@ export function renderFrame(target, timeline, frame, layerRasters = null) {
   const ticks = frameToTicks(frame);
   if (layerRasters === null || layerRasters.size === 0) {
     paintStrokeOnly(target, timeline, ticks);
-    return target;
+  } else {
+    const order = orderedLayerIds(timeline, layerRasters);
+    const occlusion = occlusionMapsFor(width, height, order, layerRasters);
+    for (const layerId of order) {
+      const raster = layerRasters.get(layerId);
+      if (!raster) {
+        paintLayerStrokes(target, timeline, layerId, ticks);
+        continue;
+      }
+      if (layerComplete(timeline, layerId, ticks)) {
+        blitLayerRasterVisible(target, raster, occlusion.visible.get(layerId));
+      } else {
+        revealLayerUnderBrush(target, timeline, layerId, ticks, raster, occlusion.top);
+      }
+    }
   }
 
-  const order = orderedLayerIds(timeline, layerRasters);
-  const occlusion = occlusionMapsFor(width, height, order, layerRasters);
-  for (const layerId of order) {
-    const raster = layerRasters.get(layerId);
-    if (!raster) {
-      paintLayerStrokes(target, timeline, layerId, ticks);
-      continue;
-    }
-    if (layerComplete(timeline, layerId, ticks)) {
-      blitLayerRasterVisible(target, raster, occlusion.visible.get(layerId));
-    } else {
-      revealLayerUnderBrush(target, timeline, layerId, ticks, raster, occlusion.top);
-    }
+  if (pen !== null) {
+    compositePen(target, pen, penPlacement(timeline, frame, pen));
   }
   return target;
 }
@@ -162,13 +170,15 @@ function buildVisiblePairs(width, height, raster, topOpaque) {
  * @param {import('./timeline.js').Timeline} timeline
  * @param {number} frame
  * @param {ReadonlyMap<string, LayerRaster> | null} [layerRasters]
+ * @param {PenSprite | null} [pen]
  */
-export function renderFrameToBitmap(timeline, frame, layerRasters = null) {
+export function renderFrameToBitmap(timeline, frame, layerRasters = null, pen = null) {
   return renderFrame(
     createTarget(timeline.canvas.width, timeline.canvas.height),
     timeline,
     frame,
     layerRasters,
+    pen,
   );
 }
 

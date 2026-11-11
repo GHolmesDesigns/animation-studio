@@ -15,6 +15,7 @@ export const PREVIEW_EMPTY_MESSAGE = 'No scene is open to preview. Open a prepar
  *
  * Layer-raster reveal (decision 0015) is opt-in via `session.layerRastersFor(scene)`.
  * Mechanics tests that omit it keep the stroke-only path from decision 0005.
+ * Pen compositing (decision 0021) is opt-in via `session.penFor(scene)`.
  */
 export class ScenePlayer {
   #session;
@@ -24,12 +25,14 @@ export class ScenePlayer {
   #timeline = null;
   /** @type {ReadonlyMap<string, import('./layer-rasters.js').LayerRaster> | null} */
   #layerRasters = null;
+  /** @type {import('./pen.js').PenSprite | null} */
+  #pen = null;
   /** @type {object | null} */
   #lineage = null;
   #ticks = 0;
   #playing = false;
 
-  /** @param {{ scene: import('./import-prepared-scene.js').Scene | null, lineage?: object, layerRastersFor?: (scene: import('./import-prepared-scene.js').Scene) => ReadonlyMap<string, import('./layer-rasters.js').LayerRaster> | null, timelineFor?: (scene: import('./import-prepared-scene.js').Scene) => import('./timeline.js').Timeline }} session a SceneSession, or an editor whose scene changes while the work stays the same */
+  /** @param {{ scene: import('./import-prepared-scene.js').Scene | null, lineage?: object, layerRastersFor?: (scene: import('./import-prepared-scene.js').Scene) => ReadonlyMap<string, import('./layer-rasters.js').LayerRaster> | null, penFor?: (scene: import('./import-prepared-scene.js').Scene) => import('./pen.js').PenSprite | null, timelineFor?: (scene: import('./import-prepared-scene.js').Scene) => import('./timeline.js').Timeline }} session a SceneSession, or an editor whose scene changes while the work stays the same */
   constructor(session) {
     this.#session = session;
   }
@@ -57,6 +60,9 @@ export class ScenePlayer {
     this.#layerRasters = scene === null || typeof this.#session.layerRastersFor !== 'function'
       ? null
       : this.#session.layerRastersFor(scene);
+    this.#pen = scene === null || typeof this.#session.penFor !== 'function'
+      ? null
+      : this.#session.penFor(scene);
     if (sameWork && this.#timeline !== null) {
       this.#ticks = Math.min(this.#ticks, this.#timeline.durationTicks);
       if (this.#ticks >= this.#timeline.durationTicks) this.#playing = false;
@@ -169,6 +175,6 @@ export class ScenePlayer {
   render() {
     this.#sync();
     if (this.#timeline === null) return null;
-    return renderFrameToBitmap(this.#timeline, ticksToFrame(this.#ticks), this.#layerRasters);
+    return renderFrameToBitmap(this.#timeline, ticksToFrame(this.#ticks), this.#layerRasters, this.#pen);
   }
 }
