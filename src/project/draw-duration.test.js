@@ -8,10 +8,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  TICKS_PER_FRAME, importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
+  PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, TICKS_PER_FRAME,
+  importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
 } from '../scene/index.js';
 import { encodePng } from '../scene/testing/png-encode.js';
 import { buildPcmWav } from '../scene/wav.js';
+import { liftAndJumpMetrics, penTipSpeedsPxPerSec } from '../motion-report/timeline-metrics.js';
+import { loadDefaultPen } from '../scene/pen.js';
 import {
   PROJECT_FILE, PROJECT_SCHEMA_VERSION, ProjectPreview, ProjectSession,
   composeExportFrame, createProject, fitSceneDrawWindow, loadProject,
@@ -19,7 +23,7 @@ import {
   saveProject, setObjectDrawDuration, setSceneCue, setSceneHold,
 } from './index.js';
 import {
-  FILL_TIME_CAP, scheduleObjectDrawing,
+  FILL_TIME_CAP, pacedLiftTicks, scheduleObjectDrawing, schedulePacedDrawing,
 } from './draw-duration.js';
 import {
   NEW_PIXEL_ABS_MAX, NEW_PIXEL_SHARE_MAX, belowNewPixelThreshold,
@@ -127,8 +131,9 @@ test('fitting three objects ends the last stroke at or before the window and kee
   assert.equal(beforeOrder.length, 3);
 
   const windowTicks = 120 * TICKS_PER_FRAME;
-  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', windowTicks);
+  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', windowTicks, { mode: 'compressed' });
   assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+  assert.equal(fitted.mode, 'compressed');
   const entry = fitted.project.scenes[0];
   const afterOrder = entry.objectCues
     .slice()
@@ -182,7 +187,7 @@ test('the default fit window is the gap before the next cue, minus the end hold'
   assert.equal(cued.ok, true, JSON.stringify(cued.errors));
   const held = setSceneHold(cued.project, 'scn_intro', 10 * TICKS_PER_FRAME);
   assert.equal(held.ok, true, JSON.stringify(held.errors));
-  const fitted = fitSceneDrawWindow(held.project, 'scn_intro');
+  const fitted = fitSceneDrawWindow(held.project, 'scn_intro', undefined, { mode: 'compressed' });
   assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
   assert.equal(fitted.windowTicks, 190 * TICKS_PER_FRAME);
   const last = Math.max(...fitted.project.scenes[0].timing.strokes.map((stroke) => stroke.endTicks));
@@ -206,14 +211,14 @@ test('a duration or window that is too short is refused and the timing stays', (
   assert.match(short.errors[0].message, /2 ticks/);
   assert.equal(session.project, before);
 
-  const zero = session.fitSceneDrawWindow('scn_intro', 0);
+  const zero = session.fitSceneDrawWindow('scn_intro', 0, { mode: 'compressed' });
   assert.equal(zero.ok, false);
   assert.equal(zero.errors[0].code, 'duration.too-short');
   assert.equal(zero.errors[0].minimumTicks, 5);
   assert.match(zero.errors[0].message, /5 ticks/);
   assert.equal(session.project, before);
 
-  const negative = session.fitSceneDrawWindow('scn_intro', -TICKS_PER_FRAME);
+  const negative = session.fitSceneDrawWindow('scn_intro', -TICKS_PER_FRAME, { mode: 'compressed' });
   assert.equal(negative.ok, false);
   assert.equal(negative.errors[0].code, 'duration.too-short');
   assert.match(negative.errors[0].message, /5 ticks/);
@@ -305,7 +310,7 @@ test('preview frame N and export frame N of a fitted scene share one raw frame h
     const wav = join(dir, 'voice.wav');
     writeFileSync(wav, buildPcmWav({ durationTicks: 400 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
     assert.equal(session.importNarration(wav).ok, true);
-    assert.equal(session.fitSceneDrawWindow('scn_intro', 90 * TICKS_PER_FRAME).ok, true);
+    assert.equal(session.fitSceneDrawWindow('scn_intro', 90 * TICKS_PER_FRAME, { mode: 'compressed' }).ok, true);
     assert.equal(session.save(dir).ok, true);
     const project = session.project;
     assert.ok(project);
@@ -609,7 +614,7 @@ test('re-fitting changes only stroke ticks; draw order and path geometry stay th
   const beforeOrder = [...before.scene.drawOrder];
   const beforeStack = before.scene.layers.map((l) => [l.id, l.stackIndex]);
 
-  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', 90 * TICKS_PER_FRAME);
+  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', 90 * TICKS_PER_FRAME, { mode: 'compressed' });
   assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
   const after = fitted.project.scenes[0];
   assert.deepEqual(after.scene.drawOrder, beforeOrder);
@@ -807,3 +812,187 @@ function writeInkFillScene(parent, opts) {
   assert.equal(imported.ok, true, JSON.stringify(imported.errors));
   return remasterScene(imported.scene, 'scn_obj', 'Object');
 }
+
+test('paced fit finishes inside the 30–65% band and holds the finished picture', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_paced', 'Paced', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const windowTicks = 300 * TICKS_PER_FRAME;
+  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', windowTicks);
+  assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+  assert.equal(fitted.mode, 'paced');
+  assert.ok(fitted.drawingTicks !== undefined);
+  const drawingTicks = /** @type {number} */ (fitted.drawingTicks);
+  const share = drawingTicks / windowTicks;
+  assert.ok(share >= PACED_DRAWING_SHARE_MIN - 1e-9, `drawing share ${share}`);
+  assert.ok(share <= PACED_DRAWING_SHARE_MAX + 1e-9, `drawing share ${share}`);
+
+  const entry = fitted.project.scenes[0];
+  const last = Math.max(...entry.timing.strokes.map((s) => s.endTicks));
+  assert.ok(last <= drawingTicks + TICKS_PER_FRAME, `last ${last} drawing ${drawingTicks}`);
+  assert.equal(entry.timing.durationTicks, windowTicks);
+  assert.ok(entry.timing.durationTicks - last >= windowTicks - drawingTicks - TICKS_PER_FRAME);
+});
+
+test('paced fit keeps tip speed at or under the pace ceiling and lifts distant strokes for 2+ frames', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-lift-'));
+  try {
+    const near = pathOfLength(400, 40);
+    const far = pathOfLength(200, 200).map((pt) => /** @type {[number, number]} */ ([pt[0] + 400, pt[1]]));
+    const scene = writeInkPathsScene(dir, {
+      paths: [
+        { id: 'pth_ink', points: near },
+        { id: 'pth_ink2', points: far },
+      ],
+      canvas: { width: 800, height: 400 },
+    });
+    const created = createProject('prj_paced', 'Paced', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const windowTicks = 240 * TICKS_PER_FRAME;
+    const fitted = fitSceneDrawWindow(created.project, 'scn_obj', windowTicks);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const timeline = fitted.project.scenes[0].timeline;
+    const pen = loadDefaultPen();
+    const tipPen = pen.ok ? pen.pen : { rest: { x: 0, y: 0 }, liftOffset: { x: 0, y: -12 } };
+    const speeds = penTipSpeedsPxPerSec(timeline, tipPen);
+    assert.ok(speeds.length > 0);
+    assert.ok(
+      Math.max(...speeds) <= PACE_CEILING_PX_PER_SECOND + 1e-6,
+      `peak tip speed ${Math.max(...speeds)}`,
+    );
+    const jumps = liftAndJumpMetrics(timeline);
+    assert.equal(jumps.jumps.length, 0);
+    const longGap = jumps.lifts.find((lift) => lift.jumpPx > PACED_CHAIN_DISTANCE_PX);
+    assert.ok(longGap);
+    assert.ok(longGap.liftFrames >= PACED_MIN_LIFT_FRAMES, `lift ${longGap.liftFrames}`);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('nearby stroke starts chain with no lift under the paced rule', () => {
+  assert.equal(pacedLiftTicks([0, 0], [PACED_CHAIN_DISTANCE_PX, 0]), 0);
+  assert.equal(
+    pacedLiftTicks([0, 0], [PACED_CHAIN_DISTANCE_PX + 0.1, 0]),
+    PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME,
+  );
+  const scheduled = schedulePacedDrawing([
+    {
+      lengthPx: 100,
+      pass: 'ink',
+      start: [0, 0],
+      end: [100, 0],
+    },
+    {
+      lengthPx: 100,
+      pass: 'ink',
+      start: [105, 0],
+      end: [205, 0],
+    },
+  ], 80);
+  assert.equal(scheduled.ok, true);
+  if (!scheduled.ok) return;
+  assert.equal(scheduled.liftTicks[0], 0);
+  assert.equal(scheduled.spans[1].startTicks, scheduled.spans[0].endTicks);
+});
+
+test('a scene too dense for the paced ceiling is refused with named objects and unchanged ticks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-dense-'));
+  try {
+    // Zig-zag stays in x∈[10,310]; 80k px needs ~530 px of height at y0=40.
+    const scene = writeInkPathsScene(dir, {
+      paths: [{ id: 'pth_ink', points: pathOfLength(80_000, 40) }],
+      canvas: { width: 320, height: 600 },
+    });
+    const created = createProject('prj_dense', 'Dense', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const before = created.project.scenes[0].timing.strokes
+      .map((s) => [s.pathId, s.startTicks, s.endTicks]);
+    const windowTicks = 30 * TICKS_PER_FRAME;
+    const fitted = fitSceneDrawWindow(created.project, 'scn_obj', windowTicks);
+    assert.equal(fitted.ok, false);
+    assert.equal(fitted.errors[0].code, 'duration.too-dense');
+    assert.match(fitted.errors[0].message, /lyr_obj/);
+    assert.match(fitted.errors[0].message, /px needs/);
+    assert.match(fitted.errors[0].message, /s/);
+    assert.deepEqual(
+      created.project.scenes[0].timing.strokes.map((s) => [s.pathId, s.startTicks, s.endTicks]),
+      before,
+    );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('compressed fit still matches decision 0024 on the prepared-scene fixture', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const windowTicks = 90 * TICKS_PER_FRAME;
+  const a = fitSceneDrawWindow(created.project, 'scn_intro', windowTicks, { mode: 'compressed' });
+  const b = fitSceneDrawWindow(created.project, 'scn_intro', windowTicks, { mode: 'compressed' });
+  assert.equal(a.ok, true, JSON.stringify(a.errors));
+  assert.equal(b.ok, true, JSON.stringify(b.errors));
+  assert.deepEqual(
+    a.project.scenes[0].timing.strokes.map((s) => [s.pathId, s.startTicks, s.endTicks]),
+    b.project.scenes[0].timing.strokes.map((s) => [s.pathId, s.startTicks, s.endTicks]),
+  );
+  assert.equal(
+    a.project.scenes[0].objectCues.reduce((sum, cue) => sum + (cue.drawDurationTicks ?? 0), 0),
+    windowTicks,
+  );
+});
+
+test('null-duration objects keep the same frame hashes after the paced fit lands in the tree', () => {
+  const scene = fixtureScene();
+  const natural = resolveTimeline(scene);
+  const created = createProject('prj_null', 'Null', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  assert.ok(created.project.scenes[0].objectCues.every((cue) => cue.drawDurationTicks === null));
+  for (const frame of [0, 5, 12, natural.durationFrames]) {
+    assert.equal(
+      rawFrameSha256(renderFrameToBitmap(created.project.scenes[0].timeline, frame)),
+      rawFrameSha256(renderFrameToBitmap(natural, frame)),
+      `frame ${frame}`,
+    );
+  }
+});
+
+test('preview and export share one raw frame hash on a paced fixture scene', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-parity-'));
+  try {
+    const scene = fixtureScene();
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_paced', 'Paced', [{ scene, approval: approve(scene) }]).ok, true);
+    const wav = join(dir, 'voice.wav');
+    writeFileSync(wav, buildPcmWav({ durationTicks: 400 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
+    assert.equal(session.importNarration(wav).ok, true);
+    assert.equal(session.fitSceneDrawWindow('scn_intro', 180 * TICKS_PER_FRAME).ok, true);
+    assert.equal(session.save(dir).ok, true);
+    const project = session.project;
+    assert.ok(project);
+    const frozen = session.freeze('cut_paced');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+    const frame = 8;
+    const opened = openProjectPreview(project, 'scn_intro');
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const preview = opened.ok ? opened.preview : new ProjectPreview(project, 'scn_intro');
+    preview.seek(frame);
+    const previewBitmap = preview.render();
+    assert.ok(previewBitmap);
+    const exported = composeExportFrame(frozen.snapshot, frame);
+    assert.equal(rawFrameSha256(previewBitmap), rawFrameSha256(exported.source));
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('pacedDrawingBudget refuses above the 65% ceiling and slows to the 30% floor', async () => {
+  const { pacedDrawingBudget } = await import('./draw-duration.js');
+  const window = 1000;
+  const floor = pacedDrawingBudget(window, 100);
+  assert.equal(floor.ok, true);
+  if (floor.ok) assert.equal(floor.drawingTicks, Math.ceil(PACED_DRAWING_SHARE_MIN * window));
+  const refuse = pacedDrawingBudget(window, Math.floor(PACED_DRAWING_SHARE_MAX * window) + 1);
+  assert.equal(refuse.ok, false);
+});

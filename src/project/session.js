@@ -165,11 +165,14 @@ export class ProjectSession {
   /**
    * Fit a scene's objects into a drawing window. Omit the window to use the
    * gap before the next scene cue, minus this scene's end hold.
+   * Default mode is paced (readable pace, then hold); pass `{ mode: 'compressed' }`
+   * for the decision 0024 whole-window pack.
    * @param {string} sceneId
    * @param {number} [windowTicks]
+   * @param {{ mode?: 'paced' | 'compressed' }} [options]
    */
-  fitSceneDrawWindow(sceneId, windowTicks) {
-    return this.#editProject((project) => fitSceneDrawWindow(project, sceneId, windowTicks));
+  fitSceneDrawWindow(sceneId, windowTicks, options = {}) {
+    return this.#editProject((project) => fitSceneDrawWindow(project, sceneId, windowTicks, options));
   }
 
   /**

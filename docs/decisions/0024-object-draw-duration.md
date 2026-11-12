@@ -52,3 +52,16 @@ Card C041: after C035, scene 003 still stalled for 1.93 s on an ink path that re
 2. **Zero time below the threshold.** A path with fewer than `NEW_PIXEL_ABS_MAX` = 50 new pixels, or under `NEW_PIXEL_SHARE_MAX` = 0.02 of its brush footprint, receives weight 0, zero draw ticks (`endTicks === startTicks`), and is exempt from the one-tick minimum — the same zero-length handling as near-white fills (C035). Its share of the object's window goes to the remaining strokes by the existing length × pass-weight rule. Near-white fill classification still applies as an independent zero-time source.
 3. **Nothing removed.** Path order, draw order, path geometry, stacking, and the path's presence in the approved plan and timeline stay unchanged; only stroke ticks change. The measure runs when a duration or fit is applied, never per rendered frame.
 4. **Script.** `scripts/fit-draw-duration.mjs` prints, per object, how many paths received zero time and their total path length.
+
+## Addendum — Paced fit, then hold (C036)
+
+Date: 2026-11-12
+
+Card C036: decision 0024 §3 packs drawing across the whole narration window, so lifts shrink below one frame and tip travel exceeds the C034 pen-speed gate. Add a paced fit beside the compressed pack. `drawDurationTicks: null` keeps decision 0005 unchanged.
+
+1. **Pace source.** Drawing and lift travel use tip speed at most `PACE_CEILING_PX_PER_SECOND` = 5,700 px/s (the C034 p50 gate in `docs/pilot/motion-targets.md`). Constants live in `src/scene/timeline.js`.
+2. **Drawing band.** Paced fit draws for at least `PACED_DRAWING_SHARE_MIN` = 30% and at most `PACED_DRAWING_SHARE_MAX` = 65% of the window. When the art would finish sooner than 30% at the ceiling, strokes slow down to fill 30%. When the ceiling needs more than 65%, the fit is refused and timing stays unchanged. The refusal names each object, its path length, and the seconds it needs at the ceiling.
+3. **Real lifts.** When the next stroke starts more than `PACED_CHAIN_DISTANCE_PX` = 8 px from the previous end, the pen lifts for at least `PACED_MIN_LIFT_FRAMES` = 2 frames and travels in that time at no more than the pace ceiling. Starts within 8 px chain with no lift.
+4. **Finished-picture hold.** After the last stroke, the scene duration still reaches the end of the window (plus the scene's end hold), so the finished frame holds until the next cue.
+5. **Compressed fit kept.** `fitSceneDrawWindow(..., { mode: 'compressed' })` and `--fit compressed` keep the decision 0024 §3 whole-window pack and produce the same ticks as before this addendum. The default scene fit is paced.
+6. **Unchanged.** Path order, draw order, stacking, C035/C041 zero-time rules when a duration or fit is applied, and preview/export reading the same resolved timeline stay as in §1–§4.

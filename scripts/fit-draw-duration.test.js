@@ -31,7 +31,7 @@ test('the fit script prints each object duration before and after', () => {
     assert.equal(session.save(dir).ok, true);
     const before = readFileSync(join(dir, 'project.json'), 'utf8');
 
-    const fitted = run([dir, '--scene', 'scn_intro', '--window-frames', '90']);
+    const fitted = run([dir, '--scene', 'scn_intro', '--window-frames', '90', '--fit', 'compressed']);
     assert.equal(fitted.status, 0, fitted.stderr);
     assert.match(fitted.stdout, /before/);
     assert.match(fitted.stdout, /after/);
@@ -42,13 +42,38 @@ test('the fit script prints each object duration before and after', () => {
     assert.match(fitted.stdout, /fill /);
     assert.match(fitted.stdout, /px\/s/);
     assert.match(fitted.stdout, /zero-time \d+ paths/);
+    assert.match(fitted.stdout, /scene {2}drawing /);
+    assert.match(fitted.stdout, /peak /);
+    assert.match(fitted.stdout, /lifts /);
     assert.notEqual(readFileSync(join(dir, 'project.json'), 'utf8'), before);
 
-    const refused = run([dir, '--scene', 'scn_intro', '--window-frames', '0']);
+    const refused = run([dir, '--scene', 'scn_intro', '--window-frames', '0', '--fit', 'compressed']);
     assert.equal(refused.status, 1);
     assert.match(`${refused.stdout}\n${refused.stderr}`, /before/);
     assert.match(`${refused.stdout}\n${refused.stderr}`, /5 ticks/);
     assert.match(refused.stdout, /unchanged/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('the paced fit script reports drawing, hold, peak speed and lifts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-paced-script-'));
+  try {
+    const imported = importPreparedScene(FIXTURE);
+    assert.equal(imported.ok, true);
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_fit', 'Fit', [{
+      scene: remasterScene(imported.scene, 'scn_intro', 'Intro'),
+    }]).ok, true);
+    assert.equal(session.save(dir).ok, true);
+
+    const fitted = run([dir, '--scene', 'scn_intro', '--window-frames', '180']);
+    assert.equal(fitted.status, 0, fitted.stderr);
+    assert.match(fitted.stdout, /scene {2}drawing /);
+    assert.match(fitted.stdout, /hold /);
+    assert.match(fitted.stdout, /peak /);
+    assert.match(fitted.stdout, /lifts /);
   } finally {
     cleanup(dir);
   }
