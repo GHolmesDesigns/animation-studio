@@ -225,7 +225,8 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       mkdirSync(sceneDir, { recursive: true });
       copySceneAssets(entry.scene, sceneDir);
       const manifest = sceneToManifest(entry.scene);
-      const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+      // Compact JSON — same as saveProject (decision 0027 / C033).
+      const manifestText = `${JSON.stringify(manifest)}\n`;
       writeFileSync(join(sceneDir, MANIFEST_FILE), manifestText, 'utf8');
       const manifestSha256 = createHash('sha256').update(manifestText).digest('hex');
 

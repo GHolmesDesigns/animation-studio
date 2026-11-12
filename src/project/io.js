@@ -155,7 +155,9 @@ export function saveProject(directory, project) {
       mkdirSync(sceneDir, { recursive: true });
       copySceneAssets(entry.scene, sceneDir);
       const manifest = sceneToManifest(entry.scene);
-      const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+      // Compact JSON: pretty-indent pushes filled scene 005 over the 1 MiB limit
+      // (decision 0027 / C033). project.json stays pretty-printed below.
+      const manifestText = `${JSON.stringify(manifest)}\n`;
       writeFileSync(join(sceneDir, MANIFEST_FILE), manifestText, 'utf8');
       const manifestSha256 = createHash('sha256').update(manifestText).digest('hex');
 
