@@ -5,8 +5,13 @@
 // collects every problem it can find so an animator can fix the handoff in one
 // pass, and it never touches the file system.
 
+// This module imports nothing from the project: the sandboxed line-art worker
+// loads it, and the sandbox may read only the files propose-paths.js lists.
+
 export const SUPPORTED_SCHEMA_VERSION = 1;
 export const MANIFEST_FILE = 'handoff.json';
+/** Largest accepted `layers[].drawNumber` (decision 0032). */
+export const DRAW_NUMBER_MAX = 999999;
 
 export const LIMITS = Object.freeze({
   manifestBytes: 1024 * 1024,
@@ -127,6 +132,12 @@ export function validateManifest(manifest) {
         fail('layer.file-invalid', `${at}/file`, 'Layer file must be a relative path inside the handoff folder.');
       }
       if (layer.bounds !== undefined) validateBounds(layer.bounds, `${at}/bounds`, String(layer.id), width, height, fail);
+      if (layer.drawNumber !== undefined) {
+        const n = layer.drawNumber;
+        if (!Number.isInteger(n) || /** @type {number} */ (n) < 0 || /** @type {number} */ (n) > DRAW_NUMBER_MAX) {
+          fail('field.invalid', `${at}/drawNumber`, `drawNumber must be an integer from 0 to ${DRAW_NUMBER_MAX} when set.`);
+        }
+      }
       if (layer.revealBrushDiameterPx !== undefined) {
         const d = layer.revealBrushDiameterPx;
         if (!Number.isInteger(d) || /** @type {number} */ (d) < 1 || /** @type {number} */ (d) > 64) {
@@ -138,6 +149,20 @@ export function validateManifest(manifest) {
         }
       }
     });
+    // A draw number says when an object draws, so two layers cannot share one.
+    /** @type {Map<number, string[]>} */
+    const namesByNumber = new Map();
+    for (const layer of manifest.layers.slice(0, LIMITS.layers)) {
+      if (!isObject(layer) || !Number.isInteger(layer.drawNumber) || typeof layer.name !== 'string') continue;
+      const n = /** @type {number} */ (layer.drawNumber);
+      namesByNumber.set(n, [...(namesByNumber.get(n) ?? []), layer.name]);
+    }
+    for (const [number, names] of namesByNumber) {
+      if (names.length > 1) {
+        fail('layer.duplicate-draw-number', '/layers',
+          `Layers ${names.map((n) => `"${n}"`).join(' and ')} both carry draw number ${number}; each layer needs its own.`);
+      }
+    }
   }
 
   // Paths
