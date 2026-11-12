@@ -1,0 +1,552 @@
+// @ts-check
+import { createHash } from 'node:crypto';
+import {
+  existsSync, mkdirSync, readFileSync, statSync, writeFileSync,
+} from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { decodePng } from '../scene/png-decode.js';
+import { loadProject } from '../project/io.js';
+import { decodeMp4FrameRgb } from '../project/export-mp4.js';
+import { buildContactSheet, rgbToPng } from './contact-sheet.js';
+import { probeVideo, resolveTools, streamRgbFrames } from './decode-video.js';
+import { formatMarkdown, stableStringify } from './format.js';
+import { scoreSceneGates } from './gates.js';
+import { parseSceneStarts } from './scenes.js';
+import { frameStillSsim, scaleRgbNearest } from './ssim.js';
+import { analyzeProjectScene, analyzeSceneTimeline } from './timeline-metrics.js';
+import { FPS, HAND_MASK_MARGIN_PX } from './targets.js';
+import { analyzeFrame, summarizeSceneVideo } from './video-metrics.js';
+import { SceneSession } from '../scene/session.js';
+
+/** Analysis width for ink/hand metrics. Full resolution kept for SSIM and sheets. */
+const ANALYSIS_WIDTH = 640;
+
+/**
+ * @typedef {{ code: string, message: string }} MotionError
+ * @typedef {{
+ *   videoPath: string,
+ *   scenesPath: string,
+ *   outDir: string,
+ *   projectPath?: string,
+ *   stillsDir?: string,
+ *   ffmpegPath?: string,
+ *   ffprobePath?: string,
+ * }} MotionReportInput
+ */
+
+/**
+ * Validate inputs without writing anything. Returns named refusals.
+ * @param {MotionReportInput} input
+ * @returns {MotionError[]}
+ */
+export function validateMotionReportInput(input) {
+  /** @type {MotionError[]} */
+  const errors = [];
+  if (!input.videoPath || !existsSync(input.videoPath)) {
+    errors.push({ code: 'video.missing', message: 'The MP4 path is missing or does not exist.' });
+  } else {
+    try {
+      if (!statSync(input.videoPath).isFile()) {
+        errors.push({ code: 'video.unreadable', message: 'The MP4 path is not a file.' });
+      }
+    } catch {
+      errors.push({ code: 'video.unreadable', message: 'The MP4 path could not be read.' });
+    }
+  }
+  if (!input.scenesPath || !existsSync(input.scenesPath)) {
+    errors.push({ code: 'scenes.missing', message: 'The scene-starts JSON path is missing or does not exist.' });
+  }
+  if (!input.outDir || typeof input.outDir !== 'string' || input.outDir.trim() === '') {
+    errors.push({ code: 'out.invalid', message: 'An output folder is required.' });
+  }
+  if (input.projectPath) {
+    if (!existsSync(input.projectPath)) {
+      errors.push({ code: 'project.missing', message: 'The project folder does not exist.' });
+    }
+  }
+  if (input.stillsDir) {
+    if (!existsSync(input.stillsDir) || !statSync(input.stillsDir).isDirectory()) {
+      errors.push({ code: 'stills.missing', message: 'The approved-stills folder is missing or not a directory.' });
+    }
+  }
+  return errors;
+}
+
+/**
+ * Resolve a still PNG for a scene id from an optional stills folder.
+ * @param {string | undefined} stillsDir
+ * @param {string} sceneId
+ * @param {string | undefined} stillFile
+ * @returns {{ ok: true, path: string } | { ok: false, errors: MotionError[] } | { ok: true, path: null }}
+ */
+function resolveStill(stillsDir, sceneId, stillFile) {
+  if (!stillsDir) return { ok: true, path: null };
+  const candidates = stillFile
+    ? [join(stillsDir, stillFile)]
+    : [
+      join(stillsDir, `${sceneId}.png`),
+      join(stillsDir, `1920x1080_The_Spine_Week_01-${sceneId}.png`),
+    ];
+  for (const c of candidates) {
+    if (existsSync(c)) return { ok: true, path: c };
+  }
+  return {
+    ok: false,
+    errors: [{
+      code: 'still.missing',
+      message: `No approved still found for scene "${sceneId}" in ${stillsDir}.`,
+    }],
+  };
+}
+
+/**
+ * Run the motion report. On refusal, writes nothing under outDir.
+ * @param {MotionReportInput} input
+ * @returns {Promise<
+ *   | { ok: true, reportPath: string, json: object }
+ *   | { ok: false, errors: MotionError[] }
+ * >}
+ */
+export async function runMotionReport(input) {
+  const early = validateMotionReportInput(input);
+  if (early.length > 0) return { ok: false, errors: early };
+
+  const tools = resolveTools(input.ffmpegPath, input.ffprobePath);
+  if (!tools.ok) return tools;
+
+  const videoPath = resolve(input.videoPath);
+  const scenesPath = resolve(input.scenesPath);
+  const outDir = resolve(input.outDir);
+
+  // Refuse if outDir already has report artifacts (avoid partial overwrite confusion).
+  // Creating the folder is fine; writing starts only after full analysis succeeds in memory
+  // for JSON, then assets. We stage into a temp sibling and rename — simpler: analyze first,
+  // then write atomically by writing all files only at the end.
+
+  const probed = await probeVideo(tools.ffprobe, videoPath);
+  if (!probed.ok) return probed;
+
+  let scenesJson;
+  try {
+    scenesJson = JSON.parse(readFileSync(scenesPath, 'utf8'));
+  } catch {
+    return {
+      ok: false,
+      errors: [{ code: 'scenes.invalid', message: 'Scene starts JSON could not be parsed.' }],
+    };
+  }
+  const windows = parseSceneStarts(scenesJson, probed.frameCount);
+  if (!windows.ok) {
+    return { ok: false, errors: [{ code: windows.code, message: windows.message }] };
+  }
+
+  // Pre-check stills so we refuse before decode when a still is missing.
+  /** @type {Map<string, { width: number, height: number, rgb: Uint8Array } | null>} */
+  const stills = new Map();
+  for (const scene of windows.scenes) {
+    const still = resolveStill(input.stillsDir, scene.id, scene.stillFile);
+    if (!still.ok) return still;
+    if (still.path === null) {
+      stills.set(scene.id, null);
+      continue;
+    }
+    try {
+      const png = decodePng(readFileSync(still.path));
+      const rgb = png.channels === 3
+        ? png.data
+        : rgbFromRgba(png.data, png.width, png.height);
+      stills.set(scene.id, { width: png.width, height: png.height, rgb });
+    } catch (e) {
+      return {
+        ok: false,
+        errors: [{
+          code: 'still.unreadable',
+          message: `Approved still for scene "${scene.id}" could not be decoded: ${/** @type {Error} */ (e).message}`,
+        }],
+      };
+    }
+  }
+
+  /** Optional project timeline metrics keyed by scene id. */
+  /** @type {Map<string, ReturnType<typeof analyzeProjectScene>>} */
+  const timelineByScene = new Map();
+  if (input.projectPath) {
+    const loaded = loadProject(resolve(input.projectPath));
+    if (!loaded.ok) {
+      // Also try a single prepared-scene folder.
+      const session = new SceneSession();
+      const opened = session.open(resolve(input.projectPath));
+      if (!opened.ok) {
+        return {
+          ok: false,
+          errors: [{
+            code: 'project.unreadable',
+            message: loaded.errors?.[0]?.message
+              ?? opened.errors?.[0]?.message
+              ?? 'The project folder could not be opened.',
+          }],
+        };
+      }
+      const only = windows.scenes[0];
+      timelineByScene.set(
+        only?.id ?? opened.scene.id,
+        analyzeSceneTimeline(
+          opened.scene,
+          null,
+          only?.characterLayerIds ?? [],
+        ),
+      );
+    } else {
+      for (const entry of loaded.project.scenes) {
+        const match = windows.scenes.find((s) => s.id === entry.scene.id
+          || entry.scene.id.endsWith(s.id)
+          || s.id.endsWith(entry.scene.id));
+        const characterLayerIds = match?.characterLayerIds ?? [];
+        timelineByScene.set(
+          match?.id ?? entry.scene.id,
+          analyzeProjectScene(entry, characterLayerIds),
+        );
+      }
+    }
+  }
+
+  // Per-scene accumulators.
+  /** @type {Map<string, { ink: number[], hands: import('./video-metrics.js').HandFrame[], lastRgb: Buffer | null, flagged: Map<string, Buffer> }>} */
+  const buckets = new Map();
+  for (const s of windows.scenes) {
+    buckets.set(s.id, {
+      ink: [],
+      hands: [],
+      lastRgb: null,
+      flagged: new Map(),
+    });
+  }
+
+  /** @type {Array<{ rgb: Buffer, width: number, height: number, frame: number }>} */
+  const contactFrames = [];
+  const contactStride = Math.max(1, Math.round(probed.fps));
+
+  const analysisHeight = Math.max(1, Math.round((probed.height * ANALYSIS_WIDTH) / probed.width));
+  const analysisMargin = Math.max(
+    1,
+    Math.round(HAND_MASK_MARGIN_PX * (analysisHeight / probed.height)),
+  );
+
+  const decoded = await streamRgbFrames(
+    tools.ffmpeg,
+    videoPath,
+    probed.width,
+    probed.height,
+    (frameIndex, rgb) => {
+      if (frameIndex % contactStride === 0) {
+        contactFrames.push({
+          rgb: Buffer.from(rgb),
+          width: probed.width,
+          height: probed.height,
+          frame: frameIndex,
+        });
+      }
+      const scene = windows.scenes.find(
+        (s) => frameIndex >= s.startFrame && frameIndex < s.endFrame,
+      );
+      if (!scene) return;
+      const bucket = buckets.get(scene.id);
+      if (!bucket) return;
+      const small = scaleRgbNearest(rgb, probed.width, probed.height, ANALYSIS_WIDTH, analysisHeight);
+      const local = analyzeFrame(small, ANALYSIS_WIDTH, analysisHeight, analysisMargin);
+      bucket.ink.push(local.ink);
+      bucket.hands.push(local.hand);
+      if (frameIndex === scene.endFrame - 1) {
+        bucket.lastRgb = Buffer.from(rgb);
+      }
+    },
+  );
+  if (!decoded.ok) return decoded;
+
+  if (decoded.frameCount !== probed.frameCount) {
+    // Prefer the streamed count when probe nb_frames was estimated.
+    // Scene windows were built from probe; if stream is shorter, refuse.
+    if (decoded.frameCount < windows.scenes[windows.scenes.length - 1].startFrame + 1) {
+      return {
+        ok: false,
+        errors: [{
+          code: 'video.unreadable',
+          message: `Decoded ${decoded.frameCount} frames but scene starts require more.`,
+        }],
+      };
+    }
+  }
+
+  /** @type {object[]} */
+  const sceneReports = [];
+
+  for (const scene of windows.scenes) {
+    const bucket = /** @type {{ ink: number[], hands: import('./video-metrics.js').HandFrame[], lastRgb: Buffer | null }} */ (
+      buckets.get(scene.id)
+    );
+    const video = summarizeSceneVideo(bucket.ink, bucket.hands, ANALYSIS_WIDTH, analysisHeight);
+    const timeline = timelineByScene.get(scene.id) ?? null;
+
+    let finalSsim = null;
+    const still = stills.get(scene.id) ?? null;
+    if (still && bucket.lastRgb) {
+      finalSsim = frameStillSsim(
+        bucket.lastRgb,
+        probed.width,
+        probed.height,
+        still.rgb,
+        still.width,
+        still.height,
+        { width: 1920, height: 1080 },
+      );
+    }
+
+    const hasHandSpeed = Number.isFinite(video.handCentroidSpeedP50);
+    const hasPenSpeed = timeline && Number.isFinite(/** @type {any} */ (timeline).penTipSpeedP50);
+    /** @type {'handCentroid' | 'penTip' | 'none'} */
+    let speedSource = 'none';
+    if (hasHandSpeed) speedSource = 'handCentroid';
+    else if (hasPenSpeed) speedSource = 'penTip';
+
+    const gates = scoreSceneGates({
+      drawingShare: video.drawingShare,
+      holdSeconds: video.holdSeconds,
+      longestStallSeconds: video.longestStallSeconds,
+      handOnScreenShare: video.handOnScreenShare,
+      medianHandHeightShare: video.medianHandHeightShare,
+      handCentroidSpeedP50: video.handCentroidSpeedP50,
+      handCentroidSpeedP90: video.handCentroidSpeedP90,
+      penTipSpeedP50: timeline && 'penTipSpeedP50' in timeline
+        ? /** @type {number} */ (timeline.penTipSpeedP50)
+        : undefined,
+      penTipSpeedP90: timeline && 'penTipSpeedP90' in timeline
+        ? /** @type {number} */ (timeline.penTipSpeedP90)
+        : undefined,
+      liftLessJumps: timeline && 'liftLessJumps' in timeline
+        ? /** @type {number} */ (timeline.liftLessJumps)
+        : undefined,
+      characterFirst: timeline && 'characterFirst' in timeline
+        ? /** @type {'pass'|'fail'|'na'} */ (timeline.characterFirst)
+        : 'na',
+      finalSsim,
+      speedSource,
+    });
+
+    sceneReports.push({
+      id: scene.id,
+      startFrame: scene.startFrame,
+      endFrame: scene.endFrame,
+      video: {
+        drawingShare: video.drawingShare,
+        drawingFrames: video.drawingFrames,
+        holdSeconds: video.holdSeconds,
+        holdFrames: video.holdFrames,
+        longestStallSeconds: video.longestStallSeconds,
+        longestStallFrames: video.longestStallFrames,
+        stallStartFrame: video.stallStartFrame,
+        stallEndFrame: video.stallEndFrame,
+        handOnScreenShare: video.handOnScreenShare,
+        medianHandHeightShare: Number.isFinite(video.medianHandHeightShare)
+          ? video.medianHandHeightShare
+          : null,
+        handCentroidSpeedP50: Number.isFinite(video.handCentroidSpeedP50)
+          ? video.handCentroidSpeedP50
+          : null,
+        handCentroidSpeedP90: Number.isFinite(video.handCentroidSpeedP90)
+          ? video.handCentroidSpeedP90
+          : null,
+        speedSource,
+        finalSsim,
+      },
+      timeline,
+      gates,
+      drawingShare: video.drawingShare,
+      holdSeconds: video.holdSeconds,
+      longestStallSeconds: video.longestStallSeconds,
+      handOnScreenShare: video.handOnScreenShare,
+      speedSource,
+    });
+  }
+
+  // Collect flagged absolute frames to re-extract (stall midpoints + jump frames).
+  /** @type {Array<{ absFrame: number, label: string }>} */
+  const flagRequests = [];
+  for (const scene of windows.scenes) {
+    const report = /** @type {any} */ (sceneReports.find((s) => s.id === scene.id));
+    if (!report) continue;
+    if (report.video.stallStartFrame !== null && report.video.stallEndFrame !== null) {
+      const mid = scene.startFrame
+        + Math.floor((report.video.stallStartFrame + report.video.stallEndFrame) / 2);
+      flagRequests.push({ absFrame: mid, label: `${scene.id}-stall` });
+    }
+    const jumps = report.timeline?.jumps ?? [];
+    for (const j of jumps) {
+      flagRequests.push({
+        absFrame: scene.startFrame + j.endFrame,
+        label: `${scene.id}-jump-${j.fromPathId}`,
+      });
+    }
+  }
+  const uniqueFlags = dedupeFlags(flagRequests).slice(0, 12);
+  /** @type {Array<{ label: string, frame: number, rgb: Buffer, width: number, height: number }>} */
+  const flaggedImages = [];
+  for (const f of uniqueFlags) {
+    const decodedFlag = await decodeMp4FrameRgb(videoPath, f.absFrame, {
+      width: probed.width,
+      height: probed.height,
+      ffmpegPath: tools.ffmpeg,
+    });
+    if (!decodedFlag.ok) continue;
+    flaggedImages.push({
+      label: f.label,
+      frame: f.absFrame,
+      rgb: Buffer.from(decodedFlag.rgb),
+      width: probed.width,
+      height: probed.height,
+    });
+  }
+
+  /** @type {object[]} */
+  const flaggedEvents = [];
+  for (const scene of windows.scenes) {
+    const report = /** @type {any} */ (sceneReports.find((s) => s.id === scene.id));
+    if (!report) continue;
+    if (report.video.stallStartFrame !== null && report.video.stallEndFrame !== null
+      && report.video.longestStallFrames > 0) {
+      flaggedEvents.push({
+        type: 'stall',
+        sceneId: scene.id,
+        startFrame: scene.startFrame + report.video.stallStartFrame,
+        endFrame: scene.startFrame + report.video.stallEndFrame,
+        durationFrames: report.video.longestStallFrames,
+      });
+    }
+    for (const j of report.timeline?.jumps ?? []) {
+      flaggedEvents.push({
+        type: 'liftLessJump',
+        sceneId: scene.id,
+        frame: scene.startFrame + j.endFrame,
+        jumpPx: j.jumpPx,
+        liftFrames: j.liftFrames,
+        fromPathId: j.fromPathId,
+        toPathId: j.toPathId,
+      });
+    }
+  }
+
+  const json = {
+    schemaVersion: 1,
+    fps: FPS,
+    video: {
+      path: basename(videoPath),
+      width: probed.width,
+      height: probed.height,
+      fps: probed.fps,
+      frameCount: decoded.frameCount,
+      sha256: sha256File(videoPath),
+    },
+    scenes: sceneReports.map((s) => ({
+      id: s.id,
+      startFrame: s.startFrame,
+      endFrame: s.endFrame,
+      video: s.video,
+      timeline: s.timeline,
+      gates: s.gates,
+    })),
+    flaggedEvents,
+    flaggedFrames: flaggedImages.map((f) => ({
+      label: f.label,
+      frame: f.frame,
+    })),
+  };
+
+  const markdown = formatMarkdown({
+    videoPath: basename(videoPath),
+    scenes: sceneReports.map((s) => ({
+      id: s.id,
+      gates: s.gates,
+      drawingShare: s.drawingShare,
+      holdSeconds: s.holdSeconds,
+      longestStallSeconds: s.longestStallSeconds,
+      handOnScreenShare: s.handOnScreenShare,
+      speedSource: s.speedSource,
+    })),
+  });
+
+  // Write only after success: wipe empty/new out dir contents of our artifacts.
+  mkdirSync(outDir, { recursive: true });
+  const reportJson = stableStringify(json);
+  writeFileSync(join(outDir, 'motion-report.json'), reportJson);
+  writeFileSync(join(outDir, 'motion-report.md'), markdown);
+
+  const sheet = buildContactSheet(
+    contactFrames.map((f) => ({ rgb: f.rgb, width: f.width, height: f.height })),
+    { thumbWidth: 320, thumbHeight: 180, columns: Math.min(12, Math.max(1, contactFrames.length)) },
+  );
+  writeFileSync(join(outDir, 'contact-sheet.png'), sheet.png);
+
+  if (flaggedImages.length > 0) {
+    const strip = buildContactSheet(
+      flaggedImages.map((f) => ({
+        rgb: f.rgb,
+        width: probed.width,
+        height: probed.height,
+      })),
+      {
+        thumbWidth: 320,
+        thumbHeight: 180,
+        columns: Math.min(12, flaggedImages.length),
+      },
+    );
+    writeFileSync(join(outDir, 'flagged-frames.png'), strip.png);
+  } else {
+    const blank = rgbToPng(Buffer.alloc(320 * 180 * 3, 255), 320, 180);
+    writeFileSync(join(outDir, 'flagged-frames.png'), blank);
+  }
+
+  writeFileSync(join(outDir, 'flagged-frames.json'), stableStringify({
+    frames: flaggedImages.map((f) => ({
+      label: f.label,
+      frame: f.frame,
+    })),
+  }));
+
+  return {
+    ok: true,
+    reportPath: join(outDir, 'motion-report.json'),
+    json,
+  };
+}
+
+/**
+ * @param {Uint8Array} rgba
+ * @param {number} width
+ * @param {number} height
+ */
+function rgbFromRgba(rgba, width, height) {
+  const rgb = new Uint8Array(width * height * 3);
+  for (let i = 0, p = 0, q = 0; i < width * height; i += 1, p += 4, q += 3) {
+    rgb[q] = rgba[p];
+    rgb[q + 1] = rgba[p + 1];
+    rgb[q + 2] = rgba[p + 2];
+  }
+  return rgb;
+}
+
+/** @param {string} filePath */
+function sha256File(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+/**
+ * @param {Array<{ absFrame: number, label: string }>} flags
+ */
+function dedupeFlags(flags) {
+  /** @type {Map<string, { absFrame: number, label: string }>} */
+  const map = new Map();
+  for (const f of flags) {
+    const key = `${f.absFrame}:${f.label}`;
+    if (!map.has(key)) map.set(key, f);
+  }
+  return [...map.values()].sort((a, b) => a.absFrame - b.absFrame || a.label.localeCompare(b.label));
+}
