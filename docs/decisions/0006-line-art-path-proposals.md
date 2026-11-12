@@ -103,7 +103,7 @@ Measured locally on the prepared layers outside the repository (not part of CI).
 | `005c.png` | 181 | 71 (56 t-junction, 15 crossing) | 11347.56 | 6311.51 | **44.4%** |
 | `005d.png` | 32 | 1 (1 t-junction) | 3236.70 | 2315.36 | **28.5%** |
 
-The card proposed at least **50%** less travel on each layer. No issue comment changed that number before the build. **005a** and **005b** meet it. **005c** and **005d** do not.
+The card proposed at least **50%** less travel on each layer. No issue comment changed that number before the build. **005a** (67.8%) and **005b** (53.3%) meet 50%. **005c** (44.4%) and **005d** (28.5%) do not. On 2026-11-11 the owner accepted these four measured reductions as the agreed result for this card: **67.8%**, **53.3%**, **44.4%**, and **28.5%**.
 
 `005d` is a grid of separate closed boxes plus a few long strokes. Those boxes do not touch, so each one is its own group and reading order keeps the long hops between columns. Ordering the same paths by nearer end with no band constraint, which is the most travel this card’s nearest-end step can remove, still leaves **1691.39 px** (47.7% under 3236.70). The 50% line is 1618.35 px. The gap is the closed boxes: the pen returns to the corner it started from, so a hop cannot be shorter than the gap between the chosen corners. No production artwork was added to the repository.
 
