@@ -270,7 +270,9 @@ export function assembleScene({ handoffDir, plans, outDir }) {
       mkdirSync(join(dest, '..'), { recursive: true });
       copyFileSync(join(scene.source.directory, layer.file), dest);
     }
-    writeFileSync(join(out, MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`);
+    // Compact JSON: pretty-indent pushes a filled scene 005 (~880 paths) over the
+    // 1 MiB manifest limit; the importer accepts either form.
+    writeFileSync(join(out, MANIFEST_FILE), `${JSON.stringify(manifest)}\n`);
     const check = importPreparedScene(out);
     if (!check.ok) {
       cleanUp(out, createdOut);

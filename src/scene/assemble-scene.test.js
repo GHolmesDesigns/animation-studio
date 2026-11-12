@@ -377,6 +377,25 @@ test('unknown layer, duplicate layer, and out-of-bounds path are refused', () =>
   }
 });
 
+test('assembled handoff.json is compact so large scenes stay under the size limit', () => {
+  const out = tempOut();
+  try {
+    assert.equal(assembleScene({
+      handoffDir: HANDOFF,
+      plans: [
+        { layerId: 'lyr_lower', planDir: PLAN_LOWER },
+        { layerId: 'lyr_upper', planDir: PLAN_UPPER },
+      ],
+      outDir: out,
+    }).ok, true);
+    const raw = readFileSync(join(out, 'handoff.json'), 'utf8');
+    assert.equal(raw.includes('\n  '), false, 'manifest should not be pretty-indented');
+    assert.equal(importPreparedScene(out).ok, true);
+  } finally {
+    cleanup(dirname(out));
+  }
+});
+
 test('plans that disagree on ink.primary keep the first hex and warn', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'assemble-ink-'));
   try {
