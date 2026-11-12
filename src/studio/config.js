@@ -11,6 +11,9 @@ export const DEFAULT_PORT = 3847;
 /** Default projects folder (git-ignored). Override with STUDIO_PROJECTS_DIR. */
 export const DEFAULT_PROJECTS_DIR = join(REPO_ROOT, 'projects');
 
+/** Default path-proposal folder (git-ignored). Override with STUDIO_PROPOSALS_DIR. */
+export const DEFAULT_PROPOSALS_DIR = join(REPO_ROOT, 'proposals');
+
 /** Static studio page assets. */
 export const STUDIO_PUBLIC_DIR = join(REPO_ROOT, 'studio');
 
@@ -20,6 +23,7 @@ export const STUDIO_PUBLIC_DIR = join(REPO_ROOT, 'studio');
  *   port?: number,
  *   host?: string,
  *   projectsDir?: string,
+ *   proposalsDir?: string,
  *   publicDir?: string,
  *   env?: NodeJS.ProcessEnv,
  * }} [overrides]
@@ -38,6 +42,10 @@ export function resolveStudioConfig(overrides = {}) {
       ?? (typeof env.STUDIO_PROJECTS_DIR === 'string' && env.STUDIO_PROJECTS_DIR.trim() !== ''
         ? env.STUDIO_PROJECTS_DIR
         : DEFAULT_PROJECTS_DIR),
+    proposalsDir: overrides.proposalsDir
+      ?? (typeof env.STUDIO_PROPOSALS_DIR === 'string' && env.STUDIO_PROPOSALS_DIR.trim() !== ''
+        ? env.STUDIO_PROPOSALS_DIR
+        : DEFAULT_PROPOSALS_DIR),
     publicDir: overrides.publicDir ?? STUDIO_PUBLIC_DIR,
   };
 }

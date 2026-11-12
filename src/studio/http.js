@@ -5,13 +5,28 @@ import { extname, join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
+import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
 import { listStudioProjects, openStudioProject } from './projects.js';
+import {
+  approveStudioProposal,
+  getOpenStudioProposal,
+  listStudioProposals,
+  moveFlaggedPath,
+  openStudioProposal,
+  resolveStudioRegion,
+  reverseFlaggedPath,
+} from './proposals.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { resolvePathUnderRoot, studioError } from './paths.js';
 import {
-  decodePathSegment, parseExportBody, parseFrameQuery, parsePreviewFormat,
+  decodePathSegment,
+  parseExportBody,
+  parseFrameQuery,
+  parsePathActionBody,
+  parsePreviewFormat,
+  parseResolveRegionBody,
 } from './validate.js';
 
 /**
@@ -158,6 +173,7 @@ function revealFolder(folderPath) {
  *   port?: number,
  *   host?: string,
  *   projectsDir?: string,
+ *   proposalsDir?: string,
  *   publicDir?: string,
  *   env?: NodeJS.ProcessEnv,
  *   exportOptions?: ExportOptions,
@@ -166,6 +182,7 @@ function revealFolder(folderPath) {
 export function createStudioServer(options = {}) {
   const config = resolveStudioConfig(options);
   const exportOptions = options.exportOptions ?? {};
+  const proposalSession = new ProposalSession();
 
   const server = createServer(async (req, res) => {
     try {
@@ -180,6 +197,7 @@ export function createStudioServer(options = {}) {
           name: packageJson.name,
           version: packageJson.version,
           projectsDir: config.projectsDir,
+          proposalsDir: config.proposalsDir,
           host: config.host,
           port: config.port,
         });
@@ -194,6 +212,151 @@ export function createStudioServer(options = {}) {
         }
         sendJson(res, 200, listed);
         return;
+      }
+
+      if (method === 'GET' && pathname === '/api/proposals') {
+        const listed = listStudioProposals(config.proposalsDir);
+        if (!listed.ok) {
+          sendErrors(res, 500, listed.errors);
+          return;
+        }
+        sendJson(res, 200, listed);
+        return;
+      }
+
+      const proposalMatch = pathname.match(
+        /^\/api\/proposals\/([^/]+)(?:\/(source|resolve|reverse|move-earlier|move-later|approve))?$/,
+      );
+      if (proposalMatch) {
+        const decoded = decodePathSegment(proposalMatch[1], 'proposal');
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        const proposalId = decoded.value;
+        const action = proposalMatch[2] ?? null;
+
+        if (method === 'GET' && action === null) {
+          const opened = openStudioProposal(config.proposalsDir, proposalId, {
+            session: proposalSession,
+          });
+          if (!opened.ok) {
+            const notFound = opened.errors.some((e) => e.code === 'proposal.not-found'
+              || e.code === 'proposals.missing'
+              || e.code === 'proposal.missing');
+            sendErrors(res, notFound ? 404 : 400, opened.errors);
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            id: opened.id,
+            directory: opened.directory,
+            view: opened.view,
+          });
+          return;
+        }
+
+        if (method === 'GET' && action === 'source') {
+          const current = getOpenStudioProposal(config.proposalsDir, proposalId, {
+            session: proposalSession,
+          });
+          if (!current.ok) {
+            const notFound = current.errors.some((e) => e.code === 'proposal.not-found'
+              || e.code === 'proposals.missing'
+              || e.code === 'proposal.missing');
+            sendErrors(res, notFound ? 404 : 400, current.errors);
+            return;
+          }
+          const sourceName = current.view.proposal?.source?.file ?? 'source.png';
+          const sourcePath = join(current.directory, sourceName);
+          if (!existsSync(sourcePath)) {
+            sendErrors(res, 404, [studioError('proposal.source-missing', '/source', 'The source image is missing.')]);
+            return;
+          }
+          const body = readFileSync(sourcePath);
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Content-Length': body.byteLength,
+            'Cache-Control': 'no-store',
+          });
+          res.end(body);
+          return;
+        }
+
+        if (method === 'POST' && (action === 'resolve' || action === 'reverse'
+          || action === 'move-earlier' || action === 'move-later' || action === 'approve')) {
+          let body;
+          try {
+            body = await readJsonBody(req);
+          } catch (error) {
+            const err = /** @type {Error & { code?: string }} */ (error);
+            sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+            return;
+          }
+          const opened = openStudioProposal(config.proposalsDir, proposalId, {
+            session: proposalSession,
+          });
+          if (!opened.ok) {
+            const notFound = opened.errors.some((e) => e.code === 'proposal.not-found'
+              || e.code === 'proposals.missing'
+              || e.code === 'proposal.missing');
+            sendErrors(res, notFound ? 404 : 400, opened.errors);
+            return;
+          }
+
+          if (action === 'resolve') {
+            const parsed = parseResolveRegionBody(body);
+            if (!parsed.ok) {
+              sendErrors(res, 400, parsed.errors);
+              return;
+            }
+            const result = resolveStudioRegion(opened.session, parsed.body.regionId, parsed.body.note);
+            if (!result.ok) {
+              sendErrors(res, 400, result.errors);
+              return;
+            }
+            sendJson(res, 200, { ok: true, view: result.view });
+            return;
+          }
+
+          if (action === 'approve') {
+            if (body !== null && body !== undefined
+              && (typeof body !== 'object' || Array.isArray(body) || Object.keys(/** @type {object} */ (body)).length > 0)) {
+              sendErrors(res, 400, [studioError('body.invalid', '/', 'Approve accepts an empty body.')]);
+              return;
+            }
+            const result = approveStudioProposal(opened.session);
+            if (!result.ok) {
+              sendErrors(res, 400, result.errors);
+              return;
+            }
+            sendJson(res, 200, { ok: true, plan: result.plan, view: result.view });
+            return;
+          }
+
+          const parsed = parsePathActionBody(body);
+          if (!parsed.ok) {
+            sendErrors(res, 400, parsed.errors);
+            return;
+          }
+          const result = action === 'reverse'
+            ? reverseFlaggedPath(opened.session, parsed.body.pathId)
+            : moveFlaggedPath(
+              opened.session,
+              parsed.body.pathId,
+              action === 'move-earlier' ? 'earlier' : 'later',
+            );
+          if (!result.ok) {
+            sendErrors(res, 400, result.errors);
+            return;
+          }
+          sendJson(res, 200, {
+            ok: true,
+            view: result.view,
+            ...('reopenedRegions' in result ? { reopenedRegions: result.reopenedRegions } : {}),
+          });
+          return;
+        }
       }
 
       const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview|export))?$/);
@@ -400,8 +563,12 @@ export function createStudioServer(options = {}) {
         return;
       }
 
-      // Deep links: / and /projects/:id serve the studio page.
-      if (method === 'GET' && (pathname === '/' || /^\/projects\/[^/]+\/?$/.test(pathname))) {
+      // Deep links: /, /projects/:id and /proposals/:id serve the studio page.
+      if (method === 'GET' && (
+        pathname === '/'
+        || /^\/projects\/[^/]+\/?$/.test(pathname)
+        || /^\/proposals\/[^/]+\/?$/.test(pathname)
+      )) {
         const index = join(config.publicDir, 'index.html');
         if (!existsSync(index)) {
           sendErrors(res, 500, [studioError('static.missing', '/', 'Studio page assets are missing.')]);

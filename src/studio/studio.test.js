@@ -10,7 +10,10 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPcmWav, importPreparedScene, TICKS_PER_FRAME } from '../scene/index.js';
+import {
+  buildPcmWav, importPreparedScene, ProposalSession, TICKS_PER_FRAME,
+} from '../scene/index.js';
+import { APPROVED_PLAN_FILE } from '../scene/proposal-session.js';
 import { encodePng } from '../scene/testing/png-encode.js';
 import {
   ProjectPreview, ProjectSession, remasterScene, summarizeProject, videoDurationTicks,
@@ -21,6 +24,7 @@ import {
   fitStudioPreviewBitmap, renderStudioPreviewFrame, STUDIO_PREVIEW_BUDGET_MS,
 } from './preview.js';
 import { clearStudioProjectCache } from './projects.js';
+import { clearStudioProposalCache } from './proposals.js';
 import { DEFAULT_PORT } from './config.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -136,6 +140,7 @@ async function fetchJson(port, path, init) {
 /**
  * @param {{
  *   projectsDir: string,
+ *   proposalsDir?: string,
  *   exportOptions?: import('../project/export-mp4.js').ExportOptions,
  * }} options
  */
@@ -144,6 +149,7 @@ async function withStudio(options, run) {
     host: '127.0.0.1',
     port: 0,
     projectsDir: options.projectsDir,
+    proposalsDir: options.proposalsDir,
     exportOptions: options.exportOptions,
   });
   const { port } = await studio.listen({ port: 0 });
@@ -156,19 +162,22 @@ async function withStudio(options, run) {
 
 test('GET /api/status reports app name, version and projects folder', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-status-'));
+  const proposalsDir = mkdtempSync(join(tmpdir(), 'studio-proposals-status-'));
   try {
-    await withStudio({ projectsDir }, async (port, studio) => {
+    await withStudio({ projectsDir, proposalsDir }, async (port, studio) => {
       const { response, body } = await fetchJson(port, '/api/status');
       assert.equal(response.status, 200);
       assert.equal(body.app, 'animation-studio');
       assert.equal(typeof body.version, 'string');
       assert.match(body.version, /^\d+\.\d+\.\d+$/);
       assert.equal(body.projectsDir, projectsDir);
+      assert.equal(body.proposalsDir, proposalsDir);
       assert.equal(studio.config.host, '127.0.0.1');
       assert.equal(DEFAULT_PORT, 3847);
     });
   } finally {
     cleanup(projectsDir);
+    cleanup(proposalsDir);
   }
 });
 
@@ -656,5 +665,178 @@ test('opening a project does not change project.json', async () => {
     );
   } finally {
     cleanup(projectsDir);
+  }
+});
+
+const LINE_ART = join(ROOT, 'fixtures', 'flattened-line-art', 'source.png');
+
+/**
+ * @param {string} proposalsDir
+ * @param {string} folderId
+ */
+function saveFixtureProposal(proposalsDir, folderId) {
+  const out = join(proposalsDir, folderId);
+  const session = new ProposalSession();
+  assert.equal(session.propose({ sourcePath: LINE_ART, outDir: out }).ok, true);
+  return out;
+}
+
+test('studio lists and opens a fixture proposal with two regions', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-proj-'));
+  const proposalsDir = mkdtempSync(join(tmpdir(), 'studio-prop-'));
+  clearStudioProposalCache();
+  try {
+    saveFixtureProposal(proposalsDir, 'fixture_cards');
+    await withStudio({ projectsDir, proposalsDir }, async (port) => {
+      const listed = await fetchJson(port, '/api/proposals');
+      assert.equal(listed.response.status, 200);
+      assert.equal(listed.body.proposals.length, 1);
+      assert.equal(listed.body.proposals[0].folderId, 'fixture_cards');
+      assert.equal(listed.body.proposals[0].regionCount, 2);
+
+      const opened = await fetchJson(port, '/api/proposals/fixture_cards');
+      assert.equal(opened.response.status, 200);
+      assert.equal(opened.body.view.state, 'open');
+      assert.equal(opened.body.view.proposal.regions.length, 2);
+      assert.equal(opened.body.view.proposal.unresolved, 2);
+      const page = await fetch(`http://127.0.0.1:${port}/proposals/fixture_cards`);
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /Selected region/);
+    });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(proposalsDir);
+    clearStudioProposalCache();
+  }
+});
+
+test('studio resolve, reverse, approve refusal and approved-plan file', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-proj-review-'));
+  const proposalsDir = mkdtempSync(join(tmpdir(), 'studio-prop-review-'));
+  clearStudioProposalCache();
+  try {
+    const out = saveFixtureProposal(proposalsDir, 'review_cut');
+    const proposalBefore = readFileSync(join(out, 'proposal.json'));
+    await withStudio({ projectsDir, proposalsDir }, async (port) => {
+      const opened = await fetchJson(port, '/api/proposals/review_cut');
+      assert.equal(opened.response.status, 200);
+      const regionId = opened.body.view.proposal.regions[0].id;
+      const pathId = opened.body.view.proposal.regions[0].pathIds[0];
+
+      const refused = await fetchJson(port, '/api/proposals/review_cut/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(refused.response.status, 400);
+      assert.ok(refused.body.errors.some((e) => e.code === 'approve.unresolved-review'));
+
+      const resolved = await fetchJson(port, '/api/proposals/review_cut/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regionId, note: 'looks right' }),
+      });
+      assert.equal(resolved.response.status, 200);
+      assert.equal(resolved.body.view.proposal.unresolved, 1);
+
+      const reversed = await fetchJson(port, '/api/proposals/review_cut/reverse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pathId }),
+      });
+      assert.equal(reversed.response.status, 200);
+      assert.ok(reversed.body.reopenedRegions.includes(regionId));
+      assert.equal(reversed.body.view.proposal.unresolved, 2);
+
+      for (const region of reversed.body.view.proposal.regions) {
+        const step = await fetchJson(port, '/api/proposals/review_cut/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ regionId: region.id, note: region.id }),
+        });
+        assert.equal(step.response.status, 200);
+      }
+
+      const approved = await fetchJson(port, '/api/proposals/review_cut/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(approved.response.status, 200);
+      assert.equal(approved.body.plan.sourceSha256.length, 64);
+      assert.equal(existsSync(join(out, APPROVED_PLAN_FILE)), true);
+      assert.equal(JSON.parse(proposalBefore).approved, false);
+      assert.ok(readFileSync(join(out, 'proposal.json')).equals(proposalBefore));
+    });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(proposalsDir);
+    clearStudioProposalCache();
+  }
+});
+
+test('tampered proposal source is refused and the open proposal stays put', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-proj-tamper-'));
+  const proposalsDir = mkdtempSync(join(tmpdir(), 'studio-prop-tamper-'));
+  clearStudioProposalCache();
+  try {
+    const good = saveFixtureProposal(proposalsDir, 'keep_open');
+    const bad = saveFixtureProposal(proposalsDir, 'tampered');
+    writeFileSync(join(bad, 'source.png'), encodePng(new Uint8Array(320 * 180 * 4), 320, 180));
+    await withStudio({ projectsDir, proposalsDir }, async (port) => {
+      const first = await fetchJson(port, '/api/proposals/keep_open');
+      assert.equal(first.response.status, 200);
+      assert.equal(first.body.view.proposal.directory, good);
+
+      const resolve = await fetchJson(port, '/api/proposals/keep_open/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regionId: 'rev_001', note: 'still here' }),
+      });
+      assert.equal(resolve.response.status, 200);
+
+      const refused = await fetchJson(port, '/api/proposals/tampered');
+      assert.equal(refused.response.status, 400);
+      assert.ok(refused.body.errors.some((e) => e.code === 'proposal.source-changed'));
+
+      const still = await fetchJson(port, '/api/proposals/keep_open');
+      assert.equal(still.response.status, 200);
+      assert.equal(still.body.view.proposal.regions.find((r) => r.id === 'rev_001').note, 'still here');
+      assert.equal(still.body.view.proposal.unresolved, 1);
+    });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(proposalsDir);
+    clearStudioProposalCache();
+  }
+});
+
+test('proposal review request bodies are validated', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-proj-body-'));
+  const proposalsDir = mkdtempSync(join(tmpdir(), 'studio-prop-body-'));
+  clearStudioProposalCache();
+  try {
+    saveFixtureProposal(proposalsDir, 'body_cut');
+    await withStudio({ projectsDir, proposalsDir }, async (port) => {
+      const badResolve = await fetchJson(port, '/api/proposals/body_cut/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regionId: 'rev_001', extra: true }),
+      });
+      assert.equal(badResolve.response.status, 400);
+      assert.equal(badResolve.body.errors[0].code, 'body.invalid');
+
+      const badReverse = await fetchJson(port, '/api/proposals/body_cut/reverse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pathId: 12 }),
+      });
+      assert.equal(badReverse.response.status, 400);
+      assert.equal(badReverse.body.errors[0].code, 'body.invalid');
+    });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(proposalsDir);
+    clearStudioProposalCache();
   }
 });

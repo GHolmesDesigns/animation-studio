@@ -318,9 +318,12 @@ test('replacing a path a review flag touches reopens that flag: what was reviewe
   assert.equal(session.view().proposal.unresolved, 2);
   assert.equal(session.approve().ok, false);
 
-  // Reordering or reversing a path does not change what was reviewed, so it reopens nothing.
+  // Reverse reopens regions that path touches (decision 0025); move does not.
   resolveAll(session);
-  session.reversePath('pth_005');
+  const reversed = session.reversePath('pth_005');
+  assert.deepEqual(reversed.reopenedRegions, ['rev_001', 'rev_002']);
+  assert.equal(session.view().proposal.unresolved, 2);
+  resolveAll(session);
   session.movePath('pth_005', 0);
   assert.equal(session.view().proposal.unresolved, 0);
   assert.equal(session.approve().ok, true);
@@ -376,9 +379,16 @@ test('opening a different proposal clears pending edit state, and a failed open 
   assert.equal(session.open(join(dir, 'missing')).ok, false);
   assert.equal(session.scene, scene, 'a failed open leaves the corrected scene alone');
   assert.equal(session.view().proposal.paths.find((p) => p.id === 'pth_001').replacementRefused !== null, true);
+
+  // Reopening the same folder restores saved corrections (decision 0025).
   assert.equal(session.open(out).ok, true);
-  assert.notEqual(session.scene, scene);
-  assert.deepEqual(session.scene.drawOrder, session.original.drawOrder, 'a reopened proposal starts from the proposal again');
+  assert.deepEqual(session.scene.drawOrder[0], 'pth_006', 'saved move comes back');
+  assert.equal(session.view().proposal.paths.find((p) => p.id === 'pth_001').replacementRefused, null, 'refused replacements are session-only');
+
+  // A different proposal folder starts clean.
+  const other = join(dir, 'other');
+  assert.equal(session.propose({ sourcePath: LINE_ART, outDir: other }).ok, true);
+  assert.deepEqual(session.scene.drawOrder, session.original.drawOrder);
   assert.equal(session.view().proposal.approval.blockers.every((b) => b.code === 'approve.unresolved-review'), true);
 });
 

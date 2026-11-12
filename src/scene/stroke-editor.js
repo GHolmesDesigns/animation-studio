@@ -1,5 +1,7 @@
 // @ts-check
-import { movePath, objectPathIds, reorderObjectPaths, replacePath, reversePath } from './stroke-edit.js';
+import {
+  movePath, objectPathIds, reorderObjectPaths, replacePath, reversePath, validateScene,
+} from './stroke-edit.js';
 
 /**
  * @typedef {import('./import-prepared-scene.js').Scene} Scene
@@ -114,6 +116,29 @@ export class StrokeEditor {
     const guard = this.#requirePath('replace', pathId);
     if (guard) return guard;
     return this.#apply('replace', replacePath(this.#scene, pathId, candidate));
+  }
+
+  /**
+   * Restore a previously validated corrected scene from review progress on disk.
+   * Does not count as a new edit beyond the stored revision.
+   * @param {Scene} scene
+   * @param {number} revision
+   * @returns {{ ok: true } | { ok: false, errors: HandoffError[] }}
+   */
+  hydrate(scene, revision) {
+    if (!Number.isInteger(revision) || revision < 0) {
+      return this.#refuse('hydrate', [{
+        code: 'edit.invalid-scene',
+        path: '/revision',
+        message: 'Review progress revision must be a non-negative integer.',
+      }]);
+    }
+    const invalid = validateScene(scene);
+    if (invalid.length > 0) return this.#refuse('hydrate', invalid);
+    this.#scene = scene;
+    this.#revision = revision;
+    this.#notice = null;
+    return { ok: true };
   }
 
   /** What the interface shows: the objects with their paths in draw order, the selection and the last refusal. */

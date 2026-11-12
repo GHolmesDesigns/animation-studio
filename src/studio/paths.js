@@ -6,8 +6,8 @@ import { isAbsolute, join, resolve, sep } from 'node:path';
  * @typedef {{ code: string, path: string, message: string }} StudioError
  */
 
-/** Folder names that may appear as project ids in the URL. */
-const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+/** Folder names that may appear as project or proposal ids in the URL. */
+const FOLDER_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 /**
  * @param {string} code
@@ -20,68 +20,70 @@ export function studioError(code, path, message) {
 }
 
 /**
- * Resolve a project id to a folder directly inside the projects root.
+ * Resolve a direct child folder id under a configured root.
  * Traversal, absolute paths, and encoded `..` segments return not found.
- * @param {string} projectsDir
- * @param {string} projectId
+ * @param {string} rootDir
+ * @param {string} folderId
+ * @param {{
+ *   missingCode: string,
+ *   missingPath: string,
+ *   missingMessage: string,
+ *   unreadableCode: string,
+ *   unreadableMessage: string,
+ *   notFoundCode: string,
+ *   notFoundPath: string,
+ *   notFoundMessage: string,
+ * }} labels
  * @returns {{ ok: true, id: string, directory: string } | { ok: false, errors: StudioError[] }}
  */
-export function resolveProjectPath(projectsDir, projectId) {
-  if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) {
+function resolveFolderPath(rootDir, folderId, labels) {
+  if (typeof folderId !== 'string' || !FOLDER_ID.test(folderId)) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
-  if (projectId.includes('/') || projectId.includes('\\') || projectId.includes('\0')) {
+  if (folderId.includes('/') || folderId.includes('\\') || folderId.includes('\0')) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
-  if (isAbsolute(projectId)) {
+  if (isAbsolute(folderId)) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
 
   let rootReal;
   try {
-    if (!existsSync(projectsDir)) {
+    if (!existsSync(rootDir)) {
       return {
         ok: false,
-        errors: [studioError(
-          'projects.missing',
-          '/projects',
-          `The projects folder "${projectsDir}" does not exist yet. Create it and save a pilot project there.`,
-        )],
+        errors: [studioError(labels.missingCode, labels.missingPath, labels.missingMessage)],
       };
     }
-    rootReal = realpathSync(projectsDir);
+    rootReal = realpathSync(rootDir);
   } catch {
     return {
       ok: false,
-      errors: [studioError(
-        'projects.unreadable',
-        '/projects',
-        `The projects folder "${projectsDir}" could not be opened.`,
-      )],
+      errors: [studioError(labels.unreadableCode, labels.missingPath, labels.unreadableMessage)],
     };
   }
 
-  const candidate = resolve(rootReal, projectId);
+  const candidate = resolve(rootReal, folderId);
   const prefix = rootReal.endsWith(sep) ? rootReal : `${rootReal}${sep}`;
   if (candidate !== rootReal && !candidate.startsWith(prefix)) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
   if (candidate === rootReal) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
 
@@ -90,14 +92,14 @@ export function resolveProjectPath(projectsDir, projectId) {
     if (!existsSync(candidate) || !statSync(candidate).isDirectory()) {
       return {
         ok: false,
-        errors: [studioError('project.not-found', '/project', 'Project not found.')],
+        errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
       };
     }
     directory = realpathSync(candidate);
   } catch {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
 
@@ -105,19 +107,57 @@ export function resolveProjectPath(projectsDir, projectId) {
   if (directory !== rootReal && !directory.startsWith(dirPrefix)) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
-  // Must be a direct child: one path segment under the projects root.
+  // Must be a direct child: one path segment under the root.
   const relative = directory.slice(dirPrefix.length);
-  if (relative.includes(sep) || relative !== projectId) {
+  if (relative.includes(sep) || relative !== folderId) {
     return {
       ok: false,
-      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      errors: [studioError(labels.notFoundCode, labels.notFoundPath, labels.notFoundMessage)],
     };
   }
 
-  return { ok: true, id: projectId, directory };
+  return { ok: true, id: folderId, directory };
+}
+
+/**
+ * Resolve a project id to a folder directly inside the projects root.
+ * @param {string} projectsDir
+ * @param {string} projectId
+ * @returns {{ ok: true, id: string, directory: string } | { ok: false, errors: StudioError[] }}
+ */
+export function resolveProjectPath(projectsDir, projectId) {
+  return resolveFolderPath(projectsDir, projectId, {
+    missingCode: 'projects.missing',
+    missingPath: '/projects',
+    missingMessage: `The projects folder "${projectsDir}" does not exist yet. Create it and save a pilot project there.`,
+    unreadableCode: 'projects.unreadable',
+    unreadableMessage: `The projects folder "${projectsDir}" could not be opened.`,
+    notFoundCode: 'project.not-found',
+    notFoundPath: '/project',
+    notFoundMessage: 'Project not found.',
+  });
+}
+
+/**
+ * Resolve a proposal id to a folder directly inside the proposals root.
+ * @param {string} proposalsDir
+ * @param {string} proposalId
+ * @returns {{ ok: true, id: string, directory: string } | { ok: false, errors: StudioError[] }}
+ */
+export function resolveProposalPath(proposalsDir, proposalId) {
+  return resolveFolderPath(proposalsDir, proposalId, {
+    missingCode: 'proposals.missing',
+    missingPath: '/proposals',
+    missingMessage: `The proposals folder "${proposalsDir}" does not exist yet. Create it and run propose-paths into it.`,
+    unreadableCode: 'proposals.unreadable',
+    unreadableMessage: `The proposals folder "${proposalsDir}" could not be opened.`,
+    notFoundCode: 'proposal.not-found',
+    notFoundPath: '/proposal',
+    notFoundMessage: 'Proposal not found.',
+  });
 }
 
 /**

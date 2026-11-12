@@ -304,3 +304,87 @@ input:focus-visible {
 .export-result[hidden] {
   display: none;
 }
+
+.review-layout {
+  display: grid;
+  gap: var(--space-5);
+}
+
+@media (min-width: 840px) {
+  .review-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(12rem, 1fr);
+    align-items: start;
+  }
+}
+
+.review-stage {
+  padding: var(--space-2);
+}
+
+.region-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--canvas);
+}
+
+.region-list,
+.flagged-path-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.region-list li,
+.flagged-path-list li {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--space-3) 0;
+}
+
+.region-list button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+
+.region-list button[aria-current="true"] {
+  font-weight: var(--type-heading-weight);
+}
+
+.flagged-path-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.note-field {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+
+.note-input {
+  font-family: var(--font-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+  max-width: 40rem;
+}
+
+textarea:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
