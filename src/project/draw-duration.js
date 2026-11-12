@@ -1,15 +1,24 @@
 // @ts-check
-// Object draw durations (decision record 0024, C035 and C041 addenda).
+// Object draw durations (decision record 0024, C035, C041 and C036 addenda).
 //
 // A duration is an integer tick count. Strokes of one object share it by
 // path length × pass weight. Fill weight is capped so fills take at most 25%
 // of the object's drawing ticks; near-white fills and paths that uncover no
-// new visible pixels take none. Pen lifts scale by the same ratio and may
-// shrink to zero ticks when the window is tight. Nothing here reads a clock.
+// new visible pixels take none. The compressed fit scales lifts with the
+// window and may shrink them to zero. The paced fit keeps a tip-speed ceiling,
+// real lifts, a 30–65% drawing band, and a finished-picture hold. Nothing here
+// reads a clock.
 
 import {
+  PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_TICKS,
   PEN_LIFT_TICKS, PEN_SPEED_PX_PER_SECOND, TICKS_PER_FRAME, TICKS_PER_SECOND,
 } from '../scene/timeline.js';
+
+export {
+  PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_TICKS,
+};
 
 /** Ink (and shading) pass weight when a duration is set (PRD §10.5). */
 export const INK_PASS_WEIGHT = 1;
@@ -28,7 +37,19 @@ export const NEAR_WHITE_CHANNEL_SPREAD_MAX = 10;
  *   lengthPx: number,
  *   pass: 'ink' | 'fill' | 'shading',
  *   zeroTime?: boolean,
+ *   start?: readonly [number, number],
+ *   end?: readonly [number, number],
+ *   layerId?: string,
  * }} StrokeShareInput
+ */
+
+/**
+ * @typedef {{
+ *   layerId: string,
+ *   lengthPx: number,
+ *   minimumTicks: number,
+ *   minimumSeconds: number,
+ * }} PacedObjectNeed
  */
 
 /**
@@ -348,4 +369,178 @@ export function shareDrawWindow(objects, windowTicks) {
     ok: true,
     durations: new Map(objects.map((object, i) => [object.layerId, ticks[i]])),
   };
+}
+
+/**
+ * Euclidean distance between two canvas points.
+ * @param {readonly [number, number]} a
+ * @param {readonly [number, number]} b
+ */
+export function pointDistance(a, b) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+/**
+ * Lift ticks between two strokes for the paced fit. Nearby starts chain with
+ * no lift; farther starts get at least two frames and travel at the pace ceiling.
+ * @param {readonly [number, number] | undefined} fromEnd
+ * @param {readonly [number, number] | undefined} toStart
+ */
+export function pacedLiftTicks(fromEnd, toStart) {
+  if (!fromEnd || !toStart) return PACED_MIN_LIFT_TICKS;
+  const dist = pointDistance(fromEnd, toStart);
+  if (dist <= PACED_CHAIN_DISTANCE_PX) return 0;
+  const travel = Math.ceil((dist * TICKS_PER_SECOND) / PACE_CEILING_PX_PER_SECOND);
+  return Math.max(PACED_MIN_LIFT_TICKS, travel);
+}
+
+/**
+ * Shortest drawing ticks for one live stroke at the pace ceiling (one-tick floor).
+ * @param {number} lengthPx
+ */
+export function pacedStrokeMinimumTicks(lengthPx) {
+  if (!(lengthPx > 0)) return 1;
+  return Math.max(1, Math.ceil((lengthPx * TICKS_PER_SECOND) / PACE_CEILING_PX_PER_SECOND));
+}
+
+/**
+ * Per-stroke and per-gap minimums for a paced sequence.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @returns {{
+ *   strokeMins: number[],
+ *   liftMins: number[],
+ *   minimumTicks: number,
+ * }}
+ */
+export function pacedSequenceMinimums(strokes) {
+  const n = strokes.length;
+  /** @type {number[]} */
+  const strokeMins = strokes.map((stroke) => (
+    stroke.zeroTime ? 0 : pacedStrokeMinimumTicks(stroke.lengthPx)
+  ));
+  /** @type {number[]} */
+  const liftMins = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    const from = strokes[i];
+    const to = strokes[i + 1];
+    // Skip lifts into or out of a zero-time stroke that shares a point with its
+    // neighbour only when both ends are known; otherwise keep the geometry rule.
+    liftMins.push(pacedLiftTicks(from.end, to.start));
+  }
+  const minimumTicks = strokeMins.reduce((sum, ticks) => sum + ticks, 0)
+    + liftMins.reduce((sum, ticks) => sum + ticks, 0);
+  return { strokeMins, liftMins, minimumTicks };
+}
+
+/**
+ * Per-object ink length and seconds needed at the pace ceiling (including the
+ * lift that precedes the object's first stroke when it follows another object).
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @returns {PacedObjectNeed[]}
+ */
+export function pacedObjectNeeds(strokes) {
+  const { strokeMins, liftMins } = pacedSequenceMinimums(strokes);
+  /** @type {Map<string, { lengthPx: number, minimumTicks: number }>} */
+  const byLayer = new Map();
+  for (let i = 0; i < strokes.length; i += 1) {
+    const stroke = strokes[i];
+    const layerId = stroke.layerId ?? `stroke_${i}`;
+    let entry = byLayer.get(layerId);
+    if (!entry) {
+      entry = { lengthPx: 0, minimumTicks: 0 };
+      byLayer.set(layerId, entry);
+    }
+    if (!stroke.zeroTime) entry.lengthPx += stroke.lengthPx;
+    entry.minimumTicks += strokeMins[i];
+    // Attribute the preceding lift to the stroke that starts after it (internal
+    // or between objects).
+    if (i > 0) entry.minimumTicks += liftMins[i - 1];
+  }
+  return [...byLayer.entries()].map(([layerId, entry]) => ({
+    layerId,
+    lengthPx: entry.lengthPx,
+    minimumTicks: entry.minimumTicks,
+    minimumSeconds: entry.minimumTicks / TICKS_PER_SECOND,
+  }));
+}
+
+/**
+ * Place strokes inside `durationTicks` at or under the pace ceiling with real lifts.
+ * Extra time beyond the minimum slows live strokes (length × pass weight); lifts
+ * stay at their travel minimums.
+ *
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @param {number} durationTicks
+ * @returns {{
+ *   ok: true,
+ *   spans: Array<{ startTicks: number, endTicks: number }>,
+ *   liftTicks: number[],
+ * } | { ok: false, minimumTicks: number }}
+ */
+export function schedulePacedDrawing(strokes, durationTicks) {
+  const n = strokes.length;
+  const { strokeMins, liftMins, minimumTicks } = pacedSequenceMinimums(strokes);
+  if (!Number.isInteger(durationTicks) || durationTicks < minimumTicks) {
+    return { ok: false, minimumTicks };
+  }
+  if (n === 0) {
+    return { ok: true, spans: [], liftTicks: [] };
+  }
+
+  const extra = durationTicks - minimumTicks;
+  const weights = strokeShareWeights(strokes);
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+  /** @type {number[]} */
+  let extras;
+  if (extra === 0) {
+    extras = new Array(n).fill(0);
+  } else if (weightSum > 0) {
+    extras = apportion(weights, extra);
+  } else {
+    // No live strokes to slow: keep zero-time spans and pad after the last lift
+    // by stretching the final lift (or a trailing gap encoded as a zero span).
+    extras = new Array(n).fill(0);
+  }
+  const strokeTicks = strokeMins.map((min, i) => min + extras[i]);
+  // When there were no live weights, put leftover ticks after the sequence by
+  // extending the last stroke's end without drawing (zero-time already ended).
+  let leftover = weightSum > 0 ? 0 : extra;
+
+  /** @type {Array<{ startTicks: number, endTicks: number }>} */
+  const spans = [];
+  let cursor = 0;
+  for (let i = 0; i < n; i += 1) {
+    const startTicks = cursor;
+    const endTicks = cursor + strokeTicks[i];
+    spans.push({ startTicks, endTicks });
+    cursor = endTicks;
+    if (i < n - 1) cursor += liftMins[i];
+  }
+  if (leftover > 0 && spans.length > 0) {
+    const last = spans[spans.length - 1];
+    last.endTicks += leftover;
+    cursor += leftover;
+  }
+  return { ok: true, spans, liftTicks: liftMins };
+}
+
+/**
+ * Choose the paced drawing duration inside a narration window.
+ * @param {number} windowTicks
+ * @param {number} minimumTicks
+ * @returns {{ ok: true, drawingTicks: number } | { ok: false, maxDrawingTicks: number }}
+ */
+export function pacedDrawingBudget(windowTicks, minimumTicks) {
+  if (!Number.isInteger(windowTicks) || windowTicks <= 0) {
+    return { ok: false, maxDrawingTicks: 0 };
+  }
+  const maxDrawingTicks = Math.floor(PACED_DRAWING_SHARE_MAX * windowTicks);
+  if (minimumTicks > maxDrawingTicks) {
+    return { ok: false, maxDrawingTicks };
+  }
+  const minBand = Math.ceil(PACED_DRAWING_SHARE_MIN * windowTicks);
+  const drawingTicks = Math.max(minimumTicks, minBand);
+  return { ok: true, drawingTicks: Math.min(drawingTicks, maxDrawingTicks) };
 }

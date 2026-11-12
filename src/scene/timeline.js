@@ -16,6 +16,21 @@ export const PEN_SPEED_PX_PER_SECOND = 150;
 export const PEN_LIFT_FRAMES = 6;
 export const PEN_LIFT_TICKS = PEN_LIFT_FRAMES * TICKS_PER_FRAME;
 
+/**
+ * Paced fit (decision 0024 C036 addendum): tip speed ceiling from the C034
+ * pen-speed gate (p50 ≤ 5,700 px/s in docs/pilot/motion-targets.md).
+ */
+export const PACE_CEILING_PX_PER_SECOND = 5700;
+/** Drawing must fill at least this share of the narration window. */
+export const PACED_DRAWING_SHARE_MIN = 0.30;
+/** Drawing must finish by this share; denser art is refused. */
+export const PACED_DRAWING_SHARE_MAX = 0.65;
+/** Strokes that start within this distance continue without a lift. */
+export const PACED_CHAIN_DISTANCE_PX = 8;
+/** Minimum lift when the next stroke starts farther than the chain distance. */
+export const PACED_MIN_LIFT_FRAMES = 2;
+export const PACED_MIN_LIFT_TICKS = PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME;
+
 /** Compositing order inside a layer: fills, then shading, then ink (PRD 10.5). */
 export const PASS_PAINT_RANK = Object.freeze({ fill: 0, shading: 1, ink: 2 });
 

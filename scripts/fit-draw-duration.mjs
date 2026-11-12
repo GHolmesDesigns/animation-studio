@@ -3,18 +3,21 @@
 // object's duration before and after. A refused change leaves the project unsaved.
 //
 // Usage:
-//   node scripts/fit-draw-duration.mjs <project-folder> --scene <id> --window-frames <n> [--dry-run]
+//   node scripts/fit-draw-duration.mjs <project-folder> --scene <id> --window-frames <n> [--fit paced|compressed] [--dry-run]
 //   node scripts/fit-draw-duration.mjs <project-folder> --scene <id> --object <layerId> --duration-frames <n> [--dry-run]
 //
 // The window is the scene-relative time the objects share. Omit --window-frames
 // only when the project has a following scene cue: the gap before that cue,
-// minus this scene's end hold, is the window.
+// minus this scene's end hold, is the window. Scene fits default to paced
+// (readable pace, then hold); pass --fit compressed for the whole-window pack.
 import { parseArgs } from 'node:util';
 import { objectPathIds } from '../src/scene/stroke-edit.js';
 import { TICKS_PER_FRAME, TICKS_PER_SECOND } from '../src/scene/timeline.js';
 import { ProjectSession } from '../src/project/session.js';
+import { liftAndJumpMetrics } from '../src/motion-report/timeline-metrics.js';
+import { timelineFromAuthored } from '../src/project/timing.js';
 
-const USAGE = 'Usage: node scripts/fit-draw-duration.mjs <project-folder> --scene <id> [--window-frames <n> | --object <layerId> --duration-frames <n>] [--dry-run]';
+const USAGE = 'Usage: node scripts/fit-draw-duration.mjs <project-folder> --scene <id> [--window-frames <n> [--fit paced|compressed] | --object <layerId> --duration-frames <n>] [--dry-run]';
 
 const { values, positionals } = parseArgs({
   options: {
@@ -22,6 +25,7 @@ const { values, positionals } = parseArgs({
     'window-frames': { type: 'string' },
     object: { type: 'string' },
     'duration-frames': { type: 'string' },
+    fit: { type: 'string' },
     'dry-run': { type: 'boolean' },
   },
   allowPositionals: true,
@@ -40,6 +44,16 @@ if (hasWindow && hasObject) {
 }
 if (hasObject && (values.object === undefined || values['duration-frames'] === undefined)) {
   console.error(USAGE);
+  process.exit(2);
+}
+
+const fitMode = values.fit ?? 'paced';
+if (fitMode !== 'paced' && fitMode !== 'compressed') {
+  console.error('--fit must be paced or compressed.');
+  process.exit(2);
+}
+if (hasObject && values.fit !== undefined) {
+  console.error('--fit applies only to a scene window fit.');
   process.exit(2);
 }
 
@@ -74,7 +88,11 @@ const result = hasObject
     /** @type {string} */ (values.object),
     /** @type {number} */ (durationFrames) * TICKS_PER_FRAME,
   )
-  : session.fitSceneDrawWindow(sceneId, hasWindow ? /** @type {number} */ (windowFrames) * TICKS_PER_FRAME : undefined);
+  : session.fitSceneDrawWindow(
+    sceneId,
+    hasWindow ? /** @type {number} */ (windowFrames) * TICKS_PER_FRAME : undefined,
+    { mode: /** @type {'paced' | 'compressed'} */ (fitMode) },
+  );
 
 if (!result.ok) {
   console.log('after: unchanged');
@@ -101,6 +119,36 @@ function report(project, sceneId, label) {
   const lines = [`${entry.scene.name} (${sceneId}) ${label}`];
   const byPath = new Map(entry.scene.paths.map((path) => [path.id, path]));
   const cues = entry.objectCues.slice().sort((a, b) => a.cueTicks - b.cueTicks || a.layerId.localeCompare(b.layerId));
+
+  const built = timelineFromAuthored(entry.scene, entry.timing);
+  let drawingTicks = 0;
+  let holdTicks = entry.holdTicks;
+  let peakPenSpeed = 0;
+  let liftCount = 0;
+  if (built.ok) {
+    const strokes = built.timeline.strokes;
+    if (strokes.length > 0) {
+      const first = Math.min(...strokes.map((s) => s.startTicks));
+      const last = Math.max(...strokes.map((s) => s.endTicks));
+      drawingTicks = last - first;
+      const drawnPad = Math.ceil(last / TICKS_PER_FRAME) * TICKS_PER_FRAME;
+      holdTicks = Math.max(0, built.timeline.durationTicks - drawnPad);
+    } else {
+      holdTicks = built.timeline.durationTicks;
+    }
+    const jumps = liftAndJumpMetrics(built.timeline);
+    liftCount = jumps.lifts.filter((lift) => lift.liftFrames > 0).length;
+    for (const stroke of strokes) {
+      const span = stroke.endTicks - stroke.startTicks;
+      if (span <= 0) continue;
+      const speed = stroke.lengthPx / (span / TICKS_PER_SECOND);
+      if (speed > peakPenSpeed) peakPenSpeed = speed;
+    }
+  }
+  lines.push(
+    `  scene  drawing ${drawingTicks / TICKS_PER_FRAME} frames (${drawingTicks} ticks)  hold ${holdTicks / TICKS_PER_FRAME} frames  peak ${peakPenSpeed.toFixed(2)} px/s  lifts ${liftCount}`,
+  );
+
   for (const cue of cues) {
     const ids = new Set(objectPathIds(entry.scene, cue.layerId));
     const strokes = entry.timing.strokes.filter((stroke) => ids.has(stroke.pathId));

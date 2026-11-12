@@ -7,8 +7,11 @@
 
 import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { objectPathIds } from '../scene/stroke-edit.js';
-import { TICKS_PER_FRAME, frameToTicks, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
-import { minimumObjectTicks, scheduleObjectDrawing, shareDrawWindow } from './draw-duration.js';
+import { TICKS_PER_FRAME, TICKS_PER_SECOND, frameToTicks, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
+import {
+  minimumObjectTicks, pacedDrawingBudget, pacedObjectNeeds, pacedSequenceMinimums,
+  scheduleObjectDrawing, schedulePacedDrawing, shareDrawWindow,
+} from './draw-duration.js';
 import { nearWhiteFillPathIds } from './near-white-fills.js';
 import { redundantPathIds } from './new-pixel-paths.js';
 import { authorTiming } from './timing.js';
@@ -22,6 +25,7 @@ import { authorTiming } from './timing.js';
  * @typedef {ProjectError & { minimumTicks?: number }} CueError
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
+ * @typedef {'paced' | 'compressed'} FitMode
  */
 
 /**
@@ -478,15 +482,20 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
 }
 
 /**
- * Pack a scene's objects into a drawing window, sharing it by path length.
+ * Pack a scene's objects into a drawing window.
+ * - `paced` (default): tip-speed ceiling, real lifts, 30–65% drawing band, then
+ *   hold the finished picture for the rest of the window (decision 0024 C036).
+ * - `compressed`: decision 0024 §3 pack that fills the whole window.
  * Omitting the window uses the gap from this scene's cue to the next scene's
  * cue, minus this scene's end hold.
  * @param {Project} project
  * @param {string} sceneId
  * @param {number} [windowTicks]
- * @returns {{ ok: true, project: Project, windowTicks: number } | { ok: false, errors: CueError[] }}
+ * @param {{ mode?: FitMode }} [options]
+ * @returns {{ ok: true, project: Project, windowTicks: number, mode: FitMode, drawingTicks?: number } | { ok: false, errors: CueError[] }}
  */
-export function fitSceneDrawWindow(project, sceneId, windowTicks) {
+export function fitSceneDrawWindow(project, sceneId, windowTicks, options = {}) {
+  const mode = options.mode === 'compressed' ? /** @type {const} */ ('compressed') : /** @type {const} */ ('paced');
   const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
   if (index < 0) {
     return {
@@ -524,6 +533,20 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
     };
   }
 
+  if (mode === 'paced') {
+    return fitSceneDrawWindowPaced(project, index, entry, window);
+  }
+  return fitSceneDrawWindowCompressed(project, index, entry, window);
+}
+
+/**
+ * @param {Project} project
+ * @param {number} index
+ * @param {ProjectScene} entry
+ * @param {number} window
+ * @returns {{ ok: true, project: Project, windowTicks: number, mode: 'compressed' } | { ok: false, errors: CueError[] }}
+ */
+function fitSceneDrawWindowCompressed(project, index, entry, window) {
   const stats = objectStats(entry.scene);
   const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c.cueTicks]));
   const objects = [...stats.values()].sort((a, b) => {
@@ -567,8 +590,141 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
     cursor += duration;
   }
 
-  const seen = new Set(entry.objectCues.map((c) => c.layerId));
-  const objectCues = entry.objectCues.map((cue) => {
+  const objectCues = mergePlacedCues(entry.objectCues, objects.map((o) => o.layerId), placed);
+  const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
+  if (!applied.ok) return applied;
+  const scenes = project.scenes.map((s, i) => (i === index
+    ? { ...s, objectCues, timing: applied.timing, timeline: applied.timeline }
+    : s));
+  return {
+    ok: true,
+    project: freezeProject({ ...project, scenes }),
+    windowTicks: window,
+    mode: /** @type {const} */ ('compressed'),
+  };
+}
+
+/**
+ * @param {Project} project
+ * @param {number} index
+ * @param {ProjectScene} entry
+ * @param {number} window
+ * @returns {{ ok: true, project: Project, windowTicks: number, mode: 'paced', drawingTicks: number } | { ok: false, errors: CueError[] }}
+ */
+function fitSceneDrawWindowPaced(project, index, entry, window) {
+  if (window <= 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.too-short',
+        path: '/scenes',
+        message: `A drawing window of ${window} ticks is too short for a paced fit. The timing was left unchanged.`,
+        minimumTicks: 1,
+      }],
+    };
+  }
+
+  const ordered = orderedSceneStrokes(entry);
+  const inputs = pacedShareInputs(ordered, entry.scene);
+  const { minimumTicks } = pacedSequenceMinimums(inputs);
+  const budget = pacedDrawingBudget(window, minimumTicks);
+  if (!budget.ok) {
+    const needs = pacedObjectNeeds(inputs);
+    const availableSeconds = budget.maxDrawingTicks / TICKS_PER_SECOND;
+    const detail = needs
+      .map((need) => `${need.layerId}: ${need.lengthPx.toFixed(1)} px needs ${need.minimumSeconds.toFixed(2)} s`)
+      .join('; ');
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.too-dense',
+        path: '/scenes',
+        message: `Too dense to fit at the pace ceiling within 65% of the window (${availableSeconds.toFixed(2)} s available for drawing). ${detail}. The timing was left unchanged.`,
+        minimumTicks,
+      }],
+    };
+  }
+
+  const scheduled = schedulePacedDrawing(inputs, budget.drawingTicks);
+  if (!scheduled.ok) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'duration.too-dense',
+        path: '/scenes',
+        message: `Too dense to fit at the pace ceiling within 65% of the window. The timing was left unchanged.`,
+        minimumTicks: scheduled.minimumTicks,
+      }],
+    };
+  }
+
+  /** @type {Map<string, { cueTicks: number, lastEnd: number }>} */
+  const extents = new Map();
+  for (let i = 0; i < ordered.length; i += 1) {
+    const stroke = ordered[i];
+    const span = scheduled.spans[i];
+    const current = extents.get(stroke.layerId);
+    if (!current) {
+      extents.set(stroke.layerId, { cueTicks: span.startTicks, lastEnd: span.endTicks });
+    } else {
+      current.lastEnd = Math.max(current.lastEnd, span.endTicks);
+    }
+  }
+
+  /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
+  const placed = new Map();
+  for (const [layerId, extent] of extents) {
+    placed.set(layerId, {
+      cueTicks: extent.cueTicks,
+      drawDurationTicks: Math.max(0, extent.lastEnd - extent.cueTicks),
+    });
+  }
+
+  const layerIds = [...placed.keys()];
+  const objectCues = mergePlacedCues(entry.objectCues, layerIds, placed);
+
+  // applyCues re-schedules each object with the compressed scheduler. Rebuild
+  // authored ticks from the paced spans instead so lifts and pace stay intact.
+  const relative = new Map();
+  for (const [layerId, place] of placed) {
+    /** @type {Map<string, { startTicks: number, endTicks: number }>} */
+    const spans = new Map();
+    for (let i = 0; i < ordered.length; i += 1) {
+      if (ordered[i].layerId !== layerId) continue;
+      const span = scheduled.spans[i];
+      spans.set(ordered[i].pathId, {
+        startTicks: span.startTicks - place.cueTicks,
+        endTicks: span.endTicks - place.cueTicks,
+      });
+    }
+    relative.set(layerId, spans);
+  }
+
+  const applied = applyCuesWithRelativeSpans(entry.scene, objectCues, entry.holdTicks, relative);
+  if (!applied.ok) return applied;
+
+  const targetDuration = window + entry.holdTicks;
+  const padded = padTimelineDuration(applied.timing, applied.timeline, targetDuration);
+  const scenes = project.scenes.map((s, i) => (i === index
+    ? { ...s, objectCues, timing: padded.timing, timeline: padded.timeline }
+    : s));
+  return {
+    ok: true,
+    project: freezeProject({ ...project, scenes }),
+    windowTicks: window,
+    mode: /** @type {const} */ ('paced'),
+    drawingTicks: budget.drawingTicks,
+  };
+}
+
+/**
+ * @param {ReadonlyArray<ObjectCue>} existing
+ * @param {ReadonlyArray<string>} layerIds
+ * @param {Map<string, { cueTicks: number, drawDurationTicks: number }>} placed
+ */
+function mergePlacedCues(existing, layerIds, placed) {
+  const seen = new Set(existing.map((c) => c.layerId));
+  const objectCues = existing.map((cue) => {
     const place = placed.get(cue.layerId);
     if (!place) {
       return {
@@ -579,18 +735,172 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
     }
     return { layerId: cue.layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks };
   });
-  for (const object of objects) {
-    if (seen.has(object.layerId)) continue;
-    const place = /** @type {{ cueTicks: number, drawDurationTicks: number }} */ (placed.get(object.layerId));
-    objectCues.push({ layerId: object.layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks });
+  for (const layerId of layerIds) {
+    if (seen.has(layerId)) continue;
+    const place = /** @type {{ cueTicks: number, drawDurationTicks: number }} */ (placed.get(layerId));
+    objectCues.push({ layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks });
   }
+  return objectCues;
+}
 
-  const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
-  if (!applied.ok) return applied;
-  const scenes = project.scenes.map((s, i) => (i === index
-    ? { ...s, objectCues, timing: applied.timing, timeline: applied.timeline }
-    : s));
-  return { ok: true, project: freezeProject({ ...project, scenes }), windowTicks: window };
+/**
+ * Apply object cues using precomputed relative spans (paced fit), skipping the
+ * compressed per-object scheduler.
+ * @param {Scene} scene
+ * @param {ReadonlyArray<ObjectCue>} objectCues
+ * @param {number} holdTicks
+ * @param {Map<string, Map<string, { startTicks: number, endTicks: number }>>} relative
+ */
+function applyCuesWithRelativeSpans(scene, objectCues, holdTicks, relative) {
+  if (!Number.isInteger(holdTicks) || holdTicks < 0 || holdTicks % TICKS_PER_FRAME !== 0) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: /** @type {CueError[]} */ ([{
+        code: 'cue.invalid',
+        path: '/holdTicks',
+        message: 'holdTicks must be a non-negative multiple of one frame (20 ticks).',
+      }]),
+    };
+  }
+  const base = resolveTimeline(scene);
+  /** @type {Map<string, number>} */
+  const cueByLayer = new Map();
+  for (const cue of objectCues) {
+    cueByLayer.set(cue.layerId, cue.cueTicks);
+  }
+  /** @type {Map<string, number>} */
+  const naturalFirst = new Map();
+  for (const stroke of base.strokes) {
+    if (!naturalFirst.has(stroke.layerId)) naturalFirst.set(stroke.layerId, stroke.startTicks);
+  }
+  const shifted = base.strokes.map((stroke) => {
+    const natural = /** @type {number} */ (naturalFirst.get(stroke.layerId));
+    const cue = cueByLayer.has(stroke.layerId)
+      ? /** @type {number} */ (cueByLayer.get(stroke.layerId))
+      : natural;
+    const span = relative.get(stroke.layerId)?.get(stroke.pathId);
+    if (span) {
+      return {
+        ...stroke,
+        startTicks: cue + span.startTicks,
+        endTicks: cue + span.endTicks,
+      };
+    }
+    const delta = cue - natural;
+    return {
+      ...stroke,
+      startTicks: stroke.startTicks + delta,
+      endTicks: stroke.endTicks + delta,
+    };
+  });
+  if (shifted.some((s) => s.startTicks < 0)) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: /** @type {CueError[]} */ ([{
+        code: 'cue.invalid',
+        path: '/objectCues',
+        message: 'An object cue placed a stroke before tick 0.',
+      }]),
+    };
+  }
+  const lastEnd = shifted.length === 0 ? 0 : Math.max(...shifted.map((s) => s.endTicks));
+  const drawnTicks = Math.ceil(lastEnd / TICKS_PER_FRAME) * TICKS_PER_FRAME;
+  const durationTicks = drawnTicks + holdTicks;
+  /** @type {Timeline} */
+  const timeline = {
+    ...base,
+    durationTicks,
+    durationFrames: durationTicks / TICKS_PER_FRAME,
+    strokes: shifted,
+  };
+  return { ok: /** @type {const} */ (true), timing: authorTiming(timeline), timeline };
+}
+
+/**
+ * Extend a scene's timeline so the finished picture holds through `targetDurationTicks`.
+ * @param {AuthoredTiming} timing
+ * @param {Timeline} timeline
+ * @param {number} targetDurationTicks
+ */
+function padTimelineDuration(timing, timeline, targetDurationTicks) {
+  if (!Number.isInteger(targetDurationTicks) || targetDurationTicks <= timeline.durationTicks) {
+    return { timing, timeline };
+  }
+  if (targetDurationTicks % TICKS_PER_FRAME !== 0) {
+    return { timing, timeline };
+  }
+  const nextTimeline = {
+    ...timeline,
+    durationTicks: targetDurationTicks,
+    durationFrames: targetDurationTicks / TICKS_PER_FRAME,
+  };
+  return { timing: authorTiming(nextTimeline), timeline: nextTimeline };
+}
+
+/**
+ * Strokes in the scene's cue / draw order (objects by current cues, then draw index).
+ * @param {ProjectScene} entry
+ */
+function orderedSceneStrokes(entry) {
+  const base = resolveTimeline(entry.scene);
+  const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c.cueTicks]));
+  /** @type {Map<string, number>} */
+  const firstDraw = new Map();
+  base.strokes.forEach((stroke, index) => {
+    if (!firstDraw.has(stroke.layerId)) firstDraw.set(stroke.layerId, index);
+  });
+  const layerOrder = [...new Set(base.strokes.map((s) => s.layerId))].sort((a, b) => {
+    const cueA = cueOf.get(a) ?? 0;
+    const cueB = cueOf.get(b) ?? 0;
+    if (cueA !== cueB) return cueA - cueB;
+    return (firstDraw.get(a) ?? 0) - (firstDraw.get(b) ?? 0);
+  });
+  /** @type {typeof base.strokes[number][]} */
+  const ordered = [];
+  for (const layerId of layerOrder) {
+    for (const stroke of base.strokes) {
+      if (stroke.layerId === layerId) ordered.push(stroke);
+    }
+  }
+  return ordered;
+}
+
+/**
+ * @param {ReadonlyArray<import('../scene/timeline.js').Stroke>} strokes
+ * @param {Scene} scene
+ */
+function pacedShareInputs(strokes, scene) {
+  const rasters = tryLoadLayerRasters(scene);
+  /** @type {Map<string, import('../scene/timeline.js').Stroke[]>} */
+  const grouped = new Map();
+  for (const stroke of strokes) {
+    const list = grouped.get(stroke.layerId);
+    if (list) list.push(stroke);
+    else grouped.set(stroke.layerId, [stroke]);
+  }
+  const canvas = { width: scene.canvas.width, height: scene.canvas.height };
+  /** @type {Map<string, Set<string>>} */
+  const zeroByLayer = new Map();
+  for (const [layerId, group] of grouped) {
+    const inputs = strokeShareInputs(group, canvas, rasters?.get(layerId) ?? null, rasters);
+    zeroByLayer.set(
+      layerId,
+      new Set(group.filter((_, i) => inputs[i].zeroTime).map((s) => s.pathId)),
+    );
+  }
+  return strokes.map((stroke) => {
+    const zero = zeroByLayer.get(stroke.layerId)?.has(stroke.pathId) === true;
+    const start = stroke.points[0];
+    const end = stroke.points[stroke.points.length - 1];
+    return {
+      lengthPx: stroke.lengthPx,
+      pass: stroke.pass,
+      zeroTime: zero,
+      layerId: stroke.layerId,
+      start: /** @type {readonly [number, number]} */ ([start[0], start[1]]),
+      end: /** @type {readonly [number, number]} */ ([end[0], end[1]]),
+    };
+  });
 }
 
 /**

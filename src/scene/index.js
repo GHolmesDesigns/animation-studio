@@ -4,6 +4,8 @@ export { SceneSession, EMPTY_MESSAGE } from './session.js';
 export {
   resolveTimeline, frameState, frameToTicks, ticksToFrame,
   TICKS_PER_SECOND, TICKS_PER_FRAME, FPS, PEN_SPEED_PX_PER_SECOND, PEN_LIFT_FRAMES,
+  PACE_CEILING_PX_PER_SECOND, PACED_DRAWING_SHARE_MIN, PACED_DRAWING_SHARE_MAX,
+  PACED_CHAIN_DISTANCE_PX, PACED_MIN_LIFT_FRAMES, PACED_MIN_LIFT_TICKS,
 } from './timeline.js';
 export {
   renderFrame, renderFrameToBitmap, createTarget, BACKGROUND, PASS_WIDTH,
