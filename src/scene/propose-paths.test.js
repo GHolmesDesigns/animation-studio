@@ -427,6 +427,7 @@ test('the command line proposes paths, lists review regions, and refuses unsuppo
   const ok = spawnSync(process.execPath, [cli, FIXTURE, '--out', join(dir, 'p')], { encoding: 'utf8' });
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /State: REVIEW-REQUIRED\. This is a proposal, not an approved stroke plan\./);
+  assert.match(ok.stdout, /Pen travel between strokes: \d+(\.\d+)? px/);
   assert.match(ok.stdout, /REVIEW REQUIRED/);
   assert.match(ok.stdout, /rev_001\s+t-junction/);
 

@@ -11,6 +11,12 @@
 // another or two shapes share a contour; the pixels alone do not say which
 // strokes continue. It never guesses and never auto-resolves a region.
 //
+// Draw order is a separate pass (decision 0006, C026). Path ids and review
+// regions stay in the order the strokes were found. The pass then groups paths
+// that touch, orders those groups in horizontal bands, and aims each stroke at
+// the end nearer the pen. Closed contours run clockwise. Only order and
+// direction change.
+//
 // Pure and deterministic: no I/O, no clock, no randomness. The bitmap is
 // untrusted, so the caller bounds its size before it gets here and this module
 // bounds the work it does on it.
@@ -45,6 +51,8 @@ export const LINE_ART = Object.freeze({
   bridgeHealRounds: 12,
   /** Review regions whose centres lie within this many stroke widths are one region. */
   regionMergeWidthMult: 4,
+  /** Polylines at most this far apart, in pixels, touch and share a draw group. */
+  pathTouchPx: 1,
 });
 
 /**
@@ -54,7 +62,8 @@ export const LINE_ART = Object.freeze({
  * @typedef {{
  *   ok: true, width: number, height: number, ink: string,
  *   paths: ProposedPath[], regions: ReviewRegion[],
- *   stats: { inkPixels: number, skeletonPixels: number, strokeWidthPx: number, spursPruned: number, bridgesHealed: number, specksDropped: number },
+ *   stats: { inkPixels: number, skeletonPixels: number, strokeWidthPx: number, spursPruned: number, bridgesHealed: number, specksDropped: number, penTravel: number },
+ *   tracePenTravel: number,
  * }} LineArtAnalysis
  * @typedef {{ ok: false, code: string, message: string }} LineArtRefusal
  */
@@ -403,7 +412,7 @@ const pad3 = (n) => String(n).padStart(3, '0');
  * @param {{
  *   spurWidthMult?: number, spurRounds?: number,
  *   bridgeHealWidthMult?: number, bridgeHealRounds?: number,
- *   regionMergeWidthMult?: number,
+ *   regionMergeWidthMult?: number, pathTouchPx?: number,
  *   inkOpenRadius?: number, inkCloseRadius?: number, inkMorphMinPixels?: number,
  * }} [tuning] Test-only overrides for the cleanup constants in `LINE_ART`.
  * @returns {LineArtAnalysis | LineArtRefusal}
@@ -415,6 +424,7 @@ export function analyzeLineArt(bitmap, tuning = {}) {
     bridgeHealWidthMult: tuning.bridgeHealWidthMult ?? LINE_ART.bridgeHealWidthMult,
     bridgeHealRounds: tuning.bridgeHealRounds ?? LINE_ART.bridgeHealRounds,
     regionMergeWidthMult: tuning.regionMergeWidthMult ?? LINE_ART.regionMergeWidthMult,
+    pathTouchPx: tuning.pathTouchPx ?? LINE_ART.pathTouchPx,
     inkOpenRadius: tuning.inkOpenRadius ?? LINE_ART.inkOpenRadius,
     inkCloseRadius: tuning.inkCloseRadius ?? LINE_ART.inkCloseRadius,
     inkMorphMinPixels: tuning.inkMorphMinPixels ?? LINE_ART.inkMorphMinPixels,
@@ -526,7 +536,9 @@ export function analyzeLineArt(bitmap, tuning = {}) {
   if (raw.length === 0) return refuse('input.no-line-art', 'No ink strokes long enough to trace were found.');
   if (raw.length > LIMITS.paths) return refuse('input.too-complex', `The image yields more than ${LIMITS.paths} strokes; it is too detailed to propose.`);
 
-  // Reading order: top to bottom, then left to right. A proposal, not an approved order.
+  // Identity order: top to bottom, then left to right. Ids and review regions are
+  // assigned from this order so the draw-order pass can reverse a path without
+  // renaming it or moving the regions that flag it.
   const key = (/** @type {{ points: Array<[number, number]> }} */ p) => [Math.min(...p.points.map((q) => q[1])), Math.min(...p.points.map((q) => q[0]))];
   raw.sort((p, q) => {
     const [py, px] = key(p); const [qy, qx] = key(q);
@@ -616,21 +628,24 @@ export function analyzeLineArt(bitmap, tuning = {}) {
     for (const c of group) regionOfCluster.set(c, regions[i].id);
   });
 
-  /** @type {ProposedPath[]} */
-  const paths = raw.map((p, i) => ({
+  /** @type {Array<ProposedPath & { clusterIds: number[] }>} */
+  const traced = raw.map((p, i) => ({
     id: pathIdOf(i),
     points: p.points,
     closed: p.closed,
     regionIds: [...new Set(p.clusterIds.map((c) => regionOfCluster.get(c)).filter((r) => r !== undefined))].map(String),
+    clusterIds: p.clusterIds,
   }));
+  const ordered = orderProposedPaths(traced, { touchPx: cfg.pathTouchPx });
 
   return {
     ok: true,
     width,
     height,
     ink: `#${hex2(sr / Math.max(1, solid))}${hex2(sg / Math.max(1, solid))}${hex2(sb / Math.max(1, solid))}`,
-    paths,
+    paths: ordered.paths.map((p) => ({ id: p.id, points: p.points, closed: p.closed, regionIds: p.regionIds })),
     regions,
+    tracePenTravel: ordered.tracePenTravel,
     stats: {
       inkPixels: ink,
       skeletonPixels,
@@ -638,6 +653,7 @@ export function analyzeLineArt(bitmap, tuning = {}) {
       spursPruned,
       bridgesHealed,
       specksDropped,
+      penTravel: ordered.penTravel,
     },
   };
 }
@@ -645,4 +661,356 @@ export function analyzeLineArt(bitmap, tuning = {}) {
 /** @param {number} strokeWidthPx */
 function radiusFor(strokeWidthPx) {
   return Math.max(6, Math.ceil(2 * strokeWidthPx));
+}
+
+/**
+ * A path the draw-order pass can group and turn around. `clusterIds` are the
+ * skeleton junctions it ends in; paths that share one, or whose polylines come
+ * within `LINE_ART.pathTouchPx`, belong to one shape.
+ * @typedef {{ id: string, points: Array<[number, number]>, closed: boolean, clusterIds?: ReadonlyArray<number>, regionIds?: string[] }} OrderablePath
+ */
+
+/**
+ * Order paths the way a person draws them, and measure the pen travel that order
+ * produces. The same input always returns the same points, order and travel.
+ *
+ * Groups: paths that share a junction, or whose polylines come within
+ * `LINE_ART.pathTouchPx`, form one group. Touch is transitive, so a chain of
+ * strokes is one shape. A group is drawn completely before the next group starts.
+ *
+ * Bands: a group's box is the axis-aligned bounds of its points. Groups are
+ * sorted by the top of that box, then the left, then the smallest path id. The
+ * first group opens a band and is its anchor. A later group joins the open band
+ * when its top is strictly above the anchor's bottom; otherwise it opens the
+ * next band. The anchor stays the first group of the band, so a later neighbour
+ * does not drag the following row into the band. Bands run top to bottom.
+ * Inside a band, groups run left to right (left edge, then top, then path id).
+ *
+ * Inside a group the first path is the one with the top-left-most end (smallest
+ * y, then smallest x, then path id). Each next path is the one whose nearer end
+ * is closest to where the pen stopped. A tie uses that end's y, then its x, then
+ * the path id. An open path is reversed when the nearer end is not its current
+ * start. A closed contour's ends are its vertices; it starts at the chosen
+ * vertex and runs clockwise on the page (positive shoelace area, y downward).
+ *
+ * Pen travel is the sum of the straight distances from each stroke's end to the
+ * next stroke's start, rounded to a hundredth of a pixel. `tracePenTravel` is
+ * that sum for the input order and the input directions, before this pass.
+ *
+ * @param {ReadonlyArray<OrderablePath>} paths
+ * @param {{ touchPx?: number }} [options] `touchPx` overrides how close polylines must be to share a group.
+ * @returns {{ paths: OrderablePath[], penTravel: number, tracePenTravel: number }}
+ */
+export function orderProposedPaths(paths, options = {}) {
+  const tracePenTravel = penTravelOf(paths);
+  /** @type {OrderablePath[]} */
+  const ordered = [];
+  for (const group of bandGroups(connectGroups(paths, options.touchPx ?? LINE_ART.pathTouchPx))) ordered.push(...orientGroup(group));
+  return { paths: ordered, penTravel: penTravelOf(ordered), tracePenTravel };
+}
+
+/**
+ * Straight-line pen travel between strokes, in pixels, to a hundredth.
+ * One path, or none, reports zero.
+ * @param {ReadonlyArray<{ points: ReadonlyArray<[number, number]> }>} paths
+ */
+export function penTravelOf(paths) {
+  let sum = 0;
+  for (let i = 1; i < paths.length; i += 1) {
+    const prev = paths[i - 1].points;
+    const next = paths[i].points;
+    const a = prev[prev.length - 1];
+    const b = next[0];
+    sum += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+/**
+ * Connected shapes. Shared junctions first, then polylines that come within a pixel.
+ * @param {ReadonlyArray<OrderablePath>} paths
+ * @param {number} touchPx
+ * @returns {OrderablePath[][]}
+ */
+function connectGroups(paths, touchPx) {
+  const n = paths.length;
+  const parent = Array.from({ length: n }, (_, i) => i);
+  /** @param {number} i */
+  const find = (i) => {
+    let root = i;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[i] !== root) {
+      const next = parent[i];
+      parent[i] = root;
+      i = next;
+    }
+    return root;
+  };
+  /** @param {number} i @param {number} j */
+  const union = (i, j) => {
+    const a = find(i);
+    const b = find(j);
+    if (a !== b) parent[b] = a;
+  };
+
+  /** @type {Map<number, number>} first path index seen at a junction */
+  const byCluster = new Map();
+  for (let i = 0; i < n; i += 1) {
+    for (const cluster of new Set(paths[i].clusterIds ?? [])) {
+      const known = byCluster.get(cluster);
+      if (known === undefined) byCluster.set(cluster, i);
+      else union(known, i);
+    }
+  }
+
+  const eps = touchPx;
+  const eps2 = eps * eps;
+  const boxes = paths.map((p) => boundsOf(p.points));
+  for (let i = 0; i < n; i += 1) {
+    for (let j = i + 1; j < n; j += 1) {
+      if (find(i) === find(j) || boxesFar(boxes[i], boxes[j], eps)) continue;
+      if (polylinesTouch(paths[i].points, paths[j].points, eps2)) union(i, j);
+    }
+  }
+
+  /** @type {Map<number, OrderablePath[]>} */
+  const buckets = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const root = find(i);
+    const list = buckets.get(root);
+    if (list) list.push(paths[i]);
+    else buckets.set(root, [paths[i]]);
+  }
+  return [...buckets.values()];
+}
+
+/**
+ * Reading order of groups: top to bottom in bands, left to right inside a band.
+ * A group joins the open band when its top is above the anchor's bottom. The
+ * anchor is the first group in the band and does not move, so one tall box
+ * added later cannot swallow the next row.
+ * @param {OrderablePath[][]} groups
+ * @returns {OrderablePath[][]}
+ */
+function bandGroups(groups) {
+  const items = groups.map((group) => ({
+    paths: group,
+    box: boundsOf(group.flatMap((p) => p.points)),
+    minId: group.reduce((min, p) => (p.id < min ? p.id : min), group[0].id),
+  }));
+  items.sort((a, b) => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0 || cmpStr(a.minId, b.minId));
+
+  /** @type {Array<{ anchor: (typeof items)[number], items: typeof items }>} */
+  const bands = [];
+  for (const item of items) {
+    const band = bands[bands.length - 1];
+    if (!band || !(item.box.y0 < band.anchor.box.y1)) bands.push({ anchor: item, items: [item] });
+    else band.items.push(item);
+  }
+
+  /** @type {OrderablePath[][]} */
+  const ordered = [];
+  for (const band of bands) {
+    band.items.sort((a, b) => a.box.x0 - b.box.x0 || a.box.y0 - b.box.y0 || cmpStr(a.minId, b.minId));
+    for (const item of band.items) ordered.push(item.paths);
+  }
+  return ordered;
+}
+
+/**
+ * Nearest-end order inside one shape, reversing open paths and winding closed ones clockwise.
+ * @param {OrderablePath[]} paths
+ * @returns {OrderablePath[]}
+ */
+function orientGroup(paths) {
+  const remaining = paths.slice();
+  /** @type {OrderablePath[]} */
+  const ordered = [];
+  /** @type {[number, number] | null} */
+  let pen = null;
+  while (remaining.length > 0) {
+    const chosen = bestEnd(remaining, pen);
+    const oriented = orientPath(chosen.path, chosen.end.index);
+    ordered.push(oriented);
+    const last = oriented.points[oriented.points.length - 1];
+    pen = [last[0], last[1]];
+    remaining.splice(remaining.indexOf(chosen.path), 1);
+  }
+  return ordered;
+}
+
+/**
+ * @typedef {{ pt: [number, number], index: number, id: string }} PathEnd
+ */
+
+/**
+ * The end to start from. With no pen, that is the top-left-most end. With a pen,
+ * it is the nearer end of the path closest to the pen.
+ * @param {ReadonlyArray<OrderablePath>} paths
+ * @param {[number, number] | null} pen
+ * @returns {{ path: OrderablePath, end: PathEnd }}
+ */
+function bestEnd(paths, pen) {
+  /** @type {PathEnd | null} */
+  let best = null;
+  /** @type {OrderablePath | null} */
+  let bestPath = null;
+  for (const path of paths) {
+    for (const end of candidateEnds(path)) {
+      if (!best || compareEnds(end, best, pen) < 0) {
+        best = end;
+        bestPath = path;
+      }
+    }
+  }
+  return { path: /** @type {OrderablePath} */ (bestPath), end: /** @type {PathEnd} */ (best) };
+}
+
+/**
+ * @param {OrderablePath} path
+ * @returns {PathEnd[]}
+ */
+function candidateEnds(path) {
+  if (path.closed) {
+    return openRing(path.points).map((pt, index) => ({ pt, index, id: path.id }));
+  }
+  const last = path.points.length - 1;
+  return [
+    { pt: path.points[0], index: 0, id: path.id },
+    { pt: path.points[last], index: last, id: path.id },
+  ];
+}
+
+/**
+ * Smaller means `a` is the better end. Distance first when the pen has a position,
+ * then the end's y, then its x, then the path id.
+ * @param {PathEnd} a @param {PathEnd} b @param {[number, number] | null} pen
+ */
+function compareEnds(a, b, pen) {
+  if (pen) {
+    const byDistance = dist2(a.pt, pen) - dist2(b.pt, pen);
+    if (byDistance !== 0) return byDistance;
+  }
+  return a.pt[1] - b.pt[1] || a.pt[0] - b.pt[0] || cmpStr(a.id, b.id) || a.index - b.index;
+}
+
+/**
+ * Turn a path so it starts at `index`. Closed contours are then wound clockwise.
+ * @param {OrderablePath} path @param {number} index
+ * @returns {OrderablePath}
+ */
+function orientPath(path, index) {
+  if (!path.closed) {
+    const points = path.points.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]]));
+    if (index !== 0) points.reverse();
+    return { ...path, points };
+  }
+  const ring = openRing(path.points).map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]]));
+  const n = ring.length;
+  const start = ((index % n) + n) % n;
+  /** @type {Array<[number, number]>} */
+  const rotated = [];
+  for (let k = 0; k < n; k += 1) rotated.push(ring[(start + k) % n]);
+  if (signedArea(rotated) < 0) {
+    const first = rotated[0];
+    const rest = rotated.slice(1).reverse();
+    rotated.splice(0, rotated.length, first, ...rest);
+  }
+  return { ...path, points: [...rotated, [rotated[0][0], rotated[0][1]]] };
+}
+
+/** Drop the repeated closing point, when there is one. @param {ReadonlyArray<[number, number]>} points */
+function openRing(points) {
+  const last = points.length - 1;
+  if (last > 0 && points[0][0] === points[last][0] && points[0][1] === points[last][1]) return points.slice(0, last);
+  return points;
+}
+
+/** Positive when the ring runs clockwise on the page (y grows downward). @param {ReadonlyArray<[number, number]>} ring */
+function signedArea(ring) {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i += 1) {
+    const j = (i + 1) % ring.length;
+    sum += ring[i][0] * ring[j][1] - ring[j][0] * ring[i][1];
+  }
+  return sum;
+}
+
+/** @param {ReadonlyArray<[number, number]>} points */
+function boundsOf(points) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of points) {
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  return { x0, y0, x1, y1 };
+}
+
+/** @param {{ x0: number, y0: number, x1: number, y1: number }} a @param {{ x0: number, y0: number, x1: number, y1: number }} b @param {number} eps */
+function boxesFar(a, b, eps) {
+  return a.x1 + eps < b.x0 || b.x1 + eps < a.x0 || a.y1 + eps < b.y0 || b.y1 + eps < a.y0;
+}
+
+/** @param {ReadonlyArray<[number, number]>} a @param {ReadonlyArray<[number, number]>} b @param {number} eps2 */
+function polylinesTouch(a, b, eps2) {
+  for (let i = 1; i < a.length; i += 1) {
+    for (let j = 1; j < b.length; j += 1) {
+      if (segmentsTouch(a[i - 1], a[i], b[j - 1], b[j], eps2)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when the segments cross or come within `eps2` (distance squared).
+ * In the plane the minimum is either a crossing or a distance from an endpoint
+ * to the other segment.
+ * @param {[number, number]} a @param {[number, number]} b @param {[number, number]} c @param {[number, number]} d @param {number} eps2
+ */
+function segmentsTouch(a, b, c, d, eps2) {
+  const abx = b[0] - a[0];
+  const aby = b[1] - a[1];
+  const cdx = d[0] - c[0];
+  const cdy = d[1] - c[1];
+  const acx = c[0] - a[0];
+  const acy = c[1] - a[1];
+  const denom = abx * cdy - aby * cdx;
+  if (denom !== 0) {
+    const t = (acx * cdy - acy * cdx) / denom;
+    const u = (acx * aby - acy * abx) / denom;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
+  }
+  return pointSegmentDistance2(a, c, d) <= eps2
+    || pointSegmentDistance2(b, c, d) <= eps2
+    || pointSegmentDistance2(c, a, b) <= eps2
+    || pointSegmentDistance2(d, a, b) <= eps2;
+}
+
+/** @param {[number, number]} p @param {[number, number]} a @param {[number, number]} b */
+function pointSegmentDistance2(p, a, b) {
+  const vx = b[0] - a[0];
+  const vy = b[1] - a[1];
+  const len2 = vx * vx + vy * vy;
+  if (len2 === 0) return dist2(p, a);
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / len2));
+  const dx = p[0] - (a[0] + t * vx);
+  const dy = p[1] - (a[1] + t * vy);
+  return dx * dx + dy * dy;
+}
+
+/** @param {[number, number]} a @param {[number, number]} b */
+function dist2(a, b) {
+  const dx = a[0] - b[0];
+  const dy = a[1] - b[1];
+  return dx * dx + dy * dy;
+}
+
+/** @param {string} a @param {string} b */
+function cmpStr(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
