@@ -629,12 +629,13 @@ function loadReviewProgress(file, base, sourceSha256) {
 }
 
 /**
+ * Read an `approved-plan.json` written by `approve()`. Does not check the source
+ * hash or scene id — callers that reopen a proposal pass those; assemble checks
+ * the hash against the handoff layer PNG instead.
  * @param {string} file
- * @param {string} sourceSha256
- * @param {string} sceneId
  * @returns {{ ok: true, plan: ApprovedPlan } | { ok: false, errors: HandoffError[] }}
  */
-function loadApprovedPlanFile(file, sourceSha256, sceneId) {
+export function readApprovedPlanFile(file) {
   let raw;
   try { raw = readSmall(file); } catch {
     return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}`, `${APPROVED_PLAN_FILE} could not be read.`)] };
@@ -650,11 +651,11 @@ function loadApprovedPlanFile(file, sourceSha256, sceneId) {
   if (json.planVersion !== APPROVED_PLAN_VERSION) {
     return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/planVersion`, `Unsupported planVersion ${JSON.stringify(json.planVersion)}.`)] };
   }
-  if (json.sourceSha256 !== sourceSha256) {
-    return { ok: false, errors: [problem('proposal.source-changed', `/${APPROVED_PLAN_FILE}/sourceSha256`, 'The approved plan was written for a different source image.')] };
+  if (typeof json.sourceSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(json.sourceSha256)) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/sourceSha256`, 'sourceSha256 must be a lowercase SHA-256 hex digest.')] };
   }
-  if (json.sceneId !== sceneId) {
-    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/sceneId`, 'The approved plan scene id does not match this proposal.')] };
+  if (typeof json.sceneId !== 'string') {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/sceneId`, 'sceneId is required.')] };
   }
   if (!Array.isArray(json.paths) || !Array.isArray(json.drawOrder) || !Array.isArray(json.reviewedRegions)) {
     return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}`, 'Approved plan needs paths, drawOrder and reviewedRegions.')] };
@@ -678,4 +679,22 @@ function loadApprovedPlanFile(file, sourceSha256, sceneId) {
     revision: /** @type {number} */ (json.revision),
   });
   return { ok: true, plan: /** @type {ApprovedPlan} */ (plan) };
+}
+
+/**
+ * @param {string} file
+ * @param {string} sourceSha256
+ * @param {string} sceneId
+ * @returns {{ ok: true, plan: ApprovedPlan } | { ok: false, errors: HandoffError[] }}
+ */
+function loadApprovedPlanFile(file, sourceSha256, sceneId) {
+  const loaded = readApprovedPlanFile(file);
+  if (!loaded.ok) return loaded;
+  if (loaded.plan.sourceSha256 !== sourceSha256) {
+    return { ok: false, errors: [problem('proposal.source-changed', `/${APPROVED_PLAN_FILE}/sourceSha256`, 'The approved plan was written for a different source image.')] };
+  }
+  if (loaded.plan.sceneId !== sceneId) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/sceneId`, 'The approved plan scene id does not match this proposal.')] };
+  }
+  return loaded;
 }
