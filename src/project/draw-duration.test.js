@@ -268,8 +268,9 @@ test('fitted durations survive save and reopen, and a schema 2 project still ope
     writeFileSync(join(dir, PROJECT_FILE), `${JSON.stringify(saved, null, 2)}\n`);
     const opened = loadProject(dir);
     assert.equal(opened.ok, true, JSON.stringify(opened.errors));
-    assert.equal(opened.project.schemaVersion, 3);
+    assert.equal(opened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
     assert.ok(opened.project.scenes[0].objectCues.every((cue) => cue.drawDurationTicks === null));
+    assert.ok(opened.project.scenes[0].objectCues.every((cue) => cue.reveal.mode === 'draw'));
     assert.deepEqual(opened.project.scenes[0].timing.strokes, saved.scenes[0].timing.strokes);
 
     const legacy = migrateProjectDocument({
@@ -293,8 +294,9 @@ test('fitted durations survive save and reopen, and a schema 2 project still ope
       }],
     });
     assert.equal(legacy.ok, true);
-    assert.equal(legacy.document.schemaVersion, 3);
+    assert.equal(legacy.document.schemaVersion, PROJECT_SCHEMA_VERSION);
     assert.equal(legacy.document.scenes[0].objectCues[0].drawDurationTicks, null);
+    assert.equal(legacy.document.scenes[0].objectCues[0].reveal.mode, 'draw');
     assert.equal(legacy.document.scenes[0].objectCues[0].cueTicks, 40);
   } finally {
     cleanup(dir);
@@ -338,15 +340,16 @@ test('preview frame N and export frame N of a fitted scene share one raw frame h
   }
 });
 
-test('saveProject writes a schema 3 document that validates after a round trip', () => {
+test('saveProject writes a schema 4 document that validates after a round trip', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fit-schema-'));
   try {
     const created = createProject('prj_fit', 'Fit', [{ scene: fixtureScene() }]);
     assert.equal(created.ok, true);
     const saved = saveProject(dir, created.project);
     assert.equal(saved.ok, true, JSON.stringify(saved.errors));
-    assert.equal(saved.project.schemaVersion, 3);
+    assert.equal(saved.project.schemaVersion, PROJECT_SCHEMA_VERSION);
     assert.ok(saved.project.scenes[0].objectCues.every((cue) => cue.drawDurationTicks === null));
+    assert.ok(saved.project.scenes[0].objectCues.every((cue) => cue.reveal.mode === 'draw'));
   } finally {
     cleanup(dir);
   }

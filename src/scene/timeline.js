@@ -43,12 +43,14 @@ export const PASS_PAINT_RANK = Object.freeze({ fill: 0, shading: 1, ink: 2 });
  *   points: ReadonlyArray<readonly [number, number]>,
  *   cumulativePx: ReadonlyArray<number>,
  * }} Stroke
+ * @typedef {import('../project/reveal.js').TimelineReveal} TimelineReveal
  * @typedef {{
  *   sceneId: string, canvas: { width: number, height: number },
  *   fps: number, ticksPerSecond: number, ticksPerFrame: number,
  *   durationTicks: number, durationFrames: number,
  *   strokes: ReadonlyArray<Stroke>,
  *   paintOrder: ReadonlyArray<number>,
+ *   reveals?: ReadonlyArray<TimelineReveal>,
  * }} Timeline
  */
 

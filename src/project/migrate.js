@@ -6,6 +6,7 @@
 // version before the session replaces an open project.
 
 import { PROJECT_SCHEMA_VERSION } from './project-schema.js';
+import { defaultObjectReveal } from './reveal.js';
 
 /**
  * @typedef {import('./project-schema.js').ProjectDocument} ProjectDocument
@@ -49,6 +50,24 @@ export const MIGRATIONS = Object.freeze({
         layerId: cue.layerId,
         cueTicks: cue.cueTicks,
         drawDurationTicks: null,
+      })),
+    })),
+  }),
+  /**
+   * Schema 4 stores a per-object reveal mode (decision 0031). Draw keeps the
+   * pen; wipe/fade/pop skip it. Every migrated object starts on draw.
+   * @param {ProjectDocument} doc
+   */
+  4: (doc) => ({
+    ...doc,
+    schemaVersion: 4,
+    scenes: doc.scenes.map((scene) => ({
+      ...scene,
+      objectCues: scene.objectCues.map((cue) => ({
+        layerId: cue.layerId,
+        cueTicks: cue.cueTicks,
+        drawDurationTicks: cue.drawDurationTicks ?? null,
+        reveal: defaultObjectReveal(),
       })),
     })),
   }),

@@ -4,6 +4,8 @@
 // A snapshot is external input on load: nothing here trusts its shape.
 // Validation is pure and collects every problem it can find.
 
+import { normalizeObjectReveal } from './reveal.js';
+
 export const SNAPSHOT_SCHEMA_VERSION = 2;
 export const SNAPSHOT_FILE = 'snapshot.json';
 export const SNAPSHOT_KIND = 'animation-studio-render-snapshot';
@@ -382,6 +384,12 @@ function validateCues(scene, at, fail) {
       && (!Number.isInteger(cue.drawDurationTicks)
         || /** @type {number} */ (cue.drawDurationTicks) <= 0)) {
       fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive integer number of ticks.');
+    }
+    if (Object.prototype.hasOwnProperty.call(cue, 'reveal')) {
+      const checked = normalizeObjectReveal(cue.reveal);
+      if (!checked.ok) {
+        fail('reveal.invalid', `${cueAt}/reveal`, checked.message);
+      }
     }
   });
 }

@@ -17,6 +17,7 @@ import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { MANIFEST_FILE } from '../scene/handoff-schema.js';
 import { DEFAULT_PEN_MANIFEST, loadPenAsset } from '../scene/pen.js';
 import { RENDERS_DIR } from './project-schema.js';
+import { cloneObjectCue, withTimelineReveals } from './reveal.js';
 import { migrateSnapshotDocument } from './snapshot-migrate.js';
 import { timelineFromAuthored } from './timing.js';
 import {
@@ -265,11 +266,7 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
         approval: cloneApproved(entry.approval),
         cueTicks: entry.cueTicks,
         holdTicks: entry.holdTicks,
-        objectCues: entry.objectCues.map((c) => ({
-          layerId: c.layerId,
-          cueTicks: c.cueTicks,
-          drawDurationTicks: c.drawDurationTicks ?? null,
-        })),
+        objectCues: entry.objectCues.map((c) => cloneObjectCue(c)),
       });
     }
 
@@ -534,21 +531,18 @@ export function loadRenderSnapshot(directory) {
         path: e.path.startsWith('/timing') ? `/scenes/${i}${e.path}` : e.path,
       })));
     }
+    const objectCues = ref.objectCues.map((c) => cloneObjectCue(c));
     scenes.push({
       scene,
       timing: {
         strokes: ref.timing.strokes.map((s) => ({ ...s })),
         durationTicks: ref.timing.durationTicks,
       },
-      timeline: timed.timeline,
+      timeline: withTimelineReveals(timed.timeline, objectCues),
       approval: cloneApproved(ref.approval),
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
-      objectCues: ref.objectCues.map((c) => ({
-        layerId: c.layerId,
-        cueTicks: c.cueTicks,
-        drawDurationTicks: c.drawDurationTicks ?? null,
-      })),
+      objectCues,
     });
   }
 

@@ -7,10 +7,15 @@ export { migrateProjectDocument, MIGRATIONS } from './migrate.js';
 export { authorTiming, timelineFromAuthored } from './timing.js';
 export {
   applyCues, deriveObjectCues, setSceneCue, setSceneHold, setObjectCue,
-  setObjectDrawDuration, fitSceneDrawWindow,
+  setObjectDrawDuration, setObjectReveal, fitSceneDrawWindow,
   videoDurationTicks, narrationOverrun, absoluteFrameFromTicks, absoluteObjectFrame,
   isFrameAligned,
 } from './cues.js';
+export {
+  DEFAULT_REVEAL_DURATION_FRAMES, DEFAULT_REVEAL_DURATION_TICKS,
+  REVEAL_MODES, WIPE_DIRECTIONS, defaultObjectReveal, normalizeObjectReveal,
+  isNonPenReveal, cloneObjectCue, withTimelineReveals, penSuppressedAt,
+} from './reveal.js';
 export { importNarration } from './narration.js';
 export { ProjectPreview, openProjectPreview } from './preview.js';
 export { migrateSnapshotDocument, SNAPSHOT_MIGRATIONS } from './snapshot-migrate.js';

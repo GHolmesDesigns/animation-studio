@@ -19,6 +19,7 @@ import {
   NARRATION_DIR, PROJECT_FILE, PROJECT_KIND, PROJECT_LIMITS, PROJECT_SCHEMA_VERSION,
   RENDERS_DIR, SCENES_DIR, validateProjectDocument,
 } from './project-schema.js';
+import { cloneObjectCue, withTimelineReveals } from './reveal.js';
 import { authorTiming, timelineFromAuthored } from './timing.js';
 
 /**
@@ -182,11 +183,7 @@ export function saveProject(directory, project) {
         approval: cloneApproval(entry.approval),
         cueTicks: entry.cueTicks,
         holdTicks: entry.holdTicks,
-        objectCues: entry.objectCues.map((c) => ({
-          layerId: c.layerId,
-          cueTicks: c.cueTicks,
-          drawDurationTicks: c.drawDurationTicks ?? null,
-        })),
+        objectCues: entry.objectCues.map((c) => cloneObjectCue(c)),
       });
     }
 
@@ -357,11 +354,7 @@ export function loadProject(directory) {
       }
     }
     const objectCues = ref.objectCues.length > 0
-      ? ref.objectCues.map((c) => ({
-        layerId: c.layerId,
-        cueTicks: c.cueTicks,
-        drawDurationTicks: c.drawDurationTicks ?? null,
-      }))
+      ? ref.objectCues.map((c) => cloneObjectCue(c))
       : deriveObjectCues(scene, ref.timing);
     scenes.push({
       scene,
@@ -369,7 +362,7 @@ export function loadProject(directory) {
         strokes: ref.timing.strokes.map((s) => ({ ...s })),
         durationTicks: ref.timing.durationTicks,
       },
-      timeline: timed.timeline,
+      timeline: withTimelineReveals(timed.timeline, objectCues),
       approval: cloneApproval(ref.approval),
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
@@ -457,10 +450,12 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
     .map((c) => [c.layerId, c]));
   const objectCues = natural.map((c) => {
     const prior = kept.get(c.layerId);
+    if (!prior) return cloneObjectCue(c);
     return {
       layerId: c.layerId,
-      cueTicks: prior ? prior.cueTicks : c.cueTicks,
-      drawDurationTicks: prior ? (prior.drawDurationTicks ?? null) : null,
+      cueTicks: prior.cueTicks,
+      drawDurationTicks: prior.drawDurationTicks ?? null,
+      reveal: prior.reveal ? { ...prior.reveal } : cloneObjectCue(c).reveal,
     };
   });
   const applied = applyCues(scene, objectCues, previous.holdTicks);
