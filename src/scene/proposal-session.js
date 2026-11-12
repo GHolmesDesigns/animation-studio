@@ -1,6 +1,8 @@
 // @ts-check
 import { createHash } from 'node:crypto';
-import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs';
+import {
+  closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, renameSync, writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { importPreparedScene } from './import-prepared-scene.js';
 import { PROPOSAL_FILE, PROPOSAL_VERSION, proposePaths } from './propose-paths.js';
@@ -10,6 +12,7 @@ import { StrokeEditor } from './stroke-editor.js';
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
  * @typedef {import('./import-prepared-scene.js').Scene} Scene
+ * @typedef {import('./import-prepared-scene.js').ScenePath} ScenePath
  * @typedef {{
  *   proposalVersion: 1, status: 'review-required' | 'ready-for-review', approved: false,
  *   source: { file: string, sha256: string, bytes: number, width: number, height: number },
@@ -19,11 +22,16 @@ import { StrokeEditor } from './stroke-editor.js';
  * }} Proposal
  * @typedef {{
  *   sceneId: string, sourceSha256: string,
- *   paths: ReadonlyArray<import('./import-prepared-scene.js').ScenePath>, drawOrder: ReadonlyArray<string>,
+ *   paths: ReadonlyArray<ScenePath>, drawOrder: ReadonlyArray<string>,
  *   reviewedRegions: ReadonlyArray<{ id: string, note: string }>,
  *   revision: number,
  * }} ApprovedPlan
  */
+
+export const REVIEW_PROGRESS_FILE = 'review-progress.json';
+export const APPROVED_PLAN_FILE = 'approved-plan.json';
+export const REVIEW_PROGRESS_VERSION = 1;
+export const APPROVED_PLAN_VERSION = 1;
 
 const MAX_PROPOSAL_BYTES = 4 * 1024 * 1024;
 
@@ -83,6 +91,9 @@ export function validateProposal(value, scene, sourceSha256) {
  * plan they have approved. A proposal becomes an approved plan only through
  * `approve()`, and only after every region that needs review has been resolved
  * one by one. Unsupported input never produces a proposal at all.
+ *
+ * Review progress and the approved plan are also written beside the proposal
+ * folder so a sitting can stop and resume (decision 0025).
  */
 export class ProposalSession {
   /** @type {{ scene: Scene, proposal: Proposal, directory: string } | null} */
@@ -123,10 +134,34 @@ export class ProposalSession {
     }
     const checked = validateProposal(json, imported.scene, source);
     if (!checked.ok) return this.#fail(checked.errors);
+
+    const editor = new StrokeEditor(imported.scene);
+    /** @type {Map<string, string>} */
+    const resolved = new Map();
+    /** @type {ApprovedPlan | null} */
+    let approved = null;
+
+    const progressPath = join(root, REVIEW_PROGRESS_FILE);
+    if (existsSync(progressPath)) {
+      const loaded = loadReviewProgress(progressPath, imported.scene, source);
+      if (!loaded.ok) return this.#fail(loaded.errors);
+      const hydrated = editor.hydrate(loaded.scene, loaded.revision);
+      if (!hydrated.ok) return this.#fail(hydrated.errors);
+      for (const entry of loaded.resolvedRegions) resolved.set(entry.id, entry.note);
+    }
+
+    const planPath = join(root, APPROVED_PLAN_FILE);
+    if (existsSync(planPath)) {
+      const loadedPlan = loadApprovedPlanFile(planPath, source, imported.scene.id);
+      if (!loadedPlan.ok) return this.#fail(loadedPlan.errors);
+      approved = loadedPlan.plan;
+    }
+
     this.#current = { scene: imported.scene, proposal: checked.proposal, directory: root };
-    this.#editor = new StrokeEditor(imported.scene);
-    this.#resolved = new Map();
+    this.#editor = editor;
+    this.#resolved = resolved;
     this.#rejected = new Map();
+    this.#approved = approved;
     this.#lastFailure = null;
     return { ok: true };
   }
@@ -159,6 +194,8 @@ export class ProposalSession {
       return { ok: false, errors: [problem('review.unknown-region', '', `The proposal has no review region "${regionId}".`)] };
     }
     this.#resolved.set(regionId, String(note).slice(0, 500));
+    const saved = this.#persistProgress();
+    if (!saved.ok) return saved;
     return { ok: true };
   }
 
@@ -197,7 +234,7 @@ export class ProposalSession {
    * @param {ReadonlyArray<string>} order every path id of the selected object
    */
   reorder(order) {
-    return this.#edit((editor) => editor.reorder(order));
+    return this.#editAndPersist((editor) => editor.reorder(order));
   }
 
   /**
@@ -205,15 +242,29 @@ export class ProposalSession {
    * @param {string} pathId @param {number} toIndex
    */
   movePath(pathId, toIndex) {
-    return this.#edit((editor) => editor.movePath(pathId, toIndex));
+    return this.#editAndPersist((editor) => editor.movePath(pathId, toIndex));
   }
 
   /**
-   * Start a path of the selected object from its opposite endpoint.
+   * Start a path of the selected object from its opposite endpoint. Reopens any
+   * resolved review region that path touches (decision 0025).
    * @param {string} pathId
+   * @returns {{ ok: true, scene: Scene, revision: number, changed: boolean, reopenedRegions: string[] } | { ok: false, errors: HandoffError[] }}
    */
   reversePath(pathId) {
-    return this.#edit((editor) => editor.reversePath(pathId));
+    const done = this.#edit((editor) => editor.reversePath(pathId));
+    if (!done.ok) return done;
+    /** @type {string[]} */
+    const reopenedRegions = [];
+    const current = this.#current;
+    if (done.changed && current) {
+      for (const r of current.proposal.regions) {
+        if (r.pathIds.includes(pathId) && this.#resolved.delete(r.id)) reopenedRegions.push(r.id);
+      }
+    }
+    const saved = this.#persistProgress();
+    if (!saved.ok) return saved;
+    return { ...done, reopenedRegions };
   }
 
   /**
@@ -240,6 +291,8 @@ export class ProposalSession {
         if (r.pathIds.includes(pathId) && this.#resolved.delete(r.id)) reopenedRegions.push(r.id);
       }
     }
+    const saved = this.#persistProgress();
+    if (!saved.ok) return saved;
     return { ...done, reopenedRegions };
   }
 
@@ -271,6 +324,60 @@ export class ProposalSession {
   }
 
   /**
+   * @template {{ ok: boolean, changed?: boolean }} T
+   * @param {(editor: StrokeEditor) => T} run
+   * @returns {T | { ok: false, errors: HandoffError[] }}
+   */
+  #editAndPersist(run) {
+    const result = this.#edit(run);
+    if (!result.ok) return result;
+    if (/** @type {{ changed?: boolean }} */ (result).changed) {
+      const saved = this.#persistProgress();
+      if (!saved.ok) return saved;
+    }
+    return result;
+  }
+
+  /** @returns {{ ok: true } | { ok: false, errors: HandoffError[] }} */
+  #persistProgress() {
+    if (this.#current === null || this.#editor === null) {
+      return { ok: false, errors: [problem('review.no-proposal', '', 'No proposal is open.')] };
+    }
+    const { proposal, directory } = this.#current;
+    const scene = this.#editor.scene;
+    const payload = {
+      progressVersion: REVIEW_PROGRESS_VERSION,
+      sourceSha256: proposal.source.sha256,
+      revision: this.#editor.revision,
+      resolvedRegions: proposal.regions
+        .filter((r) => this.#resolved.has(r.id))
+        .map((r) => ({ id: r.id, note: /** @type {string} */ (this.#resolved.get(r.id)) })),
+      drawOrder: [...scene.drawOrder],
+      paths: scene.paths.map((p) => ({
+        id: p.id,
+        layerId: p.layerId,
+        type: p.type,
+        pass: p.pass,
+        colorRole: p.colorRole,
+        points: p.points.map((pt) => [pt[0], pt[1]]),
+      })),
+    };
+    try {
+      writeJsonAtomic(join(directory, REVIEW_PROGRESS_FILE), payload);
+    } catch (error) {
+      return {
+        ok: false,
+        errors: [problem(
+          'review.persist-failed',
+          `/${REVIEW_PROGRESS_FILE}`,
+          `Could not save review progress: ${/** @type {Error} */ (error).message}`,
+        )],
+      };
+    }
+    return { ok: true };
+  }
+
+  /**
    * Everything that currently stops the proposal being approved: review regions
    * not yet resolved, and replacements that were refused and not settled.
    * @returns {HandoffError[]}
@@ -290,7 +397,8 @@ export class ProposalSession {
   /**
    * Turn the open proposal, with any corrections made to it, into an approved
    * plan. Refused while any region still needs review or a refused replacement is
-   * unsettled. The proposal itself is not changed.
+   * unsettled. The proposal itself is not changed. The plan is also written beside
+   * the proposal as `approved-plan.json`.
    * @returns {{ ok: true, plan: ApprovedPlan } | { ok: false, errors: HandoffError[] }}
    */
   approve() {
@@ -301,7 +409,7 @@ export class ProposalSession {
     if (invalid.length > 0) {
       return { ok: false, errors: invalid.map((e) => problem('approve.invalid-scene', e.path, `The corrected scene is not valid, so it was not approved: ${e.message}`)) };
     }
-    const { proposal } = this.#current;
+    const { proposal, directory } = this.#current;
     /** @type {ApprovedPlan} */
     const plan = Object.freeze({
       sceneId: scene.id,
@@ -311,6 +419,33 @@ export class ProposalSession {
       reviewedRegions: Object.freeze(proposal.regions.map((r) => Object.freeze({ id: r.id, note: /** @type {string} */ (this.#resolved.get(r.id)) }))),
       revision: this.#editor.revision,
     });
+    try {
+      writeJsonAtomic(join(directory, APPROVED_PLAN_FILE), {
+        planVersion: APPROVED_PLAN_VERSION,
+        sceneId: plan.sceneId,
+        sourceSha256: plan.sourceSha256,
+        paths: plan.paths.map((p) => ({
+          id: p.id,
+          layerId: p.layerId,
+          type: p.type,
+          pass: p.pass,
+          colorRole: p.colorRole,
+          points: p.points.map((pt) => [pt[0], pt[1]]),
+        })),
+        drawOrder: [...plan.drawOrder],
+        reviewedRegions: plan.reviewedRegions.map((r) => ({ id: r.id, note: r.note })),
+        revision: plan.revision,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        errors: [problem(
+          'approve.persist-failed',
+          `/${APPROVED_PLAN_FILE}`,
+          `Could not write the approved plan: ${/** @type {Error} */ (error).message}`,
+        )],
+      };
+    }
     this.#approved = plan;
     return { ok: true, plan };
   }
@@ -333,7 +468,17 @@ export class ProposalSession {
     }
     const { proposal, directory } = this.#current;
     const scene = this.#editor.scene;
-    const regions = proposal.regions.map((r) => ({ id: r.id, reason: r.reason, point: r.point, branches: r.branches, pathIds: r.pathIds, message: r.message, resolved: this.#resolved.has(r.id) }));
+    const regions = proposal.regions.map((r) => ({
+      id: r.id,
+      reason: r.reason,
+      point: r.point,
+      radius: r.radius,
+      branches: r.branches,
+      pathIds: r.pathIds,
+      message: r.message,
+      resolved: this.#resolved.has(r.id),
+      note: this.#resolved.get(r.id) ?? '',
+    }));
     const unresolved = regions.filter((r) => !r.resolved).length;
     const blockers = this.#blockers();
     return {
@@ -342,20 +487,25 @@ export class ProposalSession {
         sceneId: scene.id,
         name: scene.name,
         directory,
-        source: { file: proposal.source.file, width: proposal.source.width, height: proposal.source.height },
+        source: { file: proposal.source.file, width: proposal.source.width, height: proposal.source.height, sha256: proposal.source.sha256 },
         status: unresolved > 0 ? /** @type {const} */ ('review-required') : /** @type {const} */ ('ready-for-review'),
         paths: scene.drawOrder.map((id) => {
           const entry = proposal.paths.find((x) => x.id === id);
+          const scenePath = /** @type {ScenePath} */ (scene.paths.find((p) => p.id === id));
           return {
             id,
-            layerId: /** @type {import('./import-prepared-scene.js').ScenePath} */ (scene.paths.find((p) => p.id === id)).layerId,
+            layerId: scenePath.layerId,
             review: /** @type {'required' | 'none'} */ (entry?.review ?? 'none'),
             unresolvedRegionIds: (entry?.regionIds ?? []).filter((rid) => !this.#resolved.has(rid)),
             replacementRefused: this.#rejected.get(id) ?? null,
+            points: scenePath.points.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])),
+            closed: entry?.closed === true,
           };
         }),
         regions,
         unresolved,
+        resolvedCount: regions.length - unresolved,
+        regionCount: regions.length,
         edit: this.#editor.view(),
         approval: { allowed: blockers.length === 0, blockers },
       },
@@ -378,4 +528,154 @@ function readSmall(file) {
   } finally {
     closeSync(fd);
   }
+}
+
+/** @param {string} file @param {unknown} value */
+function writeJsonAtomic(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  renameSync(tmp, file);
+}
+
+/**
+ * @param {string} file
+ * @param {Scene} base
+ * @param {string} sourceSha256
+ * @returns {{ ok: true, scene: Scene, revision: number, resolvedRegions: Array<{ id: string, note: string }> } | { ok: false, errors: HandoffError[] }}
+ */
+function loadReviewProgress(file, base, sourceSha256) {
+  let raw;
+  try { raw = readSmall(file); } catch {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}`, `${REVIEW_PROGRESS_FILE} could not be read.`)] };
+  }
+  /** @type {any} */
+  let json;
+  try { json = JSON.parse(raw.toString('utf8')); } catch {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}`, `${REVIEW_PROGRESS_FILE} is not valid JSON.`)] };
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}`, 'Review progress must be a JSON object.')] };
+  }
+  if (json.progressVersion !== REVIEW_PROGRESS_VERSION) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/progressVersion`, `Unsupported progressVersion ${JSON.stringify(json.progressVersion)}.`)] };
+  }
+  if (json.sourceSha256 !== sourceSha256) {
+    return { ok: false, errors: [problem('proposal.source-changed', `/${REVIEW_PROGRESS_FILE}/sourceSha256`, 'The review progress was saved for a different source image.')] };
+  }
+  if (!Array.isArray(json.paths) || !Array.isArray(json.drawOrder) || !Array.isArray(json.resolvedRegions)) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}`, 'Review progress needs paths, drawOrder and resolvedRegions.')] };
+  }
+  if (!Number.isInteger(json.revision) || json.revision < 0) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/revision`, 'revision must be a non-negative integer.')] };
+  }
+  const baseById = new Map(base.paths.map((p) => [p.id, p]));
+  if (json.paths.length !== base.paths.length) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/paths`, 'Review progress path count does not match the proposal.')] };
+  }
+  /** @type {ScenePath[]} */
+  const paths = [];
+  for (let i = 0; i < json.paths.length; i += 1) {
+    const entry = json.paths[i];
+    const original = baseById.get(entry?.id);
+    if (!original) {
+      return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/paths/${i}`, `Unknown path "${String(entry?.id)}".`)] };
+    }
+    if (!Array.isArray(entry.points) || entry.points.length < 2) {
+      return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/paths/${i}/points`, `Path "${original.id}" needs at least two points.`)] };
+    }
+    /** @type {[number, number][]} */
+    const points = [];
+    for (const pt of entry.points) {
+      if (!Array.isArray(pt) || pt.length !== 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+        return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/paths/${i}/points`, `Path "${original.id}" has a non-finite point.`)] };
+      }
+      points.push([pt[0], pt[1]]);
+    }
+    paths.push({
+      id: original.id,
+      layerId: original.layerId,
+      type: original.type,
+      pass: original.pass,
+      colorRole: original.colorRole,
+      points,
+    });
+  }
+  const pathIds = new Set(paths.map((p) => p.id));
+  if (json.drawOrder.length !== paths.length || json.drawOrder.some((/** @type {unknown} */ id) => typeof id !== 'string' || !pathIds.has(id))) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/drawOrder`, 'drawOrder must name every path once.')] };
+  }
+  if (new Set(json.drawOrder).size !== json.drawOrder.length) {
+    return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/drawOrder`, 'drawOrder lists a path more than once.')] };
+  }
+  /** @type {Array<{ id: string, note: string }>} */
+  const resolvedRegions = [];
+  for (const entry of json.resolvedRegions) {
+    if (typeof entry?.id !== 'string') {
+      return { ok: false, errors: [problem('review.progress-invalid', `/${REVIEW_PROGRESS_FILE}/resolvedRegions`, 'Each resolved region needs an id.')] };
+    }
+    resolvedRegions.push({ id: entry.id, note: String(entry.note ?? '').slice(0, 500) });
+  }
+  /** @type {Scene} */
+  const scene = {
+    ...base,
+    paths,
+    drawOrder: /** @type {string[]} */ (json.drawOrder),
+  };
+  const invalid = validateScene(scene);
+  if (invalid.length > 0) {
+    return { ok: false, errors: invalid.map((e) => problem('review.progress-invalid', e.path, e.message)) };
+  }
+  return { ok: true, scene, revision: json.revision, resolvedRegions };
+}
+
+/**
+ * @param {string} file
+ * @param {string} sourceSha256
+ * @param {string} sceneId
+ * @returns {{ ok: true, plan: ApprovedPlan } | { ok: false, errors: HandoffError[] }}
+ */
+function loadApprovedPlanFile(file, sourceSha256, sceneId) {
+  let raw;
+  try { raw = readSmall(file); } catch {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}`, `${APPROVED_PLAN_FILE} could not be read.`)] };
+  }
+  /** @type {any} */
+  let json;
+  try { json = JSON.parse(raw.toString('utf8')); } catch {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}`, `${APPROVED_PLAN_FILE} is not valid JSON.`)] };
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}`, 'Approved plan must be a JSON object.')] };
+  }
+  if (json.planVersion !== APPROVED_PLAN_VERSION) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/planVersion`, `Unsupported planVersion ${JSON.stringify(json.planVersion)}.`)] };
+  }
+  if (json.sourceSha256 !== sourceSha256) {
+    return { ok: false, errors: [problem('proposal.source-changed', `/${APPROVED_PLAN_FILE}/sourceSha256`, 'The approved plan was written for a different source image.')] };
+  }
+  if (json.sceneId !== sceneId) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/sceneId`, 'The approved plan scene id does not match this proposal.')] };
+  }
+  if (!Array.isArray(json.paths) || !Array.isArray(json.drawOrder) || !Array.isArray(json.reviewedRegions)) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}`, 'Approved plan needs paths, drawOrder and reviewedRegions.')] };
+  }
+  if (!Number.isInteger(json.revision) || json.revision < 0) {
+    return { ok: false, errors: [problem('approve.plan-invalid', `/${APPROVED_PLAN_FILE}/revision`, 'revision must be a non-negative integer.')] };
+  }
+  const plan = Object.freeze({
+    sceneId: /** @type {string} */ (json.sceneId),
+    sourceSha256: /** @type {string} */ (json.sourceSha256),
+    paths: Object.freeze(json.paths.map((/** @type {any} */ p) => Object.freeze({
+      id: p.id,
+      layerId: p.layerId,
+      type: p.type,
+      pass: p.pass,
+      colorRole: p.colorRole,
+      points: Object.freeze((p.points ?? []).map((/** @type {any} */ pt) => Object.freeze([pt[0], pt[1]]))),
+    }))),
+    drawOrder: Object.freeze([...json.drawOrder]),
+    reviewedRegions: Object.freeze(json.reviewedRegions.map((/** @type {any} */ r) => Object.freeze({ id: r.id, note: String(r.note ?? '') }))),
+    revision: /** @type {number} */ (json.revision),
+  });
+  return { ok: true, plan: /** @type {ApprovedPlan} */ (plan) };
 }
