@@ -8,6 +8,12 @@
 // there is no second renderer.
 
 import {
+  fadeCoverage,
+  penSuppressedAt,
+  revealProgress,
+  wipePixelVisible,
+} from '../project/reveal.js';
+import {
   FILL_SWEEP_BRUSH_DIAMETER_PX,
   fillAreaClipMask,
   uncoveredMask,
@@ -71,6 +77,8 @@ export function renderFrame(target, timeline, frame, layerRasters = null, pen = 
   for (let i = 0; i < data.length; i += 4) data.set(BACKGROUND, i);
 
   const ticks = frameToTicks(frame);
+  /** @type {Map<string, import('../project/reveal.js').TimelineReveal>} */
+  const revealByLayer = new Map((timeline.reveals ?? []).map((r) => [r.layerId, r]));
   if (layerRasters === null || layerRasters.size === 0) {
     paintStrokeOnly(target, timeline, ticks);
   } else {
@@ -82,6 +90,11 @@ export function renderFrame(target, timeline, frame, layerRasters = null, pen = 
         paintLayerStrokes(target, timeline, layerId, ticks);
         continue;
       }
+      const reveal = revealByLayer.get(layerId);
+      if (reveal) {
+        paintLayerReveal(target, raster, reveal, ticks, occlusion);
+        continue;
+      }
       if (layerComplete(timeline, layerId, ticks)) {
         blitLayerRasterVisible(target, raster, occlusion.visible.get(layerId));
       } else {
@@ -90,7 +103,7 @@ export function renderFrame(target, timeline, frame, layerRasters = null, pen = 
     }
   }
 
-  if (pen !== null) {
+  if (pen !== null && !penSuppressedAt(timeline, ticks)) {
     compositePen(target, pen, penPlacement(timeline, frame, pen));
   }
   return target;
@@ -249,6 +262,114 @@ function layerComplete(timeline, layerId, ticks) {
     if (ticks < stroke.endTicks) return false;
   }
   return true;
+}
+
+/**
+ * Paint a non-pen reveal (wipe / fade / pop) for one layer. Occlusion against
+ * the final still still applies (decision 0020 §3 / 0031).
+ * @param {Target} target
+ * @param {LayerRaster} raster
+ * @param {import('../project/reveal.js').TimelineReveal} reveal
+ * @param {number} ticks
+ * @param {OcclusionMaps} occlusion
+ */
+function paintLayerReveal(target, raster, reveal, ticks, occlusion) {
+  const progress = revealProgress(reveal, ticks);
+  if (progress.kind === 'before') return;
+  if (progress.kind === 'complete' || reveal.mode === 'pop') {
+    blitLayerRasterVisible(target, raster, occlusion.visible.get(raster.id));
+    return;
+  }
+  if (reveal.mode === 'fade') {
+    const coverage = fadeCoverage(progress.elapsed, progress.duration);
+    if (coverage <= 0) return;
+    blitLayerRasterFaded(target, raster, occlusion.visible.get(raster.id), coverage);
+    return;
+  }
+  // wipe
+  const direction = reveal.direction ?? 'left-to-right';
+  blitLayerRasterWiped(
+    target,
+    raster,
+    occlusion.top,
+    direction,
+    progress.elapsed,
+    progress.duration,
+  );
+}
+
+/**
+ * @param {Target} target
+ * @param {LayerRaster} raster
+ * @param {Int32Array | undefined} pairs
+ * @param {number} coverage 0..1
+ */
+function blitLayerRasterFaded(target, raster, pairs, coverage) {
+  if (!pairs || pairs.length === 0 || coverage <= 0) return;
+  const { data: src } = raster;
+  const { data: dst } = target;
+  for (let i = 0; i < pairs.length; i += 2) {
+    const si = pairs[i];
+    const di = pairs[i + 1];
+    const srcA = src[si + 3];
+    if (srcA === 0) continue;
+    const a = (srcA / 255) * coverage;
+    if (a <= 0) continue;
+    if (a >= 1) {
+      dst[di] = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = 255;
+      continue;
+    }
+    const inv = 1 - a;
+    dst[di] = Math.round(src[si] * a + dst[di] * inv);
+    dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
+    dst[di + 2] = Math.round(src[si + 2] * a + dst[di + 2] * inv);
+    dst[di + 3] = 255;
+  }
+}
+
+/**
+ * @param {Target} target
+ * @param {LayerRaster} raster
+ * @param {Uint8Array} topOpaque
+ * @param {import('../project/reveal.js').WipeDirection} direction
+ * @param {number} elapsed
+ * @param {number} duration
+ */
+function blitLayerRasterWiped(target, raster, topOpaque, direction, elapsed, duration) {
+  const { width, height, data: dst } = target;
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  const { data: src, stackIndex } = raster;
+  for (let y = 0; y < bh; y += 1) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= height) continue;
+    for (let x = 0; x < bw; x += 1) {
+      const tx = ox + x;
+      if (tx < 0 || tx >= width) continue;
+      if (!wipePixelVisible(direction, tx, ty, width, height, elapsed, duration)) continue;
+      const cover = topOpaque[ty * width + tx];
+      if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
+      const si = (y * bw + x) * 4;
+      const srcA = src[si + 3];
+      if (srcA === 0) continue;
+      const di = (ty * width + tx) * 4;
+      if (srcA === 255) {
+        dst[di] = src[si];
+        dst[di + 1] = src[si + 1];
+        dst[di + 2] = src[si + 2];
+        dst[di + 3] = 255;
+        continue;
+      }
+      const a = srcA / 255;
+      const inv = 1 - a;
+      dst[di] = Math.round(src[si] * a + dst[di] * inv);
+      dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
+      dst[di + 2] = Math.round(src[si + 2] * a + dst[di + 2] * inv);
+      dst[di + 3] = 255;
+    }
+  }
 }
 
 /**
