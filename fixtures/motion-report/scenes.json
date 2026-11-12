@@ -1,0 +1,11 @@
+{
+  "scenes": [
+    {
+      "id": "scene",
+      "startFrame": 0,
+      "characterLayerIds": [
+        "lyr_character"
+      ]
+    }
+  ]
+}
