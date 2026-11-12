@@ -237,8 +237,6 @@ export function scheduleObjectDrawing(lengthsOrStrokes, durationTicks) {
     };
   }
 
-  const weights = strokeShareWeights(strokes);
-  const minimums = strokes.map((stroke) => (stroke.zeroTime ? 0 : 1));
   const naturalStrokeTicks = strokes.map((stroke) => (
     stroke.zeroTime
       ? 0
@@ -251,7 +249,7 @@ export function scheduleObjectDrawing(lengthsOrStrokes, durationTicks) {
   let liftTicks = Math.max(0, Math.round(PEN_LIFT_TICKS * scale));
   if (liftTicks > maxLift) liftTicks = Math.max(0, maxLift);
   const strokeBudget = durationTicks - (n - 1) * liftTicks;
-  const strokeTicks = apportionAtLeast(weights, strokeBudget, minimums);
+  const strokeTicks = apportionByPassCap(strokes, strokeBudget);
   if (strokeTicks === null) return { ok: false, minimumTicks };
 
   /** @type {Array<{ startTicks: number, endTicks: number }>} */
@@ -264,6 +262,47 @@ export function scheduleObjectDrawing(lengthsOrStrokes, durationTicks) {
     cursor = endTicks + (i < n - 1 ? liftTicks : 0);
   }
   return { ok: true, spans, liftTicks };
+}
+
+/**
+ * Split stroke ticks so live fills take at most FILL_TIME_CAP of the budget
+ * (when one-tick minimums allow), with the rest on ink/shading by length.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @param {number} strokeBudget
+ * @returns {number[] | null}
+ */
+function apportionByPassCap(strokes, strokeBudget) {
+  const n = strokes.length;
+  /** @type {number[]} */
+  const parts = new Array(n).fill(0);
+  /** @type {number[]} */
+  const inkIdx = [];
+  /** @type {number[]} */
+  const fillIdx = [];
+  for (let i = 0; i < n; i += 1) {
+    if (strokes[i].zeroTime) continue;
+    if (strokes[i].pass === 'fill') fillIdx.push(i);
+    else inkIdx.push(i);
+  }
+  const inkMin = inkIdx.length;
+  const fillMin = fillIdx.length;
+  if (strokeBudget < inkMin + fillMin) return null;
+
+  let fillBudget = Math.floor(FILL_TIME_CAP * strokeBudget);
+  if (fillBudget < fillMin) fillBudget = fillMin;
+  if (fillBudget > strokeBudget - inkMin) fillBudget = strokeBudget - inkMin;
+  const inkBudget = strokeBudget - fillBudget;
+
+  const inkWeights = inkIdx.map((i) => strokes[i].lengthPx * INK_PASS_WEIGHT);
+  const fillWeights = fillIdx.map((i) => strokes[i].lengthPx);
+  const inkParts = apportionAtLeast(inkWeights, inkBudget, inkIdx.map(() => 1));
+  const fillParts = fillIdx.length === 0
+    ? []
+    : apportionAtLeast(fillWeights, fillBudget, fillIdx.map(() => 1));
+  if (inkParts === null || fillParts === null) return null;
+  inkIdx.forEach((i, k) => { parts[i] = inkParts[k]; });
+  fillIdx.forEach((i, k) => { parts[i] = fillParts[k]; });
+  return parts;
 }
 
 /**
