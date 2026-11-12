@@ -30,3 +30,13 @@ Decision 0005 derives every stroke at 150 px/s with a 6-frame pen lift, and deci
 Date: 2026-11-11
 
 Owner direction on card C025: allow strokes shorter than one frame so production scene 005 can finish in the 690–986 narration window. The one-frame floor for strokes and lifts is replaced by a one-tick floor for strokes; lifts may be zero. Scene duration still lands on a whole frame by padding when needed.
+
+## Addendum — Line-work share and near-white fills (C035)
+
+Date: 2026-11-12
+
+Card C035: fill-sweep scribbles dominate path length, so a pure length share leaves most of an object's window on fills and long mid-draw stalls. Refine §2 only when a duration or scene fit is applied; `drawDurationTicks: null` keeps decision 0005 unchanged.
+
+1. **Length × weight.** Strokes share the object's duration by path length × pass weight (PRD §10.5). Ink and shading keep weight `INK_PASS_WEIGHT` = 1. Fill weight is chosen per object so fill stroke ticks are at most `FILL_TIME_CAP` = 0.25 of that object's stroke drawing ticks; any spare goes to ink. Scene-level packing across objects still shares the window by path length (§3).
+2. **Near-white fills cost no time.** A fill area whose every opaque pixel has Rec.601 luminance ≥ `NEAR_WHITE_LUMA_MIN` = 245 and channel spread ≤ `NEAR_WHITE_CHANNEL_SPREAD_MAX` = 10 is near paper white. Those fills only hide lower layers, and decision 0020 §3 already applies that occlusion from the first frame, so sweeping them changes nothing visible. They receive weight 0, zero draw ticks, and are exempt from the one-tick minimum. They are revealed as soon as the pen reaches them. Classification uses the fill clip on the layer PNG when rasters load; otherwise the stroke's resolved color.
+3. **Unchanged.** Path order, draw order, stacking, fill geometry, the one-tick minimum for strokes that still draw, refusal messages that name that minimum, and preview/export reading the same resolved timeline stay as in §1–§4.

@@ -5,9 +5,11 @@
 // Stroke start/end ticks are derived from those values, then stored so reopen
 // plays the same picture without re-deriving from constants alone.
 
+import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { objectPathIds } from '../scene/stroke-edit.js';
 import { TICKS_PER_FRAME, frameToTicks, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
 import { minimumObjectTicks, scheduleObjectDrawing, shareDrawWindow } from './draw-duration.js';
+import { nearWhiteFillPathIds } from './near-white-fills.js';
 import { authorTiming } from './timing.js';
 
 /**
@@ -120,6 +122,8 @@ export function applyCues(scene, objectCues, holdTicks) {
     else grouped.set(stroke.layerId, [stroke]);
   }
 
+  const rasters = tryLoadLayerRasters(scene);
+
   /** @type {Map<string, Map<string, { startTicks: number, endTicks: number }>>} */
   const relative = new Map();
   for (const [layerId, duration] of durationByLayer) {
@@ -135,14 +139,15 @@ export function applyCues(scene, objectCues, holdTicks) {
         }],
       };
     }
-    const scheduled = scheduleObjectDrawing(group.map((stroke) => stroke.lengthPx), duration);
+    const inputs = strokeShareInputs(group, base.canvas, rasters?.get(layerId) ?? null);
+    const scheduled = scheduleObjectDrawing(inputs, duration);
     if (!scheduled.ok) {
       return {
         ok: false,
         errors: [{
           code: 'duration.too-short',
           path: '/objectCues',
-          message: `Object "${layerId}" needs at least ${scheduled.minimumTicks} ticks so every stroke lasts at least one tick. ${duration} ticks is too short, so the timing was left unchanged.`,
+          message: `Object "${layerId}" needs at least ${scheduled.minimumTicks} ticks so every stroke that draws lasts at least one tick. ${duration} ticks is too short, so the timing was left unchanged.`,
           minimumTicks: scheduled.minimumTicks,
         }],
       };
@@ -416,8 +421,13 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
       }],
     };
   }
-  const strokeCount = objectPathIds(entry.scene, layerId).length;
-  const minimumTicks = minimumObjectTicks(strokeCount);
+  const pathIds = objectPathIds(entry.scene, layerId);
+  const strokeCount = pathIds.length;
+  const base = resolveTimeline(entry.scene);
+  const group = base.strokes.filter((stroke) => stroke.layerId === layerId);
+  const rasters = tryLoadLayerRasters(entry.scene);
+  const inputs = strokeShareInputs(group, base.canvas, rasters?.get(layerId) ?? null);
+  const minimumTicks = minimumObjectTicks(inputs);
   if (!Number.isInteger(durationTicks)) {
     return {
       ok: false,
@@ -437,7 +447,7 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
         path: '/objectCues',
         message: strokeCount === 0
           ? `Object "${layerId}" has no strokes to time. The timing was left unchanged.`
-          : `Object "${layerId}" needs at least ${shortest} ticks so every stroke lasts at least one tick. ${durationTicks} ticks is too short, so the timing was left unchanged.`,
+          : `Object "${layerId}" needs at least ${shortest} ticks so every stroke that draws lasts at least one tick. ${durationTicks} ticks is too short, so the timing was left unchanged.`,
         minimumTicks: shortest,
       }],
     };
@@ -528,7 +538,7 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
       errors: [{
         code: 'duration.too-short',
         path: '/scenes',
-        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${minimumTicks} ticks so every stroke lasts at least one tick. The timing was left unchanged.`,
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${minimumTicks} ticks so every stroke that draws lasts at least one tick. The timing was left unchanged.`,
         minimumTicks,
       }],
     };
@@ -541,7 +551,7 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
       errors: [{
         code: 'duration.too-short',
         path: '/scenes',
-        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks} ticks so every stroke lasts at least one tick. The timing was left unchanged.`,
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks} ticks so every stroke that draws lasts at least one tick. The timing was left unchanged.`,
         minimumTicks: shared.minimumTicks,
       }],
     };
@@ -587,23 +597,57 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks) {
  */
 function objectStats(scene) {
   const timeline = resolveTimeline(scene);
+  const rasters = tryLoadLayerRasters(scene);
+  /** @type {Map<string, import('../scene/timeline.js').Stroke[]>} */
+  const grouped = new Map();
+  timeline.strokes.forEach((stroke) => {
+    const list = grouped.get(stroke.layerId);
+    if (list) list.push(stroke);
+    else grouped.set(stroke.layerId, [stroke]);
+  });
+
   /** @type {Map<string, { layerId: string, lengthPx: number, strokeCount: number, firstDraw: number }>} */
   const stats = new Map();
   timeline.strokes.forEach((stroke, index) => {
     const current = stats.get(stroke.layerId);
     if (!current) {
+      const group = grouped.get(stroke.layerId) ?? [];
+      const inputs = strokeShareInputs(group, timeline.canvas, rasters?.get(stroke.layerId) ?? null);
       stats.set(stroke.layerId, {
         layerId: stroke.layerId,
-        lengthPx: stroke.lengthPx,
-        strokeCount: 1,
+        lengthPx: group.reduce((sum, s) => sum + s.lengthPx, 0),
+        strokeCount: minimumObjectTicks(inputs),
         firstDraw: index,
       });
-      return;
     }
-    current.lengthPx += stroke.lengthPx;
-    current.strokeCount += 1;
   });
   return stats;
+}
+
+/**
+ * @param {ReadonlyArray<import('../scene/timeline.js').Stroke>} strokes
+ * @param {{ width: number, height: number }} canvas
+ * @param {import('../scene/layer-rasters.js').LayerRaster | null} raster
+ */
+function strokeShareInputs(strokes, canvas, raster) {
+  const zeroTime = nearWhiteFillPathIds(strokes, canvas, raster);
+  return strokes.map((stroke) => ({
+    lengthPx: stroke.lengthPx,
+    pass: stroke.pass,
+    zeroTime: zeroTime.has(stroke.pathId),
+  }));
+}
+
+/**
+ * @param {Scene} scene
+ * @returns {ReadonlyMap<string, import('../scene/layer-rasters.js').LayerRaster> | null}
+ */
+function tryLoadLayerRasters(scene) {
+  try {
+    return loadLayerRasters(scene);
+  } catch {
+    return null;
+  }
 }
 
 /**

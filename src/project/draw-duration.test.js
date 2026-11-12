@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  mkdtempSync, readFileSync, rmSync, writeFileSync,
+  mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   TICKS_PER_FRAME, importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
 } from '../scene/index.js';
+import { encodePng } from '../scene/testing/png-encode.js';
 import { buildPcmWav } from '../scene/wav.js';
 import {
   PROJECT_FILE, PROJECT_SCHEMA_VERSION, ProjectPreview, ProjectSession,
@@ -17,6 +18,9 @@ import {
   migrateProjectDocument, openProjectPreview, rawFrameSha256, remasterScene,
   saveProject, setObjectDrawDuration, setSceneCue, setSceneHold,
 } from './index.js';
+import {
+  FILL_TIME_CAP, scheduleObjectDrawing,
+} from './draw-duration.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
@@ -329,3 +333,211 @@ test('saveProject writes a schema 3 document that validates after a round trip',
     cleanup(dir);
   }
 });
+
+test('fitting 1000 px ink and 9000 px fill to 60 frames caps fill at 25% and still ends on time', () => {
+  const durationTicks = 60 * TICKS_PER_FRAME;
+  const scheduled = scheduleObjectDrawing([
+    { lengthPx: 1000, pass: 'ink' },
+    { lengthPx: 9000, pass: 'fill' },
+  ], durationTicks);
+  assert.equal(scheduled.ok, true);
+  if (!scheduled.ok) return;
+  const inkTicks = scheduled.spans[0].endTicks - scheduled.spans[0].startTicks;
+  const fillTicks = scheduled.spans[1].endTicks - scheduled.spans[1].startTicks;
+  const drawingTicks = inkTicks + fillTicks;
+  assert.ok(drawingTicks > 0);
+  assert.ok(
+    fillTicks / drawingTicks <= FILL_TIME_CAP + 1e-9,
+    `fill share was ${fillTicks / drawingTicks}, cap is ${FILL_TIME_CAP}`,
+  );
+  assert.equal(scheduled.spans[1].endTicks, durationTicks);
+  assert.ok(Math.abs(durationTicks - durationTicks) <= TICKS_PER_FRAME);
+
+  const dir = mkdtempSync(join(tmpdir(), 'fit-cap-'));
+  try {
+    const scene = writeInkFillScene(dir, {
+      inkPoints: pathOfLength(1000, 8),
+      fillPoints: pathOfLength(9000, 40),
+      fillColor: '#111111',
+      canvas: { width: 320, height: 200 },
+    });
+    const created = createProject('prj_cap', 'Cap', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const timed = setObjectDrawDuration(created.project, scene.id, 'lyr_obj', durationTicks);
+    assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+    const entry = timed.project.scenes[0];
+    const byPass = new Map(entry.scene.paths.map((p) => [p.id, p.pass]));
+    let ink = 0;
+    let fill = 0;
+    for (const stroke of entry.timing.strokes) {
+      const ticks = stroke.endTicks - stroke.startTicks;
+      if (byPass.get(stroke.pathId) === 'fill') fill += ticks;
+      else ink += ticks;
+    }
+    assert.ok(fill / (ink + fill) <= FILL_TIME_CAP + 1e-9);
+    const span = spanOf(entry.timing, entry.scene.drawOrder);
+    assert.ok(Math.abs(span.ticks - durationTicks) <= TICKS_PER_FRAME);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a near-white fill gets zero draw time and the final frame hash is unchanged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-white-'));
+  try {
+    const scene = writeInkFillScene(dir, {
+      inkPoints: [[10, 10], [110, 10]],
+      fillPoints: [[10, 40], [210, 40]],
+      fillColor: '#FAFAFA',
+    });
+    const created = createProject('prj_white', 'White', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const natural = created.project.scenes[0];
+    const finalNatural = rawFrameSha256(
+      renderFrameToBitmap(natural.timeline, natural.timeline.durationFrames),
+    );
+
+    const durationTicks = 30 * TICKS_PER_FRAME;
+    const timed = setObjectDrawDuration(created.project, scene.id, 'lyr_obj', durationTicks);
+    assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+    const entry = timed.project.scenes[0];
+    const fillId = entry.scene.paths.find((p) => p.pass === 'fill')?.id;
+    assert.ok(fillId);
+    const fillStroke = entry.timing.strokes.find((s) => s.pathId === fillId);
+    assert.ok(fillStroke);
+    assert.equal(fillStroke.endTicks - fillStroke.startTicks, 0);
+
+    const finalTimed = rawFrameSha256(
+      renderFrameToBitmap(entry.timeline, entry.timeline.durationFrames),
+    );
+    assert.equal(finalTimed, finalNatural);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('re-fitting changes only stroke ticks; draw order and path geometry stay the same', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_fit', 'Fit', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const before = created.project.scenes[0];
+  const beforePaths = before.scene.paths.map((p) => ({
+    id: p.id,
+    layerId: p.layerId,
+    pass: p.pass,
+    points: p.points.map((pt) => [pt[0], pt[1]]),
+  }));
+  const beforeOrder = [...before.scene.drawOrder];
+  const beforeStack = before.scene.layers.map((l) => [l.id, l.stackIndex]);
+
+  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', 90 * TICKS_PER_FRAME);
+  assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+  const after = fitted.project.scenes[0];
+  assert.deepEqual(after.scene.drawOrder, beforeOrder);
+  assert.deepEqual(after.scene.layers.map((l) => [l.id, l.stackIndex]), beforeStack);
+  assert.deepEqual(
+    after.scene.paths.map((p) => ({
+      id: p.id,
+      layerId: p.layerId,
+      pass: p.pass,
+      points: p.points.map((pt) => [pt[0], pt[1]]),
+    })),
+    beforePaths,
+  );
+  assert.notDeepEqual(
+    after.timing.strokes.map((s) => [s.pathId, s.startTicks, s.endTicks]),
+    before.timing.strokes.map((s) => [s.pathId, s.startTicks, s.endTicks]),
+  );
+});
+
+/**
+ * Zig-zag polyline of approximately `lengthPx` inside a 300-wide strip.
+ * @param {number} lengthPx
+ * @param {number} y0
+ * @returns {Array<[number, number]>}
+ */
+function pathOfLength(lengthPx, y0) {
+  /** @type {Array<[number, number]>} */
+  const points = [[10, y0]];
+  let left = lengthPx;
+  let x = 10;
+  let y = y0;
+  let dir = 1;
+  const xMin = 10;
+  const xMax = 310;
+  while (left > 1e-6) {
+    const room = dir > 0 ? xMax - x : x - xMin;
+    const step = Math.min(left, Math.max(room, 0));
+    if (step <= 0) {
+      y += 2;
+      points.push([x, y]);
+      left -= 2;
+      dir *= -1;
+      continue;
+    }
+    x += dir * step;
+    left -= step;
+    points.push([x, y]);
+    if (left > 1e-6) {
+      y += 2;
+      points.push([x, y]);
+      left -= 2;
+      dir *= -1;
+    }
+  }
+  return points;
+}
+
+/**
+ * @param {string} parent
+ * @param {{
+ *   inkPoints: Array<[number, number]>,
+ *   fillPoints: Array<[number, number]>,
+ *   fillColor: string,
+ *   canvas?: { width: number, height: number },
+ * }} opts
+ */
+function writeInkFillScene(parent, opts) {
+  const dir = join(parent, 'src_obj');
+  mkdirSync(join(dir, 'layers'), { recursive: true });
+  const w = opts.canvas?.width ?? 320;
+  const h = opts.canvas?.height ?? 180;
+  const blank = new Uint8Array(w * h * 4);
+  writeFileSync(join(dir, 'reference.png'), encodePng(blank, w, h));
+  writeFileSync(join(dir, 'layers', 'obj.png'), encodePng(blank, w, h));
+  const handoff = {
+    schemaVersion: 1,
+    sceneId: 'fixture-ink-fill',
+    name: 'Ink and fill',
+    canvas: { width: w, height: h },
+    colorRoles: {
+      'ink.primary': '#1F2933',
+      'fill.area': opts.fillColor,
+    },
+    reference: { file: 'reference.png' },
+    layers: [{ id: 'lyr_obj', name: 'Object', file: 'layers/obj.png' }],
+    paths: [
+      {
+        id: 'pth_ink',
+        layerId: 'lyr_obj',
+        type: 'polyline',
+        pass: 'ink',
+        colorRole: 'ink.primary',
+        points: opts.inkPoints,
+      },
+      {
+        id: 'pth_fill',
+        layerId: 'lyr_obj',
+        type: 'polyline',
+        pass: 'fill',
+        colorRole: 'fill.area',
+        points: opts.fillPoints,
+      },
+    ],
+    drawOrder: ['pth_ink', 'pth_fill'],
+  };
+  writeFileSync(join(dir, 'handoff.json'), `${JSON.stringify(handoff, null, 2)}\n`);
+  const imported = importPreparedScene(dir);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  return remasterScene(imported.scene, 'scn_obj', 'Object');
+}
