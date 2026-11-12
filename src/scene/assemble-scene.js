@@ -17,12 +17,16 @@ import { APPROVED_PLAN_FILE, readApprovedPlanFile } from './proposal-session.js'
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
  * @typedef {import('./import-prepared-scene.js').Scene} Scene
  * @typedef {{ layerId: string, planDir: string }} PlanBinding
+ * @typedef {'explicit' | 'layer-names' | 'plan-arguments'} OrderSource
  * @typedef {{
  *   ok: true,
  *   outDir: string,
  *   pathCountByLayer: Record<string, number>,
  *   unplannedLayers: Array<{ id: string, name: string }>,
  *   colorRoleWarnings: string[],
+ *   drawOrderLayers: string[],
+ *   orderSource: OrderSource,
+ *   unnumberedPlannedLayers: Array<{ id: string, name: string }>,
  * }} AssembleSuccess
  * @typedef {{ ok: false, errors: HandoffError[] }} AssembleFailure
  */
@@ -31,14 +35,21 @@ import { APPROVED_PLAN_FILE, readApprovedPlanFile } from './proposal-session.js'
 const problem = (code, path, message) => ({ code, path, message });
 
 /**
+ * Objects draw in the order given by `order` when it is supplied; otherwise in
+ * the order of the layers' draw numbers (a leading number in the PSD layer
+ * name, decision 0032), with unnumbered layers after the numbered ones in the
+ * order their plans were named; otherwise, when no planned layer has a number,
+ * in the order the plans were named (decision 0026). Stacking is never touched.
+ *
  * @param {{
  *   handoffDir: string,
  *   plans: ReadonlyArray<PlanBinding>,
  *   outDir: string,
+ *   order?: ReadonlyArray<string>,
  * }} options
  * @returns {AssembleSuccess | AssembleFailure}
  */
-export function assembleScene({ handoffDir, plans, outDir }) {
+export function assembleScene({ handoffDir, plans, outDir, order }) {
   /** @type {HandoffError[]} */
   const errors = [];
   /** @param {string} code @param {string} path @param {string} message */
@@ -79,6 +90,47 @@ export function assembleScene({ handoffDir, plans, outDir }) {
   }
   if (errors.length > 0) return { ok: false, errors };
 
+  // Which plan goes first. `sequence` holds indexes into `plans`.
+  /** @type {number[]} */
+  let sequence = plans.map((_, i) => i);
+  /** @type {OrderSource} */
+  let orderSource = 'plan-arguments';
+  /** @type {Array<{ id: string, name: string }>} */
+  let unnumberedPlannedLayers = [];
+  if (order !== undefined) {
+    const planned = new Set(plans.map((p) => p.layerId));
+    /** @type {Set<string>} */
+    const named = new Set();
+    if (!Array.isArray(order)) fail('assemble.invalid-order', '/order', 'order must be a list of layer ids.');
+    else {
+      order.forEach((id, i) => {
+        if (typeof id !== 'string' || !planned.has(id)) {
+          fail('assemble.order-unknown-layer', `/order/${i}`, `Layer ${JSON.stringify(id)} is in the explicit order but has no plan.`);
+        } else if (named.has(id)) {
+          fail('assemble.order-duplicate', `/order/${i}`, `Layer "${id}" is named more than once in the explicit order.`);
+        } else named.add(id);
+      });
+      const missing = [...planned].filter((id) => !named.has(id));
+      if (missing.length > 0) {
+        fail('assemble.order-incomplete', '/order', `The explicit order must name every planned layer; missing ${missing.map((id) => `"${id}"`).join(', ')}.`);
+      }
+    }
+    if (errors.length > 0) return { ok: false, errors };
+    sequence = /** @type {string[]} */ (order).map((id) => plans.findIndex((p) => p.layerId === id));
+    orderSource = 'explicit';
+  } else if (plans.some((p) => typeof layersById.get(p.layerId)?.drawNumber === 'number')) {
+    const drawNumberOf = (/** @type {number} */ i) => layersById.get(plans[i].layerId)?.drawNumber;
+    const numbered = sequence.filter((i) => typeof drawNumberOf(i) === 'number')
+      .sort((a, b) => /** @type {number} */ (drawNumberOf(a)) - /** @type {number} */ (drawNumberOf(b)));
+    const rest = sequence.filter((i) => typeof drawNumberOf(i) !== 'number');
+    sequence = [...numbered, ...rest];
+    orderSource = 'layer-names';
+    unnumberedPlannedLayers = rest.map((i) => {
+      const layer = /** @type {import('./import-prepared-scene.js').SceneLayer} */ (layersById.get(plans[i].layerId));
+      return { id: layer.id, name: layer.name };
+    });
+  }
+
   /** @type {Record<string, string>} */
   const colorRoles = {};
   /** @type {string[]} */
@@ -92,7 +144,7 @@ export function assembleScene({ handoffDir, plans, outDir }) {
   /** @type {Set<string>} */
   const usedPathIds = new Set();
 
-  for (let i = 0; i < plans.length; i += 1) {
+  for (const i of sequence) {
     const { layerId, planDir } = plans[i];
     const layer = /** @type {import('./import-prepared-scene.js').SceneLayer} */ (layersById.get(layerId));
     const at = `/plans/${i}`;
@@ -252,6 +304,7 @@ export function assembleScene({ handoffDir, plans, outDir }) {
         bounds: { x: l.bounds.x, y: l.bounds.y, width: l.bounds.width, height: l.bounds.height },
       };
       if (l.revealBrushDiameterPx !== undefined) entry.revealBrushDiameterPx = l.revealBrushDiameterPx;
+      if (l.drawNumber !== undefined) entry.drawNumber = l.drawNumber;
       return entry;
     }),
     paths: assembledPaths,
@@ -292,6 +345,9 @@ export function assembleScene({ handoffDir, plans, outDir }) {
     pathCountByLayer,
     unplannedLayers,
     colorRoleWarnings,
+    drawOrderLayers: sequence.map((i) => plans[i].layerId),
+    orderSource,
+    unnumberedPlannedLayers,
   };
 }
 
