@@ -411,6 +411,15 @@ test('a near-white fill gets zero draw time and the final frame hash is unchange
       renderFrameToBitmap(entry.timeline, entry.timeline.durationFrames),
     );
     assert.equal(finalTimed, finalNatural);
+
+    const projectDir = join(dir, 'project');
+    mkdirSync(projectDir);
+    const saved = saveProject(projectDir, timed.project);
+    assert.equal(saved.ok, true, JSON.stringify(saved.errors));
+    const reopened = loadProject(projectDir);
+    assert.equal(reopened.ok, true, JSON.stringify(reopened.errors));
+    const fillAgain = reopened.project.scenes[0].timing.strokes.find((s) => s.pathId === fillId);
+    assert.equal(fillAgain?.endTicks - fillAgain?.startTicks, 0);
   } finally {
     cleanup(dir);
   }
