@@ -1,11 +1,13 @@
 // @ts-check
-// Schema for the pilot project document (decision records 0008 and 0024).
+// Schema for the pilot project document (decision records 0008, 0024, 0031).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
 // project in one pass, and it never touches the file system.
 
-export const PROJECT_SCHEMA_VERSION = 3;
+import { normalizeObjectReveal } from './reveal.js';
+
+export const PROJECT_SCHEMA_VERSION = 4;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -31,7 +33,13 @@ const TICKS_PER_FRAME = 20;
  * @typedef {{
  *   strokes: ReadonlyArray<AuthoredStrokeTiming>, durationTicks: number,
  * }} AuthoredTiming
- * @typedef {{ layerId: string, cueTicks: number, drawDurationTicks: number | null }} ObjectCue
+ * @typedef {import('./reveal.js').ObjectReveal} ObjectReveal
+ * @typedef {{
+ *   layerId: string,
+ *   cueTicks: number,
+ *   drawDurationTicks: number | null,
+ *   reveal: ObjectReveal,
+ * }} ObjectCue
  * @typedef {{
  *   file: string,
  *   sha256: string,
@@ -276,6 +284,16 @@ function validateSceneCues(scene, at, schemaVersion, fail) {
         || /** @type {number} */ (cue.drawDurationTicks) <= 0
       )) {
         fail('duration.invalid', `${cueAt}/drawDurationTicks`, 'drawDurationTicks must be null or a positive integer number of ticks.');
+      }
+    }
+    if (schemaVersion >= 4) {
+      if (!Object.prototype.hasOwnProperty.call(cue, 'reveal')) {
+        fail('field.missing', `${cueAt}/reveal`, 'reveal {mode, direction, durationTicks} is required.');
+      } else {
+        const checked = normalizeObjectReveal(cue.reveal);
+        if (!checked.ok) {
+          fail('reveal.invalid', `${cueAt}/reveal`, checked.message);
+        }
       }
     }
   });
