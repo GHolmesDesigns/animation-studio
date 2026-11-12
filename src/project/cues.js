@@ -10,6 +10,7 @@ import { objectPathIds } from '../scene/stroke-edit.js';
 import { TICKS_PER_FRAME, frameToTicks, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
 import { minimumObjectTicks, scheduleObjectDrawing, shareDrawWindow } from './draw-duration.js';
 import { nearWhiteFillPathIds } from './near-white-fills.js';
+import { redundantPathIds } from './new-pixel-paths.js';
 import { authorTiming } from './timing.js';
 
 /**
@@ -139,7 +140,7 @@ export function applyCues(scene, objectCues, holdTicks) {
         }],
       };
     }
-    const inputs = strokeShareInputs(group, base.canvas, rasters?.get(layerId) ?? null);
+    const inputs = strokeShareInputs(group, base.canvas, rasters?.get(layerId) ?? null, rasters);
     const scheduled = scheduleObjectDrawing(inputs, duration);
     if (!scheduled.ok) {
       return {
@@ -426,7 +427,7 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
   const base = resolveTimeline(entry.scene);
   const group = base.strokes.filter((stroke) => stroke.layerId === layerId);
   const rasters = tryLoadLayerRasters(entry.scene);
-  const inputs = strokeShareInputs(group, base.canvas, rasters?.get(layerId) ?? null);
+  const inputs = strokeShareInputs(group, base.canvas, rasters?.get(layerId) ?? null, rasters);
   const minimumTicks = minimumObjectTicks(inputs);
   if (!Number.isInteger(durationTicks)) {
     return {
@@ -612,7 +613,7 @@ function objectStats(scene) {
     const current = stats.get(stroke.layerId);
     if (!current) {
       const group = grouped.get(stroke.layerId) ?? [];
-      const inputs = strokeShareInputs(group, timeline.canvas, rasters?.get(stroke.layerId) ?? null);
+      const inputs = strokeShareInputs(group, timeline.canvas, rasters?.get(stroke.layerId) ?? null, rasters);
       stats.set(stroke.layerId, {
         layerId: stroke.layerId,
         lengthPx: group.reduce((sum, s) => sum + s.lengthPx, 0),
@@ -628,13 +629,15 @@ function objectStats(scene) {
  * @param {ReadonlyArray<import('../scene/timeline.js').Stroke>} strokes
  * @param {{ width: number, height: number }} canvas
  * @param {import('../scene/layer-rasters.js').LayerRaster | null} raster
+ * @param {ReadonlyMap<string, import('../scene/layer-rasters.js').LayerRaster> | null} [allRasters]
  */
-function strokeShareInputs(strokes, canvas, raster) {
-  const zeroTime = nearWhiteFillPathIds(strokes, canvas, raster);
+function strokeShareInputs(strokes, canvas, raster, allRasters = null) {
+  const nearWhite = nearWhiteFillPathIds(strokes, canvas, raster);
+  const redundant = redundantPathIds(strokes, canvas, raster, allRasters);
   return strokes.map((stroke) => ({
     lengthPx: stroke.lengthPx,
     pass: stroke.pass,
-    zeroTime: zeroTime.has(stroke.pathId),
+    zeroTime: nearWhite.has(stroke.pathId) || redundant.has(stroke.pathId),
   }));
 }
 

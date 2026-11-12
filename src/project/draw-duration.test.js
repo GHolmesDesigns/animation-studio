@@ -21,6 +21,9 @@ import {
 import {
   FILL_TIME_CAP, scheduleObjectDrawing,
 } from './draw-duration.js';
+import {
+  NEW_PIXEL_ABS_MAX, NEW_PIXEL_SHARE_MAX, belowNewPixelThreshold,
+} from './new-pixel-paths.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
@@ -136,8 +139,16 @@ test('fitting three objects ends the last stroke at or before the window and kee
   for (const stroke of entry.timing.strokes) {
     assert.equal(Number.isInteger(stroke.startTicks), true);
     assert.equal(Number.isInteger(stroke.endTicks), true);
-    assert.ok(stroke.endTicks > stroke.startTicks);
+    assert.ok(stroke.endTicks >= stroke.startTicks);
   }
+  assert.ok(
+    entry.timing.strokes.some((stroke) => stroke.endTicks === stroke.startTicks),
+    'expected at least one zero-time path (cards fill reveals no new PNG pixels)',
+  );
+  assert.ok(
+    entry.timing.strokes.some((stroke) => stroke.endTicks > stroke.startTicks),
+    'expected at least one stroke that still draws',
+  );
   const last = Math.max(...entry.timing.strokes.map((stroke) => stroke.endTicks));
   assert.ok(last <= windowTicks, `last stroke ended at ${last}, window was ${windowTicks}`);
   assert.equal(
@@ -186,24 +197,26 @@ test('a duration or window that is too short is refused and the timing stays', (
   const before = session.project;
   assert.ok(before);
 
-  const short = session.setObjectDrawDuration('scn_intro', 'lyr_cards', 2);
+  // Cards has three paths; the fill uncovers no new PNG pixels after the
+  // outlines, so only two strokes need a tick.
+  const short = session.setObjectDrawDuration('scn_intro', 'lyr_cards', 1);
   assert.equal(short.ok, false);
   assert.equal(short.errors[0].code, 'duration.too-short');
-  assert.equal(short.errors[0].minimumTicks, 3);
-  assert.match(short.errors[0].message, /3 ticks/);
+  assert.equal(short.errors[0].minimumTicks, 2);
+  assert.match(short.errors[0].message, /2 ticks/);
   assert.equal(session.project, before);
 
   const zero = session.fitSceneDrawWindow('scn_intro', 0);
   assert.equal(zero.ok, false);
   assert.equal(zero.errors[0].code, 'duration.too-short');
-  assert.equal(zero.errors[0].minimumTicks, 6);
-  assert.match(zero.errors[0].message, /6 ticks/);
+  assert.equal(zero.errors[0].minimumTicks, 5);
+  assert.match(zero.errors[0].message, /5 ticks/);
   assert.equal(session.project, before);
 
   const negative = session.fitSceneDrawWindow('scn_intro', -TICKS_PER_FRAME);
   assert.equal(negative.ok, false);
   assert.equal(negative.errors[0].code, 'duration.too-short');
-  assert.match(negative.errors[0].message, /6 ticks/);
+  assert.match(negative.errors[0].message, /5 ticks/);
   assert.equal(session.project, before);
 });
 
@@ -382,6 +395,163 @@ test('fitting 1000 px ink and 9000 px fill to 60 frames caps fill at 25% and sti
   }
 });
 
+test('an exact retrace path gets zero draw ticks; the object still ends on time and the final hash is unchanged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-retrace-'));
+  try {
+    const line = /** @type {Array<[number, number]>} */ ([[20, 40], [220, 40]]);
+    const scene = writeInkPathsScene(dir, {
+      paths: [
+        { id: 'pth_ink', points: line },
+        { id: 'pth_retrace', points: line.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])) },
+      ],
+      paintInkOnPng: true,
+    });
+    const created = createProject('prj_retrace', 'Retrace', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const natural = created.project.scenes[0];
+    const finalNatural = rawFrameSha256(
+      renderFrameToBitmap(natural.timeline, natural.timeline.durationFrames),
+    );
+
+    const durationTicks = 30 * TICKS_PER_FRAME;
+    const timed = setObjectDrawDuration(created.project, scene.id, 'lyr_obj', durationTicks);
+    assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+    const entry = timed.project.scenes[0];
+    const retrace = entry.timing.strokes.find((s) => s.pathId === 'pth_retrace');
+    const first = entry.timing.strokes.find((s) => s.pathId === 'pth_ink');
+    assert.ok(retrace && first);
+    assert.equal(retrace.endTicks - retrace.startTicks, 0);
+    assert.ok(first.endTicks - first.startTicks > 0);
+    const span = spanOf(entry.timing, ['pth_ink', 'pth_retrace']);
+    assert.ok(
+      Math.abs(span.ticks - durationTicks) <= TICKS_PER_FRAME,
+      `object span ${span.ticks} vs duration ${durationTicks}`,
+    );
+    const finalTimed = rawFrameSha256(
+      renderFrameToBitmap(entry.timeline, entry.timeline.durationFrames),
+    );
+    assert.equal(finalTimed, finalNatural);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a fixture with no redundant paths keeps the same stroke ticks as length × pass weight alone', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-noreund-'));
+  try {
+    const scene = writeInkPathsScene(dir, {
+      paths: [
+        { id: 'pth_a', points: [[10, 20], [210, 20]] },
+        { id: 'pth_b', points: [[10, 80], [210, 80]] },
+      ],
+      paintInkOnPng: true,
+    });
+    const created = createProject('prj_noreund', 'No redundant', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const durationTicks = 40 * TICKS_PER_FRAME;
+    const base = resolveTimeline(scene);
+    const group = base.strokes.filter((s) => s.layerId === 'lyr_obj');
+    const expected = scheduleObjectDrawing(
+      group.map((s) => ({ lengthPx: s.lengthPx, pass: /** @type {'ink'} */ ('ink'), zeroTime: false })),
+      durationTicks,
+    );
+    assert.equal(expected.ok, true);
+    if (!expected.ok) return;
+
+    const timed = setObjectDrawDuration(created.project, scene.id, 'lyr_obj', durationTicks);
+    assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+    const entry = timed.project.scenes[0];
+    const byId = new Map(entry.timing.strokes.map((s) => [s.pathId, s]));
+    for (let i = 0; i < group.length; i += 1) {
+      const stroke = byId.get(group[i].pathId);
+      assert.ok(stroke);
+      const cue = entry.objectCues.find((c) => c.layerId === 'lyr_obj')?.cueTicks ?? 0;
+      assert.equal(stroke.startTicks - cue, expected.spans[i].startTicks);
+      assert.equal(stroke.endTicks - cue, expected.spans[i].endTicks);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('preview and export frame hashes match after freezing a fitted scene that has a zero-time path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-zero-freeze-'));
+  try {
+    const line = /** @type {Array<[number, number]>} */ ([[30, 50], [230, 50]]);
+    const scene = writeInkPathsScene(dir, {
+      paths: [
+        { id: 'pth_ink', points: line },
+        { id: 'pth_retrace', points: line.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])) },
+      ],
+      paintInkOnPng: true,
+    });
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_zero_freeze', 'Zero freeze', [{
+      scene,
+      approval: approve(scene),
+    }]).ok, true);
+    const wav = join(dir, 'voice.wav');
+    writeFileSync(wav, buildPcmWav({ durationTicks: 200 * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));
+    assert.equal(session.importNarration(wav).ok, true);
+    assert.equal(session.setObjectDrawDuration(scene.id, 'lyr_obj', 24 * TICKS_PER_FRAME).ok, true);
+    const project = session.project;
+    assert.ok(project);
+    const zero = project.scenes[0].timing.strokes.find((s) => s.pathId === 'pth_retrace');
+    assert.equal(zero?.endTicks - (zero?.startTicks ?? 0), 0);
+    assert.equal(session.save(dir).ok, true);
+    const frozen = session.freeze('cut_zero');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+
+    const frame = 8;
+    const opened = openProjectPreview(project, scene.id);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const preview = opened.ok ? opened.preview : new ProjectPreview(project, scene.id);
+    preview.seek(frame);
+    const previewBitmap = preview.render();
+    assert.ok(previewBitmap);
+    const exported = composeExportFrame(frozen.snapshot, frame);
+    assert.equal(rawFrameSha256(previewBitmap), rawFrameSha256(exported.source));
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('fitting a dense object of 880 paths completes in under 10 seconds', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fit-dense-'));
+  try {
+    /** @type {Array<{ id: string, points: Array<[number, number]> }>} */
+    const paths = [];
+    for (let i = 0; i < 880; i += 1) {
+      const y = 10 + (i % 160);
+      const x0 = 10 + Math.floor(i / 160) * 20;
+      paths.push({ id: `pth_${i}`, points: [[x0, y], [x0 + 12, y]] });
+    }
+    const scene = writeInkPathsScene(dir, {
+      paths,
+      paintInkOnPng: true,
+      canvas: { width: 320, height: 200 },
+    });
+    const created = createProject('prj_dense', 'Dense', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const started = performance.now();
+    const timed = setObjectDrawDuration(created.project, scene.id, 'lyr_obj', 120 * TICKS_PER_FRAME);
+    const elapsedMs = performance.now() - started;
+    assert.equal(timed.ok, true, JSON.stringify(timed.errors));
+    assert.ok(elapsedMs < 10_000, `fit took ${elapsedMs.toFixed(0)} ms`);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('new-pixel threshold constants match the decision record', () => {
+  assert.equal(NEW_PIXEL_ABS_MAX, 50);
+  assert.equal(NEW_PIXEL_SHARE_MAX, 0.02);
+  assert.equal(belowNewPixelThreshold(0, 100), true);
+  assert.equal(belowNewPixelThreshold(49, 100), true);
+  assert.equal(belowNewPixelThreshold(1, 1000), true);
+  assert.equal(belowNewPixelThreshold(50, 100), false);
+});
+
 test('a near-white fill gets zero draw time and the final frame hash is unchanged', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fit-white-'));
   try {
@@ -495,6 +665,93 @@ function pathOfLength(lengthPx, y0) {
     }
   }
   return points;
+}
+
+/**
+ * Synthetic single-layer ink scene. Optionally paints opaque ink onto the
+ * layer PNG along each path so the new-pixel measure has something to count.
+ * @param {string} parent
+ * @param {{
+ *   paths: Array<{ id: string, points: Array<[number, number]> }>,
+ *   paintInkOnPng?: boolean,
+ *   canvas?: { width: number, height: number },
+ * }} opts
+ */
+function writeInkPathsScene(parent, opts) {
+  const dir = join(parent, 'src_ink');
+  mkdirSync(join(dir, 'layers'), { recursive: true });
+  const w = opts.canvas?.width ?? 320;
+  const h = opts.canvas?.height ?? 180;
+  const pixels = new Uint8Array(w * h * 4);
+  if (opts.paintInkOnPng) {
+    for (const path of opts.paths) {
+      stampPolyline(pixels, w, h, path.points, 3, [31, 41, 51, 255]);
+    }
+  }
+  writeFileSync(join(dir, 'reference.png'), encodePng(pixels, w, h));
+  writeFileSync(join(dir, 'layers', 'obj.png'), encodePng(pixels, w, h));
+  const handoff = {
+    schemaVersion: 1,
+    sceneId: 'fixture-ink-paths',
+    name: 'Ink paths',
+    canvas: { width: w, height: h },
+    colorRoles: { 'ink.primary': '#1F2933' },
+    reference: { file: 'reference.png' },
+    layers: [{ id: 'lyr_obj', name: 'Object', file: 'layers/obj.png' }],
+    paths: opts.paths.map((path) => ({
+      id: path.id,
+      layerId: 'lyr_obj',
+      type: 'polyline',
+      pass: 'ink',
+      colorRole: 'ink.primary',
+      points: path.points,
+    })),
+    drawOrder: opts.paths.map((path) => path.id),
+  };
+  writeFileSync(join(dir, 'handoff.json'), `${JSON.stringify(handoff, null, 2)}\n`);
+  const imported = importPreparedScene(dir);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  return remasterScene(imported.scene, 'scn_obj', 'Object');
+}
+
+/**
+ * @param {Uint8Array} pixels
+ * @param {number} width
+ * @param {number} height
+ * @param {ReadonlyArray<readonly [number, number]>} points
+ * @param {number} radius
+ * @param {ReadonlyArray<number>} rgba
+ */
+function stampPolyline(pixels, width, height, points, radius, rgba) {
+  const segments = points.length === 1
+    ? [[points[0], points[0]]]
+    : points.slice(1).map((p, i) => [points[i], p]);
+  for (const [a, b] of segments) {
+    const x0 = Math.max(0, Math.floor(Math.min(a[0], b[0]) - radius - 1));
+    const x1 = Math.min(width - 1, Math.ceil(Math.max(a[0], b[0]) + radius + 1));
+    const y0 = Math.max(0, Math.floor(Math.min(a[1], b[1]) - radius - 1));
+    const y1 = Math.min(height - 1, Math.ceil(Math.max(a[1], b[1]) + radius + 1));
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len2 = dx * dx + dy * dy;
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const px = x + 0.5;
+        const py = y + 0.5;
+        let t = len2 === 0 ? 0 : ((px - a[0]) * dx + (py - a[1]) * dy) / len2;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const ex = px - (a[0] + t * dx);
+        const ey = py - (a[1] + t * dy);
+        if (ex * ex + ey * ey > radius * radius) continue;
+        const i = (y * width + x) * 4;
+        pixels[i] = rgba[0];
+        pixels[i + 1] = rgba[1];
+        pixels[i + 2] = rgba[2];
+        pixels[i + 3] = rgba[3];
+      }
+    }
+  }
 }
 
 /**
