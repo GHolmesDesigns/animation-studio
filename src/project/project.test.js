@@ -74,6 +74,8 @@ test('after closing and reopening, a three-scene project retains scene order, ap
   try {
     const saved = saveProject(dir, project);
     assert.equal(saved.ok, true, JSON.stringify(saved.errors));
+    const sceneHandoff = readFileSync(join(dir, 'scenes', before.order[0], 'handoff.json'), 'utf8');
+    assert.equal(sceneHandoff.includes('\n  '), false, 'scene handoffs are compact JSON');
 
     const session = new ProjectSession();
     session.open(dir);
