@@ -105,15 +105,94 @@ export function parseExportBody(body) {
 /**
  * Decode a URL path segment; malformed encoding is not found.
  * @param {string} segment
+ * @param {'project' | 'proposal'} [kind]
  * @returns {{ ok: true, value: string } | { ok: false, errors: StudioError[] }}
  */
-export function decodePathSegment(segment) {
+export function decodePathSegment(segment, kind = 'project') {
   try {
     return { ok: true, value: decodeURIComponent(segment) };
   } catch {
+    if (kind === 'proposal') {
+      return {
+        ok: false,
+        errors: [studioError('proposal.not-found', '/proposal', 'Proposal not found.')],
+      };
+    }
     return {
       ok: false,
       errors: [studioError('project.not-found', '/project', 'Project not found.')],
     };
   }
+}
+
+/**
+ * @param {unknown} body
+ * @returns {{ ok: true, body: { regionId: string, note: string } } | { ok: false, errors: StudioError[] }}
+ */
+export function parseResolveRegionBody(body) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object with regionId.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (key !== 'regionId' && key !== 'note') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  if (typeof record.regionId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(record.regionId)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/regionId', 'regionId must be a short id.')],
+    };
+  }
+  if (record.note !== undefined && typeof record.note !== 'string') {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/note', 'note must be a string when set.')],
+    };
+  }
+  return {
+    ok: true,
+    body: {
+      regionId: record.regionId,
+      note: typeof record.note === 'string' ? record.note.slice(0, 500) : '',
+    },
+  };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {{ ok: true, body: { pathId: string } } | { ok: false, errors: StudioError[] }}
+ */
+export function parsePathActionBody(body) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object with pathId.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (key !== 'pathId') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  if (typeof record.pathId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(record.pathId)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/pathId', 'pathId must be a short id.')],
+    };
+  }
+  return { ok: true, body: { pathId: record.pathId } };
 }
