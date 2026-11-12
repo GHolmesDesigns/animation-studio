@@ -1,0 +1,59 @@
+{
+  "planVersion": 1,
+  "sceneId": "proposal-upper",
+  "sourceSha256": "e123f3bf7af91c4429f5e0e1beabf3878ba6ef6b6d6a6c913695c732fe88bc8b",
+  "paths": [
+    {
+      "id": "pth_001",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          8,
+          6
+        ],
+        [
+          40,
+          6
+        ],
+        [
+          40,
+          32
+        ],
+        [
+          8,
+          32
+        ],
+        [
+          8,
+          6
+        ]
+      ]
+    },
+    {
+      "id": "pth_002",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          12,
+          10
+        ],
+        [
+          36,
+          10
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_001",
+    "pth_002"
+  ],
+  "reviewedRegions": [],
+  "revision": 0
+}

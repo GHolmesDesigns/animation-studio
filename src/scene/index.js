@@ -32,11 +32,13 @@ export {
 export {
   ProposalSession,
   validateProposal,
+  readApprovedPlanFile,
   REVIEW_PROGRESS_FILE,
   APPROVED_PLAN_FILE,
   REVIEW_PROGRESS_VERSION,
   APPROVED_PLAN_VERSION,
 } from './proposal-session.js';
+export { assembleScene } from './assemble-scene.js';
 export { analyzeLineArt, LINE_ART } from './line-art.js';
 export { StrokeEditor } from './stroke-editor.js';
 export { reorderObjectPaths, movePath, reversePath, replacePath, validateScene, objectPathIds, MIN_PATH_LENGTH_PX } from './stroke-edit.js';

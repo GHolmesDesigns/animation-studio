@@ -1,0 +1,29 @@
+{
+  "planVersion": 1,
+  "sceneId": "proposal-lower",
+  "sourceSha256": "2f8488569da4f7aacebf725d70a7b78e39ca8584557e978427d4484ef8714c8c",
+  "paths": [
+    {
+      "id": "pth_001",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          5,
+          10
+        ],
+        [
+          45,
+          10
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_001"
+  ],
+  "reviewedRegions": [],
+  "revision": 0
+}

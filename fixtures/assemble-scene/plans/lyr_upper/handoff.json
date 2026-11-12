@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "sceneId": "proposal-upper",
+  "name": "proposal-upper",
+  "canvas": {
+    "width": 50,
+    "height": 40
+  },
+  "colorRoles": {
+    "ink.primary": "#1F2933"
+  },
+  "reference": {
+    "file": "source.png"
+  },
+  "layers": [
+    {
+      "id": "lyr_source",
+      "name": "Source",
+      "file": "source.png"
+    }
+  ],
+  "paths": [
+    {
+      "id": "pth_001",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          8,
+          6
+        ],
+        [
+          40,
+          6
+        ],
+        [
+          40,
+          32
+        ],
+        [
+          8,
+          32
+        ],
+        [
+          8,
+          6
+        ]
+      ]
+    },
+    {
+      "id": "pth_002",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          12,
+          10
+        ],
+        [
+          36,
+          10
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_001",
+    "pth_002"
+  ]
+}
