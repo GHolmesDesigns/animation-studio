@@ -74,3 +74,36 @@ Separated real T-junctions on the synthetic fixture (≈ 44 px apart) stay as tw
 | `fixtures/junction-stress` | — | — | ≤ 3 after; ≥ 10 under legacy tuning | — |
 
 `approve()` after resolving all 38 regions on `005a` succeeds. No production artwork was added to the repository. Reviewer threshold used: the card’s proposed **40** regions / **30** minutes (no confirming comment on the issue before build). Machine resolve+approve of the 38 regions is sub-second; a human clearing pass at ≤ 40 regions remains an owner-timed sitting.
+
+## Addendum (C026) — draw a proposal in a person’s order
+
+Date: 2026-11-11
+
+This addendum replaces the draw-order sentence in item 2. Path finding, review regions, the input class, the sandbox, the limits and the error codes are unchanged. The proposal method recorded on new files is `zhang-suen-centerline` version **2**.
+
+### Ordering rule
+
+Path ids and review regions are still assigned from the previous reading-order sort, so a path keeps its id and its flags. A later pass then sets the draw order and may reverse a path. Only order and direction change.
+
+1. **Group by shape.** Paths that share a skeleton junction, or whose polylines come within **1 px**, form one group. Touch is transitive. A group is drawn completely before the next group starts. Grouping does not merge or split the paths.
+2. **Band rule.** A group’s box is the axis-aligned bounds of its points. Sort groups by the top of the box, then the left, then the smallest path id. The first group opens a band and is that band’s anchor. A later group joins the open band when its top is strictly above the anchor’s bottom; otherwise it opens the next band. The anchor does not change when later groups join, so a tall neighbour cannot pull the following row into the band. Bands are drawn top to bottom. Inside a band, groups are ordered by the left of the box, then the top, then the smallest path id.
+3. **Inside a group.** The first path is the one with the top-left-most end (smallest y, then smallest x, then path id). Each next path is the one whose nearer end is closest to where the pen stopped. A tie uses that end’s y, then its x, then the path id. An open path is reversed when the nearer end is not its current start. A closed contour’s ends are its vertices. It starts at the chosen vertex and runs **clockwise** on the page (positive shoelace area, y increasing downward). The pen finishes an open path at its far end and a closed contour back at its start.
+4. **Pen travel.** `proposal.stats.penTravel` is the sum of the straight-line distances from each stroke’s end to the next stroke’s start, in pixels, rounded to a hundredth. One path reports 0. The figure is the travel of this order. It is not an approval.
+
+Reorder, reverse and replace still apply to this order, and `approve()` is still refused while any region is unresolved.
+
+### Pen travel on the real scene 005 layers
+
+Measured locally on the prepared layers outside the repository (not part of CI). `005a.png` matches the pilot manifest SHA-256 `DF0CAE9DC2F50D21517227D1F9D6FF5394B2A18B9ADAB80EB70B9E7765F87761`. “Before” is the draw order this card replaced (reading order of each path, original direction). Region counts match the C019 addendum.
+
+| Layer | Paths | Regions | Before (px) | After (px) | Reduction |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `005a.png` | 227 | 38 (38 t-junction) | 115322.11 | 37129.97 | **67.8%** |
+| `005b.png` | 140 | 27 (27 t-junction) | 26157.69 | 12204.94 | **53.3%** |
+| `005c.png` | 181 | 71 (56 t-junction, 15 crossing) | 11347.56 | 6311.51 | **44.4%** |
+| `005d.png` | 32 | 1 (1 t-junction) | 3236.70 | 2315.36 | **28.5%** |
+
+The card proposed at least **50%** less travel on each layer. No issue comment changed that number before the build. **005a** and **005b** meet it. **005c** and **005d** do not.
+
+`005d` is a grid of separate closed boxes plus a few long strokes. Those boxes do not touch, so each one is its own group and reading order keeps the long hops between columns. Ordering the same paths by nearer end with no band constraint, which is the most travel this card’s nearest-end step can remove, still leaves **1691.39 px** (47.7% under 3236.70). The 50% line is 1618.35 px. The gap is the closed boxes: the pen returns to the corner it started from, so a hop cannot be shorter than the gap between the chosen corners. No production artwork was added to the repository.
+
