@@ -1,0 +1,41 @@
+{
+  "planVersion": 1,
+  "sceneId": "proposal-02-torso",
+  "sourceSha256": "1f3ab9f57f7be9cf1cc3cdd245dcec710a48abf1827987d08a950f198063f708",
+  "paths": [
+    {
+      "id": "pth_001",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          1,
+          1
+        ],
+        [
+          22,
+          1
+        ],
+        [
+          22,
+          24
+        ],
+        [
+          1,
+          24
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_001"
+  ],
+  "reviewedRegions": [],
+  "revision": 0
+}

@@ -1,0 +1,29 @@
+{
+  "planVersion": 1,
+  "sceneId": "proposal-10-desk",
+  "sourceSha256": "3fbb9c2e59ea78cc5858ea21f42bf2b0e57ceaaaa4ddb8070505f23b8812d5d0",
+  "paths": [
+    {
+      "id": "pth_001",
+      "layerId": "lyr_source",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          0,
+          1
+        ],
+        [
+          79,
+          1
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_001"
+  ],
+  "reviewedRegions": [],
+  "revision": 0
+}
