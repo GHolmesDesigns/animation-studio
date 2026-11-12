@@ -571,14 +571,15 @@ function paintStroke(target, points, diameter, color) {
 }
 
 /**
- * Raise a full-canvas `coverage` buffer for not-drawn measurement.
+ * Raise a full-canvas `coverage` buffer for not-drawn measurement and for the
+ * new-pixel share used when fitting durations (decision 0024 C041 addendum).
  * @param {Float64Array} coverage
  * @param {number} width
  * @param {number} height
  * @param {ReadonlyArray<readonly [number, number]>} points
  * @param {number} diameter
  */
-function accumulateStrokeCoverage(coverage, width, height, points, diameter) {
+export function accumulateStrokeCoverage(coverage, width, height, points, diameter) {
   if (points.length === 0) return;
   const radius = diameter / 2;
   const reach = radius + 1;

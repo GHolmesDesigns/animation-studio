@@ -111,18 +111,24 @@ function report(project, sceneId, label) {
     const span = end - start;
     let inkTicks = 0;
     let fillTicks = 0;
+    let zeroTimeCount = 0;
+    let zeroTimeLength = 0;
     for (const stroke of strokes) {
       const ticks = stroke.endTicks - stroke.startTicks;
       const pass = byPath.get(stroke.pathId)?.pass ?? 'ink';
       if (pass === 'fill') fillTicks += ticks;
       else inkTicks += ticks;
+      if (ticks === 0) {
+        zeroTimeCount += 1;
+        zeroTimeLength += stroke.lengthPx;
+      }
     }
     const speed = span === 0 ? 0 : lengthPx / (span / TICKS_PER_SECOND);
     const stored = cue.drawDurationTicks === null || cue.drawDurationTicks === undefined
       ? 'unset'
       : `${cue.drawDurationTicks / TICKS_PER_FRAME} frames (${cue.drawDurationTicks} ticks)`;
     lines.push(
-      `  ${cue.layerId}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ink ${inkTicks / TICKS_PER_FRAME} frames  fill ${fillTicks / TICKS_PER_FRAME} frames  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px`,
+      `  ${cue.layerId}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ink ${inkTicks / TICKS_PER_FRAME} frames  fill ${fillTicks / TICKS_PER_FRAME} frames  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px  zero-time ${zeroTimeCount} paths (${zeroTimeLength.toFixed(1)} px)`,
     );
   }
   return lines.join('\n');

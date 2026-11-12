@@ -1,11 +1,11 @@
 // @ts-check
-// Object draw durations (decision record 0024 and C035 addendum).
+// Object draw durations (decision record 0024, C035 and C041 addenda).
 //
 // A duration is an integer tick count. Strokes of one object share it by
 // path length × pass weight. Fill weight is capped so fills take at most 25%
-// of the object's drawing ticks; near-white fills take none. Pen lifts scale
-// by the same ratio and may shrink to zero ticks when the window is tight.
-// Nothing here reads a clock.
+// of the object's drawing ticks; near-white fills and paths that uncover no
+// new visible pixels take none. Pen lifts scale by the same ratio and may
+// shrink to zero ticks when the window is tight. Nothing here reads a clock.
 
 import {
   PEN_LIFT_TICKS, PEN_SPEED_PX_PER_SECOND, TICKS_PER_FRAME, TICKS_PER_SECOND,
