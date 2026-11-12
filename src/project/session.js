@@ -1,6 +1,9 @@
 // @ts-check
 import { join } from 'node:path';
-import { fitSceneDrawWindow, setObjectCue, setObjectDrawDuration, setSceneCue, setSceneHold } from './cues.js';
+import {
+  fitSceneDrawWindow, setObjectCue, setObjectDrawDuration, setObjectReveal,
+  setSceneCue, setSceneHold,
+} from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
 import { importNarration, narrationOverrun } from './narration.js';
@@ -160,6 +163,20 @@ export class ProjectSession {
    */
   setObjectDrawDuration(sceneId, layerId, durationTicks) {
     return this.#editProject((project) => setObjectDrawDuration(project, sceneId, layerId, durationTicks));
+  }
+
+  /**
+   * Set an object's reveal mode (draw, wipe, fade, or pop).
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {{
+   *   mode: import('./reveal.js').RevealMode,
+   *   direction?: import('./reveal.js').WipeDirection | null,
+   *   durationTicks?: number,
+   * }} reveal
+   */
+  setObjectReveal(sceneId, layerId, reveal) {
+    return this.#editProject((project) => setObjectReveal(project, sceneId, layerId, reveal));
   }
 
   /**

@@ -190,6 +190,7 @@ export class ProjectPreview {
         layerId: c.layerId,
         cueTicks: c.cueTicks,
         drawDurationTicks: c.drawDurationTicks ?? null,
+        reveal: c.reveal ? { ...c.reveal } : undefined,
         absoluteFrame: absoluteObjectFrame(this.entry.cueTicks, c.cueTicks),
       })),
     };

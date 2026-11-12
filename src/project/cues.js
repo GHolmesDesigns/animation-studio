@@ -7,13 +7,20 @@
 
 import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { objectPathIds } from '../scene/stroke-edit.js';
-import { TICKS_PER_FRAME, TICKS_PER_SECOND, frameToTicks, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
 import {
-  minimumObjectTicks, pacedDrawingBudget, pacedObjectNeeds, pacedSequenceMinimums,
-  scheduleObjectDrawing, schedulePacedDrawing, shareDrawWindow,
+  PACED_MIN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND,
+  frameToTicks, resolveTimeline, ticksToFrame,
+} from '../scene/timeline.js';
+import {
+  minimumObjectTicks, pacedDrawingBudget, pacedObjectNeeds,
+  pacedSequenceMinimums, scheduleObjectDrawing, schedulePacedDrawing, shareDrawWindow,
 } from './draw-duration.js';
 import { nearWhiteFillPathIds } from './near-white-fills.js';
 import { redundantPathIds } from './new-pixel-paths.js';
+import {
+  cloneObjectCue, defaultObjectReveal, isNonPenReveal, normalizeObjectReveal,
+  withTimelineReveals,
+} from './reveal.js';
 import { authorTiming } from './timing.js';
 
 /**
@@ -26,6 +33,8 @@ import { authorTiming } from './timing.js';
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {'paced' | 'compressed'} FitMode
+ * @typedef {import('./reveal.js').ObjectReveal} ObjectReveal
+ * @typedef {import('./reveal.js').WipeDirection} WipeDirection
  */
 
 /**
@@ -52,7 +61,12 @@ export function deriveObjectCues(scene, timing) {
     if (pathIds.length === 0) continue;
     const start = byPath.get(pathIds[0]);
     if (start === undefined) continue;
-    cues.push({ layerId: layer.id, cueTicks: start, drawDurationTicks: null });
+    cues.push({
+      layerId: layer.id,
+      cueTicks: start,
+      drawDurationTicks: null,
+      reveal: defaultObjectReveal(),
+    });
   }
   return cues;
 }
@@ -79,6 +93,8 @@ export function applyCues(scene, objectCues, holdTicks) {
   const cueByLayer = new Map();
   /** @type {Map<string, number | null>} */
   const durationByLayer = new Map();
+  /** @type {Map<string, ObjectReveal>} */
+  const revealByLayer = new Map();
   for (const cue of objectCues) {
     if (typeof cue.layerId !== 'string' || !scene.layers.some((l) => l.id === cue.layerId)) {
       errors.push({
@@ -113,8 +129,18 @@ export function applyCues(scene, objectCues, holdTicks) {
       });
       continue;
     }
+    const revealChecked = normalizeObjectReveal(cue.reveal ?? defaultObjectReveal());
+    if (!revealChecked.ok) {
+      errors.push({
+        code: 'reveal.invalid',
+        path: '/objectCues',
+        message: `Object "${cue.layerId}": ${revealChecked.message}`,
+      });
+      continue;
+    }
     cueByLayer.set(cue.layerId, cue.cueTicks);
     durationByLayer.set(cue.layerId, duration);
+    revealByLayer.set(cue.layerId, revealChecked.reveal);
   }
   if (errors.length > 0) return { ok: false, errors };
 
@@ -132,8 +158,29 @@ export function applyCues(scene, objectCues, holdTicks) {
   /** @type {Map<string, Map<string, { startTicks: number, endTicks: number }>>} */
   const relative = new Map();
   for (const [layerId, duration] of durationByLayer) {
-    if (duration === null) continue;
+    const reveal = revealByLayer.get(layerId) ?? defaultObjectReveal();
     const group = grouped.get(layerId) ?? [];
+    if (isNonPenReveal(reveal)) {
+      if (group.length === 0) {
+        return {
+          ok: false,
+          errors: [{
+            code: 'reveal.unknown-object',
+            path: '/objectCues',
+            message: `Object "${layerId}" has no strokes to reveal.`,
+          }],
+        };
+      }
+      // Collapse strokes to the end of the reveal window so the brush never
+      // paints them; wipe/fade/pop owns the mid-window frames.
+      const end = reveal.durationTicks;
+      relative.set(layerId, new Map(group.map((stroke) => [stroke.pathId, {
+        startTicks: end,
+        endTicks: end,
+      }])));
+      continue;
+    }
+    if (duration === null) continue;
     if (group.length === 0) {
       return {
         ok: false,
@@ -214,12 +261,12 @@ export function applyCues(scene, objectCues, holdTicks) {
   }
 
   /** @type {Timeline} */
-  const timeline = {
+  const timeline = withTimelineReveals({
     ...base,
     durationTicks,
     durationFrames: durationTicks / TICKS_PER_FRAME,
     strokes: shifted,
-  };
+  }, objectCues.map((cue) => cloneObjectCue(cue)));
   return { ok: true, timing: authorTiming(timeline), timeline };
 }
 
@@ -377,14 +424,17 @@ export function setObjectCue(project, sceneId, layerId, cueTicks) {
     };
   }
   const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
-    ? entry.objectCues.map((c) => (c.layerId === layerId
-      ? { layerId, cueTicks, drawDurationTicks: c.drawDurationTicks ?? null }
-      : { layerId: c.layerId, cueTicks: c.cueTicks, drawDurationTicks: c.drawDurationTicks ?? null }))
-    : [...entry.objectCues.map((c) => ({
-      layerId: c.layerId,
-      cueTicks: c.cueTicks,
-      drawDurationTicks: c.drawDurationTicks ?? null,
-    })), { layerId, cueTicks, drawDurationTicks: null }];
+    ? entry.objectCues.map((c) => {
+      const cloned = cloneObjectCue(c);
+      if (c.layerId !== layerId) return cloned;
+      return { ...cloned, cueTicks };
+    })
+    : [...entry.objectCues.map((c) => cloneObjectCue(c)), {
+      layerId,
+      cueTicks,
+      drawDurationTicks: null,
+      reveal: defaultObjectReveal(),
+    }];
   const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
   if (!applied.ok) return applied;
   const scenes = project.scenes.map((s, i) => (i === index
@@ -426,6 +476,17 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
       }],
     };
   }
+  const existing = entry.objectCues.find((c) => c.layerId === layerId);
+  if (existing && isNonPenReveal(existing.reveal ?? defaultObjectReveal())) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'reveal.not-draw',
+        path: '/objectCues',
+        message: `Object "${layerId}" uses a non-pen reveal. Set its reveal duration with setObjectReveal instead. The timing was left unchanged.`,
+      }],
+    };
+  }
   const pathIds = objectPathIds(entry.scene, layerId);
   const strokeCount = pathIds.length;
   const base = resolveTimeline(entry.scene);
@@ -459,20 +520,112 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
   }
 
   const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
-    ? entry.objectCues.map((c) => ({
-      layerId: c.layerId,
-      cueTicks: c.cueTicks,
-      drawDurationTicks: c.layerId === layerId ? durationTicks : (c.drawDurationTicks ?? null),
-    }))
-    : [...entry.objectCues.map((c) => ({
-      layerId: c.layerId,
-      cueTicks: c.cueTicks,
-      drawDurationTicks: c.drawDurationTicks ?? null,
-    })), {
+    ? entry.objectCues.map((c) => {
+      const cloned = cloneObjectCue(c);
+      if (c.layerId !== layerId) return cloned;
+      return { ...cloned, drawDurationTicks: durationTicks };
+    })
+    : [...entry.objectCues.map((c) => cloneObjectCue(c)), {
       layerId,
       cueTicks: deriveObjectCues(entry.scene, entry.timing).find((c) => c.layerId === layerId)?.cueTicks ?? 0,
       drawDurationTicks: durationTicks,
+      reveal: defaultObjectReveal(),
     }];
+  const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
+  if (!applied.ok) return applied;
+  const scenes = project.scenes.map((s, i) => (i === index
+    ? { ...s, objectCues, timing: applied.timing, timeline: applied.timeline }
+    : s));
+  return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/**
+ * Set how an object appears: draw (pen), wipe, fade, or pop.
+ * An invalid mode or duration leaves the open project unchanged.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {{
+ *   mode: import('./reveal.js').RevealMode,
+ *   direction?: WipeDirection | null,
+ *   durationTicks?: number,
+ * }} reveal
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
+ */
+export function setObjectReveal(project, sceneId, layerId, reveal) {
+  const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
+  if (index < 0) {
+    return {
+      ok: false,
+      errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }],
+    };
+  }
+  const entry = project.scenes[index];
+  if (!entry.scene.layers.some((l) => l.id === layerId)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'reveal.unknown-object',
+        path: '/objectCues',
+        message: `Scene "${sceneId}" has no object "${layerId}".`,
+      }],
+    };
+  }
+  const prior = entry.objectCues.find((c) => c.layerId === layerId);
+  const durationTicks = reveal.durationTicks
+    ?? prior?.reveal?.durationTicks
+    ?? defaultObjectReveal().durationTicks;
+  const direction = reveal.mode === 'wipe'
+    ? (reveal.direction ?? prior?.reveal?.direction ?? 'left-to-right')
+    : null;
+  const checked = normalizeObjectReveal({
+    mode: reveal.mode,
+    direction,
+    durationTicks,
+  });
+  if (!checked.ok) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'reveal.invalid',
+        path: '/objectCues',
+        message: checked.message + ' The timing was left unchanged.',
+      }],
+    };
+  }
+  const pathIds = objectPathIds(entry.scene, layerId);
+  if (pathIds.length === 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'reveal.unknown-object',
+        path: '/objectCues',
+        message: `Object "${layerId}" has no strokes to reveal. The timing was left unchanged.`,
+      }],
+    };
+  }
+
+  const nextReveal = checked.reveal;
+  const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
+    ? entry.objectCues.map((c) => {
+      const cloned = cloneObjectCue(c);
+      if (c.layerId !== layerId) return cloned;
+      return {
+        ...cloned,
+        reveal: nextReveal,
+        // Non-pen reveals own the object's window; draw keeps any prior duration.
+        drawDurationTicks: isNonPenReveal(nextReveal)
+          ? nextReveal.durationTicks
+          : (c.drawDurationTicks ?? null),
+      };
+    })
+    : [...entry.objectCues.map((c) => cloneObjectCue(c)), {
+      layerId,
+      cueTicks: deriveObjectCues(entry.scene, entry.timing).find((c) => c.layerId === layerId)?.cueTicks ?? 0,
+      drawDurationTicks: isNonPenReveal(nextReveal) ? nextReveal.durationTicks : null,
+      reveal: nextReveal,
+    }];
+
   const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
   if (!applied.ok) return applied;
   const scenes = project.scenes.map((s, i) => (i === index
@@ -548,14 +701,25 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks, options = {}) 
  */
 function fitSceneDrawWindowCompressed(project, index, entry, window) {
   const stats = objectStats(entry.scene);
-  const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c.cueTicks]));
+  const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c]));
   const objects = [...stats.values()].sort((a, b) => {
-    const cueA = cueOf.get(a.layerId) ?? 0;
-    const cueB = cueOf.get(b.layerId) ?? 0;
+    const cueA = cueOf.get(a.layerId)?.cueTicks ?? 0;
+    const cueB = cueOf.get(b.layerId)?.cueTicks ?? 0;
     if (cueA !== cueB) return cueA - cueB;
     return a.firstDraw - b.firstDraw;
   });
-  const minimumTicks = objects.reduce((sum, object) => sum + minimumObjectTicks(object.strokeCount), 0);
+  const revealByLayer = new Map(entry.objectCues.map((c) => [
+    c.layerId,
+    c.reveal ?? defaultObjectReveal(),
+  ]));
+  const drawObjects = objects.filter((o) => !isNonPenReveal(revealByLayer.get(o.layerId)));
+  const revealObjects = objects.filter((o) => isNonPenReveal(revealByLayer.get(o.layerId)));
+  const revealTicks = revealObjects.reduce(
+    (sum, o) => sum + (revealByLayer.get(o.layerId)?.durationTicks ?? 0),
+    0,
+  );
+  const drawMinimum = drawObjects.reduce((sum, object) => sum + minimumObjectTicks(object.strokeCount), 0);
+  const minimumTicks = drawMinimum + revealTicks;
   if (window <= 0 || window < minimumTicks) {
     return {
       ok: false,
@@ -568,15 +732,18 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
     };
   }
 
-  const shared = shareDrawWindow(objects, window);
+  const drawWindow = window - revealTicks;
+  const shared = drawObjects.length === 0
+    ? { ok: /** @type {const} */ (true), durations: new Map() }
+    : shareDrawWindow(drawObjects, drawWindow);
   if (!shared.ok) {
     return {
       ok: false,
       errors: [{
         code: 'duration.too-short',
         path: '/scenes',
-        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks} ticks so every stroke that draws lasts at least one tick. The timing was left unchanged.`,
-        minimumTicks: shared.minimumTicks,
+        message: `A drawing window of ${window} ticks is too short. The shortest window for this scene is ${shared.minimumTicks + revealTicks} ticks so every stroke that draws lasts at least one tick. The timing was left unchanged.`,
+        minimumTicks: shared.minimumTicks + revealTicks,
       }],
     };
   }
@@ -585,6 +752,15 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
   /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
   const placed = new Map();
   for (const object of objects) {
+    const reveal = revealByLayer.get(object.layerId) ?? defaultObjectReveal();
+    if (isNonPenReveal(reveal)) {
+      placed.set(object.layerId, {
+        cueTicks: cursor,
+        drawDurationTicks: reveal.durationTicks,
+      });
+      cursor += reveal.durationTicks;
+      continue;
+    }
     const duration = /** @type {number} */ (shared.durations.get(object.layerId));
     placed.set(object.layerId, { cueTicks: cursor, drawDurationTicks: duration });
     cursor += duration;
@@ -624,15 +800,31 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     };
   }
 
-  const ordered = orderedSceneStrokes(entry);
-  const inputs = pacedShareInputs(ordered, entry.scene);
-  const { minimumTicks } = pacedSequenceMinimums(inputs);
+  const slots = orderedPacedSlots(entry);
+  const drawStrokes = slots.flatMap((slot) => (slot.kind === 'draw' ? slot.strokes : []));
+  const drawInputs = pacedShareInputs(drawStrokes, entry.scene);
+  const drawMins = pacedSequenceMinimums(drawInputs);
+  const revealTicks = slots
+    .filter((slot) => slot.kind === 'reveal')
+    .reduce((sum, slot) => sum + slot.durationTicks, 0);
+  const revealArrivalLifts = arrivalLiftsFromReveals(slots);
+  const minimumTicks = revealTicks + drawMins.minimumTicks + revealArrivalLifts;
   const budget = pacedDrawingBudget(window, minimumTicks);
   if (!budget.ok) {
-    const needs = pacedObjectNeeds(inputs);
+    const needs = [
+      ...pacedObjectNeeds(drawInputs),
+      ...slots.filter((s) => s.kind === 'reveal').map((s) => ({
+        layerId: s.layerId,
+        lengthPx: 0,
+        minimumTicks: s.durationTicks,
+        minimumSeconds: s.durationTicks / TICKS_PER_SECOND,
+      })),
+    ];
     const availableSeconds = budget.maxDrawingTicks / TICKS_PER_SECOND;
     const detail = needs
-      .map((need) => `${need.layerId}: ${need.lengthPx.toFixed(1)} px needs ${need.minimumSeconds.toFixed(2)} s`)
+      .map((need) => (need.lengthPx > 0
+        ? `${need.layerId}: ${need.lengthPx.toFixed(1)} px needs ${need.minimumSeconds.toFixed(2)} s`
+        : `${need.layerId}: reveal needs ${need.minimumSeconds.toFixed(2)} s`))
       .join('; ');
     return {
       ok: false,
@@ -645,7 +837,10 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     };
   }
 
-  const scheduled = schedulePacedDrawing(inputs, budget.drawingTicks);
+  const penBudget = Math.max(drawMins.minimumTicks, budget.drawingTicks - revealTicks - revealArrivalLifts);
+  const scheduled = drawInputs.length === 0
+    ? { ok: /** @type {const} */ (true), spans: /** @type {{ startTicks: number, endTicks: number }[]} */ ([]) }
+    : schedulePacedDrawing(drawInputs, penBudget);
   if (!scheduled.ok) {
     return {
       ok: false,
@@ -658,47 +853,63 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     };
   }
 
-  /** @type {Map<string, { cueTicks: number, lastEnd: number }>} */
-  const extents = new Map();
-  for (let i = 0; i < ordered.length; i += 1) {
-    const stroke = ordered[i];
-    const span = scheduled.spans[i];
-    const current = extents.get(stroke.layerId);
-    if (!current) {
-      extents.set(stroke.layerId, { cueTicks: span.startTicks, lastEnd: span.endTicks });
-    } else {
-      current.lastEnd = Math.max(current.lastEnd, span.endTicks);
-    }
-  }
-
   /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
   const placed = new Map();
-  for (const [layerId, extent] of extents) {
-    placed.set(layerId, {
-      cueTicks: extent.cueTicks,
-      drawDurationTicks: Math.max(0, extent.lastEnd - extent.cueTicks),
-    });
+  /** @type {Map<string, Map<string, { startTicks: number, endTicks: number }>>} */
+  const relative = new Map();
+  let wall = 0;
+  let drawIndex = 0;
+  let prevKind = /** @type {'draw' | 'reveal' | null} */ (null);
+  let prevScheduledEnd = 0;
+  for (const slot of slots) {
+    if (slot.kind === 'reveal') {
+      placed.set(slot.layerId, {
+        cueTicks: wall,
+        drawDurationTicks: slot.durationTicks,
+      });
+      /** @type {Map<string, { startTicks: number, endTicks: number }>} */
+      const spans = new Map();
+      for (const stroke of slot.strokes) {
+        spans.set(stroke.pathId, {
+          startTicks: slot.durationTicks,
+          endTicks: slot.durationTicks,
+        });
+      }
+      relative.set(slot.layerId, spans);
+      wall += slot.durationTicks;
+      prevKind = 'reveal';
+      continue;
+    }
+    if (slot.strokes.length === 0) continue;
+    const first = scheduled.spans[drawIndex];
+    if (prevKind === 'reveal') {
+      wall += PACED_MIN_LIFT_TICKS;
+    } else if (prevKind === 'draw') {
+      wall += Math.max(0, first.startTicks - prevScheduledEnd);
+    }
+    const base = first.startTicks;
+    /** @type {Map<string, { startTicks: number, endTicks: number }>} */
+    const spans = new Map();
+    let lastEnd = first.endTicks;
+    for (const stroke of slot.strokes) {
+      const span = scheduled.spans[drawIndex];
+      drawIndex += 1;
+      spans.set(stroke.pathId, {
+        startTicks: span.startTicks - base,
+        endTicks: span.endTicks - base,
+      });
+      lastEnd = span.endTicks;
+    }
+    const duration = Math.max(0, lastEnd - base);
+    placed.set(slot.layerId, { cueTicks: wall, drawDurationTicks: duration });
+    relative.set(slot.layerId, spans);
+    wall += duration;
+    prevScheduledEnd = lastEnd;
+    prevKind = 'draw';
   }
 
   const layerIds = [...placed.keys()];
   const objectCues = mergePlacedCues(entry.objectCues, layerIds, placed);
-
-  // applyCues re-schedules each object with the compressed scheduler. Rebuild
-  // authored ticks from the paced spans instead so lifts and pace stay intact.
-  const relative = new Map();
-  for (const [layerId, place] of placed) {
-    /** @type {Map<string, { startTicks: number, endTicks: number }>} */
-    const spans = new Map();
-    for (let i = 0; i < ordered.length; i += 1) {
-      if (ordered[i].layerId !== layerId) continue;
-      const span = scheduled.spans[i];
-      spans.set(ordered[i].pathId, {
-        startTicks: span.startTicks - place.cueTicks,
-        endTicks: span.endTicks - place.cueTicks,
-      });
-    }
-    relative.set(layerId, spans);
-  }
 
   const applied = applyCuesWithRelativeSpans(entry.scene, objectCues, entry.holdTicks, relative);
   if (!applied.ok) return applied;
@@ -706,7 +917,12 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
   const targetDuration = window + entry.holdTicks;
   const padded = padTimelineDuration(applied.timing, applied.timeline, targetDuration);
   const scenes = project.scenes.map((s, i) => (i === index
-    ? { ...s, objectCues, timing: padded.timing, timeline: padded.timeline }
+    ? {
+      ...s,
+      objectCues,
+      timing: padded.timing,
+      timeline: withTimelineReveals(padded.timeline, objectCues),
+    }
     : s));
   return {
     ok: true,
@@ -718,6 +934,60 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
 }
 
 /**
+ * @param {ProjectScene} entry
+ * @returns {Array<
+ *   | { kind: 'reveal', layerId: string, durationTicks: number, strokes: import('../scene/timeline.js').Stroke[] }
+ *   | { kind: 'draw', layerId: string, strokes: import('../scene/timeline.js').Stroke[] }
+ * >}
+ */
+function orderedPacedSlots(entry) {
+  const ordered = orderedSceneStrokes(entry);
+  /** @type {Map<string, import('../scene/timeline.js').Stroke[]>} */
+  const grouped = new Map();
+  for (const stroke of ordered) {
+    const list = grouped.get(stroke.layerId);
+    if (list) list.push(stroke);
+    else grouped.set(stroke.layerId, [stroke]);
+  }
+  const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c]));
+  /** @type {ReturnType<typeof orderedPacedSlots>} */
+  const slots = [];
+  for (const layerId of grouped.keys()) {
+    const cue = cueOf.get(layerId);
+    const reveal = cue?.reveal ?? defaultObjectReveal();
+    const strokes = grouped.get(layerId) ?? [];
+    if (isNonPenReveal(reveal)) {
+      slots.push({
+        kind: 'reveal',
+        layerId,
+        durationTicks: reveal.durationTicks,
+        strokes,
+      });
+    } else {
+      slots.push({ kind: 'draw', layerId, strokes });
+    }
+  }
+  return slots;
+}
+
+/**
+ * @param {ReturnType<typeof orderedPacedSlots>} slots
+ */
+function arrivalLiftsFromReveals(slots) {
+  let lifts = 0;
+  let prevReveal = false;
+  for (const slot of slots) {
+    if (slot.kind === 'reveal') {
+      prevReveal = true;
+      continue;
+    }
+    if (prevReveal) lifts += PACED_MIN_LIFT_TICKS;
+    prevReveal = false;
+  }
+  return lifts;
+}
+
+/**
  * @param {ReadonlyArray<ObjectCue>} existing
  * @param {ReadonlyArray<string>} layerIds
  * @param {Map<string, { cueTicks: number, drawDurationTicks: number }>} placed
@@ -726,19 +996,31 @@ function mergePlacedCues(existing, layerIds, placed) {
   const seen = new Set(existing.map((c) => c.layerId));
   const objectCues = existing.map((cue) => {
     const place = placed.get(cue.layerId);
+    const reveal = cue.reveal ? { ...cue.reveal } : defaultObjectReveal();
     if (!place) {
       return {
         layerId: cue.layerId,
         cueTicks: cue.cueTicks,
         drawDurationTicks: cue.drawDurationTicks ?? null,
+        reveal,
       };
     }
-    return { layerId: cue.layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks };
+    return {
+      layerId: cue.layerId,
+      cueTicks: place.cueTicks,
+      drawDurationTicks: place.drawDurationTicks,
+      reveal,
+    };
   });
   for (const layerId of layerIds) {
     if (seen.has(layerId)) continue;
     const place = /** @type {{ cueTicks: number, drawDurationTicks: number }} */ (placed.get(layerId));
-    objectCues.push({ layerId, cueTicks: place.cueTicks, drawDurationTicks: place.drawDurationTicks });
+    objectCues.push({
+      layerId,
+      cueTicks: place.cueTicks,
+      drawDurationTicks: place.drawDurationTicks,
+      reveal: defaultObjectReveal(),
+    });
   }
   return objectCues;
 }
@@ -807,12 +1089,12 @@ function applyCuesWithRelativeSpans(scene, objectCues, holdTicks, relative) {
   const drawnTicks = Math.ceil(lastEnd / TICKS_PER_FRAME) * TICKS_PER_FRAME;
   const durationTicks = drawnTicks + holdTicks;
   /** @type {Timeline} */
-  const timeline = {
+  const timeline = withTimelineReveals({
     ...base,
     durationTicks,
     durationFrames: durationTicks / TICKS_PER_FRAME,
     strokes: shifted,
-  };
+  }, objectCues.map((cue) => cloneObjectCue(cue)));
   return { ok: /** @type {const} */ (true), timing: authorTiming(timeline), timeline };
 }
 
@@ -833,6 +1115,7 @@ function padTimelineDuration(timing, timeline, targetDurationTicks) {
     ...timeline,
     durationTicks: targetDurationTicks,
     durationFrames: targetDurationTicks / TICKS_PER_FRAME,
+    reveals: timeline.reveals,
   };
   return { timing: authorTiming(nextTimeline), timeline: nextTimeline };
 }
