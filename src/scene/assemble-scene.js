@@ -22,6 +22,7 @@ import { APPROVED_PLAN_FILE, readApprovedPlanFile } from './proposal-session.js'
  *   outDir: string,
  *   pathCountByLayer: Record<string, number>,
  *   unplannedLayers: Array<{ id: string, name: string }>,
+ *   colorRoleWarnings: string[],
  * }} AssembleSuccess
  * @typedef {{ ok: false, errors: HandoffError[] }} AssembleFailure
  */
@@ -80,6 +81,8 @@ export function assembleScene({ handoffDir, plans, outDir }) {
 
   /** @type {Record<string, string>} */
   const colorRoles = {};
+  /** @type {string[]} */
+  const colorRoleWarnings = [];
   /** @type {Array<{ id: string, layerId: string, type: string, pass: string, colorRole: string, points: Array<[number, number]> }>} */
   const assembledPaths = [];
   /** @type {string[]} */
@@ -147,13 +150,12 @@ export function assembleScene({ handoffDir, plans, outDir }) {
         fail('assemble.plan-handoff-invalid', `${at}/colorRoles/${role}`, `Color role "${role}" must be a hex color.`);
         continue;
       }
+      // Layer proposals measure ink independently; keep the first hex and warn (decision 0026).
       if (colorRoles[role] !== undefined && colorRoles[role] !== hex) {
-        fail(
-          'assemble.color-role-conflict',
-          `${at}/colorRoles/${role}`,
-          `Color role "${role}" is ${colorRoles[role]} from an earlier plan and ${hex} from layer "${layerId}".`,
+        colorRoleWarnings.push(
+          `Color role "${role}" kept ${colorRoles[role]}; layer "${layerId}" measured ${hex}.`,
         );
-      } else {
+      } else if (colorRoles[role] === undefined) {
         colorRoles[role] = hex;
       }
     }
@@ -287,6 +289,7 @@ export function assembleScene({ handoffDir, plans, outDir }) {
     outDir: out,
     pathCountByLayer,
     unplannedLayers,
+    colorRoleWarnings,
   };
 }
 

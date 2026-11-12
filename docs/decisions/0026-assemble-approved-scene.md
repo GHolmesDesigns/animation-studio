@@ -13,7 +13,7 @@ A path proposal is a one-layer scene in the layer PNG's own pixel coordinates. A
 ## Decision
 
 1. **One command.** `assembleScene` / `scripts/assemble-scene.mjs` takes a prepared-scene folder, one or more `--plan <layer-id>=<approved-plan-folder>` bindings in draw order, and a new `--out` folder. Inputs are read only.
-2. **Placement.** Each plan path's points are offset by that layer's handoff `bounds`. The path is attached to the handoff layer id, keeps its pass and color role, and receives a scene-unique id (`<layerId>_<planPathId>`). Color roles are taken from each plan folder's `handoff.json` and merged; a role conflict is refused.
+2. **Placement.** Each plan path's points are offset by that layer's handoff `bounds`. The path is attached to the handoff layer id, keeps its pass and color role, and receives a scene-unique id (`<layerId>_<planPathId>`). Color roles are taken from each plan folder's `handoff.json` and merged; when the same role name has different hex values the first plan's hex is kept and the command reports the disagreement (layer proposals measure ink independently).
 3. **Only approved plans.** A plan folder is accepted only when it contains `approved-plan.json` (decision 0025) whose `sourceSha256` equals the SHA-256 of that layer's PNG in the handoff. An unapproved proposal, hash mismatch, unknown or duplicate layer id, or a path that lands outside the canvas refuses the whole run and writes nothing.
 4. **Order.** Scene draw order is the concatenation of each plan's approved draw order in `--plan` argument order. Layer stacking stays the handoff array order (AN-05).
 5. **Layers without a plan.** They stay as static artwork that appears immediately (decision 0015) and are listed in the command output.
