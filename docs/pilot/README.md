@@ -3,7 +3,7 @@
 This folder contains the fixed inputs and review records for the first Animation Studio production pilot.
 
 - [`baseline-manifest.md`](baseline-manifest.md) identifies the selected source segment, artwork, narration, cue points, revision brief, reviewer, reusable tools, and gates.
-- [`comparison-scorecard.md`](comparison-scorecard.md) is the rubric, time log, linked outputs, and evaluation results for comparing the current workflow with the pilot workflow (C010 / C018 Fail history; C021 timing measured at 99.98% improvement, overall result **Fail** on owner review of the C021 renders).
+- [`comparison-scorecard.md`](comparison-scorecard.md) is the rubric, time log, linked outputs, and evaluation results for comparing the current workflow with the pilot workflow (C029 overall **Pass** on production-contour cuts, decision 0029; C010 / C018 / C021 Fail history retained).
 - [`0001-internal-production-pilot.md`](../decisions/0001-internal-production-pilot.md) records the Wave 1 sequence and scope.
 - [`0002-measure-revision-before-full-production.md`](../decisions/0002-measure-revision-before-full-production.md) records why the first pilot compares revision time and defers full-production timing to the next real project.
 - [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) records the C010 Fail on the production sample and the decision to run a narrower prepared-art pilot next.
@@ -17,6 +17,7 @@ This folder contains the fixed inputs and review records for the first Animation
 - [`0021-drawing-pen-compositing.md`](../decisions/0021-drawing-pen-compositing.md) records the C024 pen in `renderFrame`.
 - [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) records the owner Fail of that pen on the prepared-art pilot cut (still fixture boxes, not real scene 005 contours).
 - [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) records a later owner Partial pass on a production-contour review cut; full export still required before Pass.
+- [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) records the C029 re-run: owner Pass on five visual rows and overall matched-revision **Pass**.
 
 `Pending` is a blocking state. A pending input, observation, or review cannot be scored as a pass and keeps the affected comparison incomplete. `Fail` is also blocking: a failed quality gate stays visible and cannot count as an overall pass.
 
