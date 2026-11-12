@@ -288,9 +288,14 @@ function apportionByPassCap(strokes, strokeBudget) {
   const fillMin = fillIdx.length;
   if (strokeBudget < inkMin + fillMin) return null;
 
-  let fillBudget = Math.floor(FILL_TIME_CAP * strokeBudget);
-  if (fillBudget < fillMin) fillBudget = fillMin;
-  if (fillBudget > strokeBudget - inkMin) fillBudget = strokeBudget - inkMin;
+  // No live fills → every stroke tick goes to ink/shading (zero-time fills
+  // already took nothing and must not reserve a phantom fill pool).
+  let fillBudget = 0;
+  if (fillIdx.length > 0) {
+    fillBudget = Math.floor(FILL_TIME_CAP * strokeBudget);
+    if (fillBudget < fillMin) fillBudget = fillMin;
+    if (fillBudget > strokeBudget - inkMin) fillBudget = strokeBudget - inkMin;
+  }
   const inkBudget = strokeBudget - fillBudget;
 
   const inkWeights = inkIdx.map((i) => strokes[i].lengthPx * INK_PASS_WEIGHT);
