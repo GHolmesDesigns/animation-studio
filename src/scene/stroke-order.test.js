@@ -265,7 +265,7 @@ test('unresolved review flags are listed, block approval, and the approved plan 
   assert.equal(session.view().proposal.approval.allowed, true);
   const approved = session.approve();
   assert.equal(approved.ok, true);
-  assert.deepEqual(approved.plan.drawOrder, ['pth_006', 'pth_001', 'pth_002', 'pth_003', 'pth_004', 'pth_005']);
+  assert.deepEqual(approved.plan.drawOrder, ['pth_006', 'pth_001', 'pth_002', 'pth_004', 'pth_005', 'pth_003']);
   assert.deepEqual(approved.plan.drawOrder, corrected.drawOrder);
   assert.equal(approved.plan.revision, 2);
   assert.deepEqual(approved.plan.paths.find((p) => p.id === 'pth_001').points, [...corrected.paths.find((p) => p.id === 'pth_001').points]);
@@ -274,7 +274,7 @@ test('unresolved review flags are listed, block approval, and the approved plan 
   // The stored proposal is never rewritten, and still is not approved.
   assert.ok(readFileSync(join(out, 'proposal.json')).equals(proposalBytes));
   assert.equal(JSON.parse(proposalBytes).approved, false);
-  assert.deepEqual(session.original.drawOrder, ['pth_001', 'pth_002', 'pth_003', 'pth_004', 'pth_005', 'pth_006'], 'the proposal as drawn is still available to compare');
+  assert.deepEqual(session.original.drawOrder, ['pth_001', 'pth_002', 'pth_004', 'pth_005', 'pth_003', 'pth_006'], 'the proposal as drawn is still available to compare');
 });
 
 test('a refused replacement blocks approval until the path is replaced properly or the animator keeps the old one', (t) => {

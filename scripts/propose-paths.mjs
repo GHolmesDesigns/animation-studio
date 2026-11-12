@@ -2,6 +2,8 @@
 // Propose editable paths for one flattened line-art PNG and report where review is needed.
 // Read-only on the input; writes only to a new output folder, and nothing when the
 // input is unsupported. Usage: node scripts/propose-paths.mjs <line-art.png> --out <new-folder> [--name "..."]
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ProposalSession } from '../src/scene/index.js';
 
@@ -24,8 +26,10 @@ if (view.state === 'open' && view.proposal) {
   const { proposal } = view;
   console.log(`${proposal.name}  ${proposal.source.width}×${proposal.source.height}`);
   console.log(`Wrote ${proposal.directory}  (source.png beside handoff.json and proposal.json)`);
+  const stored = JSON.parse(readFileSync(join(proposal.directory, 'proposal.json'), 'utf8'));
   console.log(`State: ${proposal.status.toUpperCase()}. This is a proposal, not an approved stroke plan.`);
-  console.log(`Paths (${proposal.paths.length}), reading order:`);
+  console.log(`Pen travel between strokes: ${stored.stats.penTravel} px`);
+  console.log(`Paths (${proposal.paths.length}), draw order:`);
   for (const p of proposal.paths) console.log(`  ${p.id}  ${p.review === 'required' ? 'REVIEW REQUIRED' : 'ok'}`);
   console.log(`Review regions (${proposal.regions.length}):`);
   for (const r of proposal.regions) console.log(`  ${r.id}  ${r.reason}  at (${r.point[0]}, ${r.point[1]})  paths ${r.pathIds.join(', ')}\n      ${r.message}`);
