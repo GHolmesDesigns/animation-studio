@@ -48,3 +48,6 @@ if (result.unplannedLayers.length > 0) {
   console.log('  Layers without a plan (static artwork):');
   for (const l of result.unplannedLayers) console.log(`    ${l.id}  ${l.name}`);
 }
+for (const warning of result.colorRoleWarnings) {
+  console.log(`  note: ${warning}`);
+}

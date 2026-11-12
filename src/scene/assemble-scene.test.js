@@ -377,6 +377,34 @@ test('unknown layer, duplicate layer, and out-of-bounds path are refused', () =>
   }
 });
 
+test('plans that disagree on ink.primary keep the first hex and warn', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'assemble-ink-'));
+  try {
+    const planDir = join(scratch, 'plan');
+    cpSync(PLAN_UPPER, planDir, { recursive: true });
+    const manifest = JSON.parse(readFileSync(join(planDir, 'handoff.json'), 'utf8'));
+    manifest.colorRoles['ink.primary'] = '#ABCDEF';
+    writeFileSync(join(planDir, 'handoff.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+    const out = join(scratch, 'out');
+    const result = assembleScene({
+      handoffDir: HANDOFF,
+      plans: [
+        { layerId: 'lyr_lower', planDir: PLAN_LOWER },
+        { layerId: 'lyr_upper', planDir },
+      ],
+      outDir: out,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.ok ? null : result.errors));
+    assert.ok(result.colorRoleWarnings.some((w) => w.includes('lyr_upper') && w.includes('#ABCDEF')));
+    const opened = importPreparedScene(out);
+    assert.equal(opened.ok, true);
+    assert.equal(opened.scene.colorRoles['ink.primary'], '#1F2933');
+  } finally {
+    cleanup(scratch);
+  }
+});
+
 test('fixture layer PNGs match the approved plan source hashes', () => {
   for (const [layerFile, planDir] of [
     [join(HANDOFF, 'layers', 'lower.png'), PLAN_LOWER],
