@@ -2,6 +2,14 @@
 
 /** @type {string | null} */
 let currentProjectId = null;
+/** @type {string | null} */
+let currentProposalId = null;
+/** @type {Record<string, any> | null} */
+let currentProposalView = null;
+/** @type {string | null} */
+let selectedRegionId = null;
+/** @type {HTMLImageElement | null} */
+let proposalSourceImage = null;
 /** @type {number} */
 let durationFrames = 0;
 /** @type {number} */
@@ -21,11 +29,26 @@ let previewToken = 0;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
+const proposalView = document.getElementById('view-proposal');
 const homeMessage = document.getElementById('home-message');
+const proposalsHomeMessage = document.getElementById('proposals-home-message');
 const projectList = document.getElementById('project-list');
+const proposalList = document.getElementById('proposal-list');
 const projectName = document.getElementById('project-name');
 const projectMeta = document.getElementById('project-meta');
 const projectError = document.getElementById('project-error');
+const proposalName = document.getElementById('proposal-name');
+const proposalProgress = document.getElementById('proposal-progress');
+const proposalError = document.getElementById('proposal-error');
+const proposalEmpty = document.getElementById('proposal-empty');
+const proposalDone = document.getElementById('proposal-done');
+const proposalReview = document.getElementById('proposal-review');
+const regionCanvas = /** @type {HTMLCanvasElement | null} */ (document.getElementById('region-canvas'));
+const regionDetail = document.getElementById('region-detail');
+const regionList = document.getElementById('region-list');
+const flaggedPathList = document.getElementById('flagged-path-list');
+const regionNote = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('region-note'));
+const reviewStatus = document.getElementById('review-status');
 const previewFrame = /** @type {HTMLImageElement} */ (document.getElementById('preview-frame'));
 const scrub = /** @type {HTMLInputElement} */ (document.getElementById('scrub'));
 const frameReadout = document.getElementById('frame-readout');
@@ -42,6 +65,10 @@ const btnStepBack = /** @type {HTMLButtonElement} */ (document.getElementById('b
 const btnStepForward = /** @type {HTMLButtonElement} */ (document.getElementById('btn-step-forward'));
 const btnExport = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export'));
 const btnExportCancel = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export-cancel'));
+const btnRegionPrev = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-region-prev'));
+const btnRegionNext = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-region-next'));
+const btnResolveRegion = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-resolve-region'));
+const btnApproveProposal = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-approve-proposal'));
 
 /**
  * @param {string} path
@@ -186,6 +213,11 @@ function routeProjectId() {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+function routeProposalId() {
+  const match = window.location.pathname.match(/^\/proposals\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 function stopPlayback() {
   if (playTimer !== null) {
     clearInterval(playTimer);
@@ -241,13 +273,21 @@ function fillMeta(rows) {
 async function loadHome() {
   stopPlayback();
   currentProjectId = null;
+  currentProposalId = null;
+  currentProposalView = null;
   homeView?.removeAttribute('hidden');
   projectView?.setAttribute('hidden', '');
+  proposalView?.setAttribute('hidden', '');
   if (homeMessage) {
     homeMessage.hidden = true;
     homeMessage.textContent = '';
   }
+  if (proposalsHomeMessage) {
+    proposalsHomeMessage.hidden = true;
+    proposalsHomeMessage.textContent = '';
+  }
   if (projectList) projectList.replaceChildren();
+  if (proposalList) proposalList.replaceChildren();
 
   const { response, body } = await api('/api/projects');
   if (!response.ok) {
@@ -255,29 +295,59 @@ async function loadHome() {
       homeMessage.hidden = false;
       homeMessage.textContent = body.errors?.[0]?.message ?? 'Could not list projects.';
     }
+  } else {
+    if (body.message) {
+      if (homeMessage) {
+        homeMessage.hidden = false;
+        homeMessage.textContent = body.message;
+      }
+    }
+    for (const project of body.projects ?? []) {
+      const li = document.createElement('li');
+      if (project.error) {
+        li.className = 'error type-body';
+        li.textContent = `${project.folderId}: ${project.error.message}`;
+      } else {
+        const link = document.createElement('a');
+        link.href = `/projects/${encodeURIComponent(project.folderId)}`;
+        link.className = 'type-body';
+        link.textContent = project.name ?? project.folderId;
+        li.append(link);
+      }
+      projectList?.append(li);
+    }
+  }
+
+  const proposals = await api('/api/proposals');
+  if (!proposals.response.ok) {
+    if (proposalsHomeMessage) {
+      proposalsHomeMessage.hidden = false;
+      proposalsHomeMessage.textContent = proposals.body.errors?.[0]?.message ?? 'Could not list proposals.';
+    }
     return;
   }
-
-  if (body.message) {
-    if (homeMessage) {
-      homeMessage.hidden = false;
-      homeMessage.textContent = body.message;
+  if (proposals.body.message) {
+    if (proposalsHomeMessage) {
+      proposalsHomeMessage.hidden = false;
+      proposalsHomeMessage.textContent = proposals.body.message;
     }
   }
-
-  for (const project of body.projects ?? []) {
+  for (const proposal of proposals.body.proposals ?? []) {
     const li = document.createElement('li');
-    if (project.error) {
+    if (proposal.error) {
       li.className = 'error type-body';
-      li.textContent = `${project.folderId}: ${project.error.message}`;
+      li.textContent = `${proposal.folderId}: ${proposal.error.message}`;
     } else {
       const link = document.createElement('a');
-      link.href = `/projects/${encodeURIComponent(project.folderId)}`;
+      link.href = `/proposals/${encodeURIComponent(proposal.folderId)}`;
       link.className = 'type-body';
-      link.textContent = project.name ?? project.folderId;
+      const status = proposal.approved
+        ? 'approved'
+        : `${proposal.resolvedCount}/${proposal.regionCount} resolved`;
+      link.textContent = `${proposal.folderId} (${status})`;
       li.append(link);
     }
-    projectList?.append(li);
+    proposalList?.append(li);
   }
 }
 
@@ -287,7 +357,9 @@ async function loadHome() {
  */
 async function loadProject(projectId, options = {}) {
   stopPlayback();
+  currentProposalId = null;
   homeView?.setAttribute('hidden', '');
+  proposalView?.setAttribute('hidden', '');
   projectView?.removeAttribute('hidden');
   if (projectError) {
     projectError.hidden = true;
@@ -345,7 +417,361 @@ async function loadProject(projectId, options = {}) {
   }
 }
 
+/**
+ * @param {Record<string, any>} view
+ */
+function applyProposalView(view) {
+  currentProposalView = view;
+  const proposal = view.proposal;
+  if (!proposal) {
+    if (proposalEmpty) proposalEmpty.hidden = false;
+    if (proposalDone) proposalDone.hidden = true;
+    if (proposalReview) proposalReview.hidden = true;
+    if (proposalProgress) proposalProgress.textContent = view.message ?? '';
+    if (btnApproveProposal) btnApproveProposal.disabled = true;
+    return;
+  }
+
+  if (proposalEmpty) proposalEmpty.hidden = true;
+  if (proposalName) proposalName.textContent = proposal.name ?? currentProposalId ?? 'Path proposal';
+  const resolved = proposal.resolvedCount ?? 0;
+  const total = proposal.regionCount ?? 0;
+  const remaining = proposal.unresolved ?? 0;
+  if (proposalProgress) {
+    proposalProgress.textContent = total === 0
+      ? 'No review regions.'
+      : `${resolved} resolved, ${remaining} remaining.`;
+  }
+
+  if (total === 0) {
+    if (proposalDone) proposalDone.hidden = false;
+    if (proposalReview) proposalReview.hidden = true;
+  } else {
+    if (proposalDone) proposalDone.hidden = true;
+    if (proposalReview) proposalReview.hidden = false;
+  }
+
+  if (btnApproveProposal) {
+    btnApproveProposal.disabled = !proposal.approval?.allowed || view.approved !== null;
+  }
+
+  const regions = proposal.regions ?? [];
+  if (!selectedRegionId || !regions.some((r) => r.id === selectedRegionId)) {
+    selectedRegionId = regions.find((r) => !r.resolved)?.id ?? regions[0]?.id ?? null;
+  }
+  renderRegionList(regions);
+  renderSelectedRegion();
+}
+
+/**
+ * @param {Array<Record<string, any>>} regions
+ */
+function renderRegionList(regions) {
+  if (!regionList) return;
+  regionList.replaceChildren();
+  for (const region of regions) {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'type-body';
+    button.textContent = `${region.id} · ${region.reason} · ${region.resolved ? 'resolved' : 'unresolved'}`;
+    button.setAttribute('aria-current', region.id === selectedRegionId ? 'true' : 'false');
+    button.addEventListener('click', () => {
+      selectedRegionId = region.id;
+      renderRegionList(regions);
+      renderSelectedRegion();
+    });
+    li.append(button);
+    regionList.append(li);
+  }
+}
+
+function selectedRegion() {
+  const regions = currentProposalView?.proposal?.regions ?? [];
+  return regions.find((r) => r.id === selectedRegionId) ?? null;
+}
+
+function renderSelectedRegion() {
+  const region = selectedRegion();
+  const proposal = currentProposalView?.proposal;
+  if (!region || !proposal) {
+    if (regionDetail) regionDetail.textContent = '';
+    if (flaggedPathList) flaggedPathList.replaceChildren();
+    return;
+  }
+  if (regionDetail) {
+    regionDetail.textContent = `${region.message} At (${region.point[0]}, ${region.point[1]}).`;
+  }
+  if (regionNote) regionNote.value = region.note ?? '';
+  drawRegionCanvas(region, proposal);
+  renderFlaggedPaths(region, proposal);
+}
+
+/**
+ * @param {Record<string, any>} region
+ * @param {Record<string, any>} proposal
+ */
+function renderFlaggedPaths(region, proposal) {
+  if (!flaggedPathList) return;
+  flaggedPathList.replaceChildren();
+  const order = proposal.paths ?? [];
+  const flagged = order.filter((p) => region.pathIds.includes(p.id));
+  flagged.forEach((path, index) => {
+    const li = document.createElement('li');
+    const title = document.createElement('p');
+    title.className = 'type-body';
+    title.textContent = `${index + 1}. ${path.id}`;
+    const actions = document.createElement('div');
+    actions.className = 'flagged-path-actions';
+    actions.setAttribute('role', 'group');
+    actions.setAttribute('aria-label', `Actions for ${path.id}`);
+
+    const reverse = document.createElement('button');
+    reverse.type = 'button';
+    reverse.className = 'control';
+    reverse.textContent = 'Reverse direction';
+    reverse.setAttribute('aria-label', `Reverse direction of ${path.id}`);
+    reverse.addEventListener('click', () => {
+      void runPathAction('reverse', path.id);
+    });
+
+    const earlier = document.createElement('button');
+    earlier.type = 'button';
+    earlier.className = 'control';
+    earlier.textContent = 'Move earlier';
+    earlier.setAttribute('aria-label', `Move ${path.id} earlier in draw order`);
+    earlier.addEventListener('click', () => {
+      void runPathAction('move-earlier', path.id);
+    });
+
+    const later = document.createElement('button');
+    later.type = 'button';
+    later.className = 'control';
+    later.textContent = 'Move later';
+    later.setAttribute('aria-label', `Move ${path.id} later in draw order`);
+    later.addEventListener('click', () => {
+      void runPathAction('move-later', path.id);
+    });
+
+    actions.append(reverse, earlier, later);
+    li.append(title, actions);
+    flaggedPathList.append(li);
+  });
+}
+
+/**
+ * @param {Record<string, any>} region
+ * @param {Record<string, any>} proposal
+ */
+function drawRegionCanvas(region, proposal) {
+  if (!regionCanvas || !proposalSourceImage) return;
+  const ctx = regionCanvas.getContext('2d');
+  if (!ctx) return;
+  const pad = Math.max(48, (region.radius ?? 6) * 8);
+  const srcW = proposal.source.width;
+  const srcH = proposal.source.height;
+  const left = Math.max(0, Math.floor(region.point[0] - pad));
+  const top = Math.max(0, Math.floor(region.point[1] - pad));
+  const right = Math.min(srcW, Math.ceil(region.point[0] + pad));
+  const bottom = Math.min(srcH, Math.ceil(region.point[1] + pad));
+  const width = Math.max(1, right - left);
+  const height = Math.max(1, bottom - top);
+  const scale = Math.min(640 / width, 360 / height, 4);
+  const outW = Math.max(1, Math.round(width * scale));
+  const outH = Math.max(1, Math.round(height * scale));
+  regionCanvas.width = outW;
+  regionCanvas.height = outH;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.drawImage(proposalSourceImage, left, top, width, height, 0, 0, outW, outH);
+
+  const paths = (proposal.paths ?? []).filter((p) => region.pathIds.includes(p.id));
+  paths.forEach((path, index) => {
+    const points = path.points ?? [];
+    if (points.length < 2) return;
+    ctx.strokeStyle = '#6C3BFF';
+    ctx.lineWidth = Math.max(2, scale);
+    ctx.beginPath();
+    points.forEach((pt, i) => {
+      const x = (pt[0] - left) * scale;
+      const y = (pt[1] - top) * scale;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    const start = points[0];
+    const next = points[1];
+    const sx = (start[0] - left) * scale;
+    const sy = (start[1] - top) * scale;
+    const nx = (next[0] - left) * scale;
+    const ny = (next[1] - top) * scale;
+    const angle = Math.atan2(ny - sy, nx - sx);
+    ctx.fillStyle = '#141820';
+    ctx.beginPath();
+    ctx.arc(sx, sy, Math.max(4, scale * 2), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + Math.cos(angle) * 14, sy + Math.sin(angle) * 14);
+    ctx.lineTo(
+      sx + Math.cos(angle + 2.5) * 8,
+      sy + Math.sin(angle + 2.5) * 8,
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.font = `${Math.max(12, Math.round(scale * 4))}px "Helvetica Neue", Arial, sans-serif`;
+    ctx.fillStyle = '#141820';
+    ctx.fillText(String(index + 1), sx + 6, sy - 6);
+  });
+
+  ctx.strokeStyle = '#141820';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(
+    (region.point[0] - left) * scale,
+    (region.point[1] - top) * scale,
+    Math.max(6, (region.radius ?? 6) * scale),
+    0,
+    Math.PI * 2,
+  );
+  ctx.stroke();
+}
+
+/**
+ * @param {string} proposalId
+ */
+async function loadProposalSource(proposalId) {
+  const response = await fetch(`/api/proposals/${encodeURIComponent(proposalId)}/source`, {
+    headers: { Accept: 'image/png' },
+  });
+  if (!response.ok) throw new Error('Could not load the proposal source image.');
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  await new Promise((resolve, reject) => {
+    image.onload = () => resolve(undefined);
+    image.onerror = () => reject(new Error('Could not decode the proposal source image.'));
+    image.src = url;
+  });
+  proposalSourceImage = image;
+}
+
+/**
+ * @param {string} proposalId
+ */
+async function loadProposal(proposalId) {
+  stopPlayback();
+  currentProjectId = null;
+  homeView?.setAttribute('hidden', '');
+  projectView?.setAttribute('hidden', '');
+  proposalView?.removeAttribute('hidden');
+  if (proposalError) {
+    proposalError.hidden = true;
+    proposalError.textContent = '';
+  }
+  if (reviewStatus) reviewStatus.textContent = '';
+
+  const { response, body } = await api(`/api/proposals/${encodeURIComponent(proposalId)}`);
+  if (!response.ok) {
+    currentProposalId = null;
+    currentProposalView = null;
+    if (proposalName) proposalName.textContent = 'Path proposal';
+    if (proposalProgress) proposalProgress.textContent = '';
+    if (proposalReview) proposalReview.hidden = true;
+    if (proposalEmpty) proposalEmpty.hidden = false;
+    if (proposalError) {
+      proposalError.hidden = false;
+      proposalError.textContent = body.errors?.[0]?.message ?? 'Proposal not found.';
+    }
+    return;
+  }
+
+  currentProposalId = proposalId;
+  await loadProposalSource(proposalId);
+  applyProposalView(body.view);
+}
+
+/**
+ * @param {'reverse' | 'move-earlier' | 'move-later'} action
+ * @param {string} pathId
+ */
+async function runPathAction(action, pathId) {
+  if (currentProposalId === null) return;
+  const { response, body } = await api(`/api/proposals/${encodeURIComponent(currentProposalId)}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pathId }),
+  });
+  if (!response.ok) {
+    if (reviewStatus) {
+      reviewStatus.textContent = body.errors?.[0]?.message ?? 'Could not update the path.';
+    }
+    return;
+  }
+  applyProposalView(body.view);
+  if (reviewStatus) {
+    const reopened = Array.isArray(body.reopenedRegions) && body.reopenedRegions.length > 0
+      ? ` Reopened ${body.reopenedRegions.join(', ')}.`
+      : '';
+    reviewStatus.textContent = `${action} applied to ${pathId}.${reopened}`;
+  }
+}
+
+async function resolveSelectedRegion() {
+  if (currentProposalId === null || selectedRegionId === null) return;
+  const note = regionNote?.value ?? '';
+  const { response, body } = await api(`/api/proposals/${encodeURIComponent(currentProposalId)}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ regionId: selectedRegionId, note }),
+  });
+  if (!response.ok) {
+    if (reviewStatus) {
+      reviewStatus.textContent = body.errors?.[0]?.message ?? 'Could not resolve the region.';
+    }
+    return;
+  }
+  applyProposalView(body.view);
+  if (reviewStatus) reviewStatus.textContent = `Resolved ${selectedRegionId}.`;
+}
+
+async function approveCurrentProposal() {
+  if (currentProposalId === null) return;
+  const { response, body } = await api(`/api/proposals/${encodeURIComponent(currentProposalId)}/approve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  if (!response.ok) {
+    if (reviewStatus) {
+      reviewStatus.textContent = body.errors?.[0]?.message ?? 'Could not approve the proposal.';
+    }
+    return;
+  }
+  applyProposalView(body.view);
+  if (reviewStatus) {
+    reviewStatus.textContent = `Approved plan written (${body.plan?.pathCount ?? 0} paths).`;
+  }
+}
+
+function shiftSelectedRegion(delta) {
+  const regions = currentProposalView?.proposal?.regions ?? [];
+  if (regions.length === 0) return;
+  const index = Math.max(0, regions.findIndex((r) => r.id === selectedRegionId));
+  const next = regions[(index + delta + regions.length) % regions.length];
+  selectedRegionId = next.id;
+  renderRegionList(regions);
+  renderSelectedRegion();
+}
+
 async function route() {
+  const proposalId = routeProposalId();
+  if (proposalId) {
+    await loadProposal(proposalId);
+    return;
+  }
   const id = routeProjectId();
   if (id) await loadProject(id);
   else await loadHome();
@@ -494,6 +920,35 @@ btnExport.addEventListener('click', async () => {
     }
   } finally {
     setExportBusy(false);
+  }
+});
+
+btnRegionPrev?.addEventListener('click', () => {
+  shiftSelectedRegion(-1);
+});
+
+btnRegionNext?.addEventListener('click', () => {
+  shiftSelectedRegion(1);
+});
+
+btnResolveRegion?.addEventListener('click', () => {
+  void resolveSelectedRegion();
+});
+
+btnApproveProposal?.addEventListener('click', () => {
+  void approveCurrentProposal();
+});
+
+window.addEventListener('keydown', (event) => {
+  if (currentProposalId === null || proposalView?.hasAttribute('hidden')) return;
+  const target = /** @type {HTMLElement | null} */ (event.target);
+  if (target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')) return;
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    shiftSelectedRegion(-1);
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    shiftSelectedRegion(1);
   }
 });
 

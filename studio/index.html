@@ -25,6 +25,10 @@
       <h1 class="type-title">Projects</h1>
       <p id="home-message" class="type-body notice" hidden></p>
       <ul id="project-list" class="project-list"></ul>
+
+      <h2 id="proposals-home-heading" class="type-heading">Path proposals</h2>
+      <p id="proposals-home-message" class="type-body notice" hidden></p>
+      <ul id="proposal-list" class="project-list" aria-labelledby="proposals-home-heading"></ul>
     </section>
 
     <section id="view-project" class="panel" hidden>
@@ -67,6 +71,51 @@
         <p id="export-status" class="type-body" aria-live="polite"></p>
         <div id="export-result" class="export-result type-body" hidden></div>
       </section>
+    </section>
+
+    <section id="view-proposal" class="panel" hidden>
+      <p class="type-label"><a href="/" id="proposal-back-link">All proposals</a></p>
+      <h1 id="proposal-name" class="type-title">Path proposal</h1>
+      <p id="proposal-progress" class="type-body" aria-live="polite"></p>
+      <p id="proposal-error" class="type-body notice" hidden></p>
+      <p id="proposal-empty" class="type-body" hidden>No path proposal is open.</p>
+      <p id="proposal-done" class="type-body" hidden>This proposal has no review regions. You can approve it when ready.</p>
+
+      <div id="proposal-review" hidden>
+        <div class="review-layout">
+          <section class="review-stage-block" aria-labelledby="region-stage-heading">
+            <h2 id="region-stage-heading" class="type-heading">Selected region</h2>
+            <div class="preview-stage review-stage">
+              <canvas id="region-canvas" class="region-canvas" width="640" height="360" role="img" aria-label="Source artwork for the selected review region"></canvas>
+            </div>
+            <p id="region-detail" class="type-body"></p>
+            <div class="transport" role="group" aria-label="Region navigation">
+              <button type="button" id="btn-region-prev" class="control">Previous region</button>
+              <button type="button" id="btn-region-next" class="control">Next region</button>
+            </div>
+          </section>
+
+          <section class="review-list-block" aria-labelledby="region-list-heading">
+            <h2 id="region-list-heading" class="type-heading">Regions</h2>
+            <ul id="region-list" class="region-list"></ul>
+          </section>
+        </div>
+
+        <section class="review-actions-block" aria-labelledby="region-actions-heading">
+          <h2 id="region-actions-heading" class="type-heading">Decision</h2>
+          <p id="flagged-paths-label" class="type-label">Flagged paths in draw order</p>
+          <ul id="flagged-path-list" class="flagged-path-list" aria-labelledby="flagged-paths-label"></ul>
+          <label class="type-label note-field" for="region-note">
+            Note
+            <textarea id="region-note" class="note-input" rows="2" maxlength="500"></textarea>
+          </label>
+          <div class="export-actions">
+            <button type="button" id="btn-resolve-region" class="control control-brand">Mark region resolved</button>
+            <button type="button" id="btn-approve-proposal" class="control control-brand">Approve proposal</button>
+          </div>
+          <p id="review-status" class="type-body" aria-live="polite"></p>
+        </section>
+      </div>
     </section>
   </main>
 
