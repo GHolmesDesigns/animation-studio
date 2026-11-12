@@ -412,8 +412,8 @@ function validateTiming(timing, at, fail) {
     if (!Number.isInteger(stroke.startTicks) || /** @type {number} */ (stroke.startTicks) < 0) {
       fail('timing.invalid', `${strokeAt}/startTicks`, 'startTicks must be a non-negative integer.');
     }
-    if (!Number.isInteger(stroke.endTicks) || /** @type {number} */ (stroke.endTicks) <= /** @type {number} */ (stroke.startTicks)) {
-      fail('timing.invalid', `${strokeAt}/endTicks`, 'endTicks must be an integer greater than startTicks.');
+    if (!Number.isInteger(stroke.endTicks) || /** @type {number} */ (stroke.endTicks) < /** @type {number} */ (stroke.startTicks)) {
+      fail('timing.invalid', `${strokeAt}/endTicks`, 'endTicks must be an integer greater than or equal to startTicks (equal marks a zero-duration near-white fill).');
     }
     if (typeof stroke.lengthPx !== 'number' || !Number.isFinite(stroke.lengthPx) || stroke.lengthPx < 0) {
       fail('timing.invalid', `${strokeAt}/lengthPx`, 'lengthPx must be a finite non-negative number.');

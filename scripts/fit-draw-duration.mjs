@@ -99,6 +99,7 @@ function report(project, sceneId, label) {
   const entry = project.scenes.find((scene) => scene.scene.id === sceneId);
   if (!entry) return `${label}: scene "${sceneId}" is not in this project.`;
   const lines = [`${entry.scene.name} (${sceneId}) ${label}`];
+  const byPath = new Map(entry.scene.paths.map((path) => [path.id, path]));
   const cues = entry.objectCues.slice().sort((a, b) => a.cueTicks - b.cueTicks || a.layerId.localeCompare(b.layerId));
   for (const cue of cues) {
     const ids = new Set(objectPathIds(entry.scene, cue.layerId));
@@ -108,12 +109,20 @@ function report(project, sceneId, label) {
     const start = Math.min(...strokes.map((stroke) => stroke.startTicks));
     const end = Math.max(...strokes.map((stroke) => stroke.endTicks));
     const span = end - start;
+    let inkTicks = 0;
+    let fillTicks = 0;
+    for (const stroke of strokes) {
+      const ticks = stroke.endTicks - stroke.startTicks;
+      const pass = byPath.get(stroke.pathId)?.pass ?? 'ink';
+      if (pass === 'fill') fillTicks += ticks;
+      else inkTicks += ticks;
+    }
     const speed = span === 0 ? 0 : lengthPx / (span / TICKS_PER_SECOND);
     const stored = cue.drawDurationTicks === null || cue.drawDurationTicks === undefined
       ? 'unset'
       : `${cue.drawDurationTicks / TICKS_PER_FRAME} frames (${cue.drawDurationTicks} ticks)`;
     lines.push(
-      `  ${cue.layerId}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px`,
+      `  ${cue.layerId}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ink ${inkTicks / TICKS_PER_FRAME} frames  fill ${fillTicks / TICKS_PER_FRAME} frames  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px`,
     );
   }
   return lines.join('\n');

@@ -1,22 +1,136 @@
 // @ts-check
-// Object draw durations (decision record 0024).
+// Object draw durations (decision record 0024 and C035 addendum).
 //
-// A duration is an integer tick count. Strokes of one object share it in
-// proportion to path length. Pen lifts scale by the same ratio and may shrink
-// to zero ticks when the window is tight. Nothing here reads a clock.
+// A duration is an integer tick count. Strokes of one object share it by
+// path length × pass weight. Fill weight is capped so fills take at most 25%
+// of the object's drawing ticks; near-white fills take none. Pen lifts scale
+// by the same ratio and may shrink to zero ticks when the window is tight.
+// Nothing here reads a clock.
 
 import {
   PEN_LIFT_TICKS, PEN_SPEED_PX_PER_SECOND, TICKS_PER_FRAME, TICKS_PER_SECOND,
 } from '../scene/timeline.js';
 
+/** Ink (and shading) pass weight when a duration is set (PRD §10.5). */
+export const INK_PASS_WEIGHT = 1;
+
+/** Fill passes take at most this share of an object's stroke drawing ticks. */
+export const FILL_TIME_CAP = 0.25;
+
+/** Near-paper-white luma floor (0–255) for zero-time fill areas. */
+export const NEAR_WHITE_LUMA_MIN = 245;
+
+/** Max channel spread for a near-white fill pixel (max−min of R,G,B). */
+export const NEAR_WHITE_CHANNEL_SPREAD_MAX = 10;
+
 /**
- * @param {number} strokeCount
- * @returns {number} shortest duration, in ticks: one tick per stroke (lifts may
- *   be zero when the window is that tight)
+ * @typedef {{
+ *   lengthPx: number,
+ *   pass: 'ink' | 'fill' | 'shading',
+ *   zeroTime?: boolean,
+ * }} StrokeShareInput
  */
-export function minimumObjectTicks(strokeCount) {
-  if (strokeCount <= 0) return 0;
-  return strokeCount;
+
+/**
+ * Shortest duration, in ticks: one tick per stroke that still draws (lifts may
+ * be zero when the window is that tight). Zero-time white fills are exempt.
+ * @param {number | ReadonlyArray<StrokeShareInput | boolean>} strokeCountOrInputs
+ * @returns {number}
+ */
+export function minimumObjectTicks(strokeCountOrInputs) {
+  if (typeof strokeCountOrInputs === 'number') {
+    return strokeCountOrInputs <= 0 ? 0 : strokeCountOrInputs;
+  }
+  let count = 0;
+  for (const entry of strokeCountOrInputs) {
+    if (typeof entry === 'boolean') {
+      if (!entry) count += 1;
+    } else if (!entry.zeroTime) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Rec.601 luma in 0–255, matching line-art measurement.
+ * @param {number} r
+ * @param {number} g
+ * @param {number} b
+ */
+export function rgbLuminance(r, g, b) {
+  return Math.floor((r * 299 + g * 587 + b * 114) / 1000);
+}
+
+/**
+ * True when a pixel is near paper white (decision 0024 C035 addendum).
+ * @param {number} r
+ * @param {number} g
+ * @param {number} b
+ */
+export function isNearWhiteRgb(r, g, b) {
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  return rgbLuminance(r, g, b) >= NEAR_WHITE_LUMA_MIN
+    && spread <= NEAR_WHITE_CHANNEL_SPREAD_MAX;
+}
+
+/**
+ * @param {string} color `#RRGGBB` or `#RGB`
+ * @returns {boolean}
+ */
+export function isNearWhiteHex(color) {
+  if (typeof color !== 'string') return false;
+  const hex = color.trim();
+  let r;
+  let g;
+  let b;
+  if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
+    r = parseInt(hex.slice(1, 3), 16);
+    g = parseInt(hex.slice(3, 5), 16);
+    b = parseInt(hex.slice(5, 7), 16);
+  } else if (/^#[0-9A-Fa-f]{3}$/.test(hex)) {
+    r = parseInt(hex[1] + hex[1], 16);
+    g = parseInt(hex[2] + hex[2], 16);
+    b = parseInt(hex[3] + hex[3], 16);
+  } else {
+    return false;
+  }
+  return isNearWhiteRgb(r, g, b);
+}
+
+/**
+ * Fill pass weight so fillLength × w / (inkLength + fillLength × w) ≤ FILL_TIME_CAP.
+ * Spare share goes to ink (weight 1). When there is no ink, fills keep weight 1.
+ * @param {number} inkLengthPx
+ * @param {number} fillLengthPx
+ */
+export function fillPassWeight(inkLengthPx, fillLengthPx) {
+  if (!(fillLengthPx > 0)) return 0;
+  if (!(inkLengthPx > 0)) return INK_PASS_WEIGHT;
+  const cap = FILL_TIME_CAP;
+  // fillLen * w <= cap * (inkLen + fillLen * w)  →  w <= (cap/(1-cap)) * inkLen / fillLen
+  return ((cap / (1 - cap)) * inkLengthPx) / fillLengthPx;
+}
+
+/**
+ * Length × pass weight for each stroke. Zero-time fills contribute weight 0.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @returns {number[]}
+ */
+export function strokeShareWeights(strokes) {
+  let inkLength = 0;
+  let fillLength = 0;
+  for (const stroke of strokes) {
+    if (stroke.zeroTime) continue;
+    if (stroke.pass === 'fill') fillLength += stroke.lengthPx;
+    else inkLength += stroke.lengthPx;
+  }
+  const fillWeight = fillPassWeight(inkLength, fillLength);
+  return strokes.map((stroke) => {
+    if (stroke.zeroTime) return 0;
+    const weight = stroke.pass === 'fill' ? fillWeight : INK_PASS_WEIGHT;
+    return stroke.lengthPx * weight;
+  });
 }
 
 /**
@@ -76,7 +190,11 @@ function apportionAtLeast(weights, total, minimums) {
  * Place one object's strokes inside `durationTicks`, relative to its cue.
  * The last span ends on `durationTicks`. Boundaries are integer ticks; they may
  * fall between frames when the duration is short.
- * @param {ReadonlyArray<number>} lengthsPx stroke lengths in draw order
+ *
+ * Accepts either path lengths (legacy equal weight) or stroke share inputs with
+ * pass and optional zeroTime (C035).
+ *
+ * @param {ReadonlyArray<number> | ReadonlyArray<StrokeShareInput>} lengthsOrStrokes
  * @param {number} durationTicks
  * @returns {{
  *   ok: true,
@@ -84,13 +202,34 @@ function apportionAtLeast(weights, total, minimums) {
  *   liftTicks: number,
  * } | { ok: false, minimumTicks: number }}
  */
-export function scheduleObjectDrawing(lengthsPx, durationTicks) {
-  const n = lengthsPx.length;
-  const minimumTicks = minimumObjectTicks(n);
+export function scheduleObjectDrawing(lengthsOrStrokes, durationTicks) {
+  /** @type {StrokeShareInput[]} */
+  const strokes = lengthsOrStrokes.map((entry) => (
+    typeof entry === 'number'
+      ? { lengthPx: entry, pass: /** @type {const} */ ('ink'), zeroTime: false }
+      : {
+        lengthPx: entry.lengthPx,
+        pass: entry.pass,
+        zeroTime: entry.zeroTime === true,
+      }
+  ));
+  const n = strokes.length;
+  const minimumTicks = minimumObjectTicks(strokes);
   if (!Number.isInteger(durationTicks) || durationTicks < minimumTicks) {
     return { ok: false, minimumTicks };
   }
+  if (n === 0) {
+    return { ok: true, spans: [], liftTicks: 0 };
+  }
   if (n === 1) {
+    const only = strokes[0];
+    if (only.zeroTime) {
+      return {
+        ok: true,
+        spans: [{ startTicks: 0, endTicks: 0 }],
+        liftTicks: 0,
+      };
+    }
     return {
       ok: true,
       spans: [{ startTicks: 0, endTicks: durationTicks }],
@@ -98,20 +237,19 @@ export function scheduleObjectDrawing(lengthsPx, durationTicks) {
     };
   }
 
-  const naturalStrokeTicks = lengthsPx.map((length) => (
-    Math.max(TICKS_PER_FRAME, Math.round((length * TICKS_PER_SECOND) / PEN_SPEED_PX_PER_SECOND))
+  const naturalStrokeTicks = strokes.map((stroke) => (
+    stroke.zeroTime
+      ? 0
+      : Math.max(TICKS_PER_FRAME, Math.round((stroke.lengthPx * TICKS_PER_SECOND) / PEN_SPEED_PX_PER_SECOND))
   ));
   const naturalTicks = naturalStrokeTicks.reduce((acc, ticks) => acc + ticks, 0)
     + (n - 1) * PEN_LIFT_TICKS;
-  const scale = durationTicks / naturalTicks;
-  const maxLift = Math.floor((durationTicks - n) / (n - 1));
+  const scale = naturalTicks > 0 ? durationTicks / naturalTicks : 0;
+  const maxLift = n > 1 ? Math.floor((durationTicks - minimumTicks) / (n - 1)) : 0;
   let liftTicks = Math.max(0, Math.round(PEN_LIFT_TICKS * scale));
-  if (liftTicks > maxLift) liftTicks = maxLift;
-  const strokeTicks = apportionAtLeast(
-    lengthsPx,
-    durationTicks - (n - 1) * liftTicks,
-    lengthsPx.map(() => 1),
-  );
+  if (liftTicks > maxLift) liftTicks = Math.max(0, maxLift);
+  const strokeBudget = durationTicks - (n - 1) * liftTicks;
+  const strokeTicks = apportionByPassCap(strokes, strokeBudget);
   if (strokeTicks === null) return { ok: false, minimumTicks };
 
   /** @type {Array<{ startTicks: number, endTicks: number }>} */
@@ -124,6 +262,52 @@ export function scheduleObjectDrawing(lengthsPx, durationTicks) {
     cursor = endTicks + (i < n - 1 ? liftTicks : 0);
   }
   return { ok: true, spans, liftTicks };
+}
+
+/**
+ * Split stroke ticks so live fills take at most FILL_TIME_CAP of the budget
+ * (when one-tick minimums allow), with the rest on ink/shading by length.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @param {number} strokeBudget
+ * @returns {number[] | null}
+ */
+function apportionByPassCap(strokes, strokeBudget) {
+  const n = strokes.length;
+  /** @type {number[]} */
+  const parts = new Array(n).fill(0);
+  /** @type {number[]} */
+  const inkIdx = [];
+  /** @type {number[]} */
+  const fillIdx = [];
+  for (let i = 0; i < n; i += 1) {
+    if (strokes[i].zeroTime) continue;
+    if (strokes[i].pass === 'fill') fillIdx.push(i);
+    else inkIdx.push(i);
+  }
+  const inkMin = inkIdx.length;
+  const fillMin = fillIdx.length;
+  if (strokeBudget < inkMin + fillMin) return null;
+
+  // No live fills → every stroke tick goes to ink/shading (zero-time fills
+  // already took nothing and must not reserve a phantom fill pool).
+  let fillBudget = 0;
+  if (fillIdx.length > 0) {
+    fillBudget = Math.floor(FILL_TIME_CAP * strokeBudget);
+    if (fillBudget < fillMin) fillBudget = fillMin;
+    if (fillBudget > strokeBudget - inkMin) fillBudget = strokeBudget - inkMin;
+  }
+  const inkBudget = strokeBudget - fillBudget;
+
+  const inkWeights = inkIdx.map((i) => strokes[i].lengthPx * INK_PASS_WEIGHT);
+  const fillWeights = fillIdx.map((i) => strokes[i].lengthPx);
+  const inkParts = apportionAtLeast(inkWeights, inkBudget, inkIdx.map(() => 1));
+  const fillParts = fillIdx.length === 0
+    ? []
+    : apportionAtLeast(fillWeights, fillBudget, fillIdx.map(() => 1));
+  if (inkParts === null || fillParts === null) return null;
+  inkIdx.forEach((i, k) => { parts[i] = inkParts[k]; });
+  fillIdx.forEach((i, k) => { parts[i] = fillParts[k]; });
+  return parts;
 }
 
 /**

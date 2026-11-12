@@ -38,6 +38,8 @@ test('the fit script prints each object duration before and after', () => {
     assert.match(fitted.stdout, /lyr_desk/);
     assert.match(fitted.stdout, /lyr_laptop/);
     assert.match(fitted.stdout, /lyr_cards/);
+    assert.match(fitted.stdout, /ink /);
+    assert.match(fitted.stdout, /fill /);
     assert.match(fitted.stdout, /px\/s/);
     assert.notEqual(readFileSync(join(dir, 'project.json'), 'utf8'), before);
 
