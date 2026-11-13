@@ -149,14 +149,27 @@ export function fillDrawingShare(timeline) {
 }
 
 /**
- * First frame each object (layer) starts drawing.
+ * First frame each object changes on screen (decision 0030 addendum, C047).
+ * A wipe, fade, or pop starts at its span in `timeline.reveals`. Its strokes
+ * are stamped at the end of that span, so they are not the on-screen start.
+ * A drawn object starts at its first stroke.
  * @param {Scene} scene
  * @param {Timeline} timeline
  */
 export function objectStartFrames(scene, timeline) {
   /** @type {Map<string, number>} */
   const first = new Map();
+  /** @type {Set<string>} */
+  const revealed = new Set();
+  for (const reveal of timeline.reveals ?? []) {
+    if (reveal.mode !== 'wipe' && reveal.mode !== 'fade' && reveal.mode !== 'pop') continue;
+    const frame = ticksToFrame(reveal.startTicks);
+    const prev = first.get(reveal.layerId);
+    if (prev === undefined || frame < prev) first.set(reveal.layerId, frame);
+    revealed.add(reveal.layerId);
+  }
   for (const s of timeline.strokes) {
+    if (revealed.has(s.layerId)) continue;
     const frame = ticksToFrame(s.startTicks);
     const prev = first.get(s.layerId);
     if (prev === undefined || frame < prev) first.set(s.layerId, frame);

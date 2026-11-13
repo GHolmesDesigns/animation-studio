@@ -32,3 +32,12 @@ Card C046: the jump gate walked every stroke in draw order, including strokes th
 
 1. **Scope.** Jumps and lifts are scored between consecutive pen strokes, the same `penStrokes` list the renderer places the pen on (decision 0021 addendum): positive duration, and not on an object revealed by a wipe, fade or pop. A project scene's wipe, fade and pop spans are attached before scoring.
 2. **Threshold unchanged.** A jump is still a move of more than 150 px with a lift under 2 frames, and the gate is still 0. A real short lift between drawn strokes is still counted.
+
+## Addendum — An object's start is its first on-screen change (C047)
+
+Date: 2026-11-13
+
+Card C047: the character-first gate read each object's start from stroke ticks. A wiped, faded, or popped layer's strokes are stamped at the end of the reveal, so the report put scene 003's background wipes at frame 15 when they appeared at frame 0. A wipe that began before the character could pass. This amends §1.
+
+1. **Start frame.** A wipe, fade, or pop object starts at the first frame of its span in `timeline.reveals`. A drawn object starts at its first stroke. Drawn objects keep that stroke start; only the three reveal modes change.
+2. **Gate unchanged.** The character's earliest object must start at or before every other object. A reveal that begins before the character fails. Thresholds are not retuned.
