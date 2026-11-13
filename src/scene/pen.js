@@ -1,14 +1,18 @@
 // @ts-check
-// Drawing pen sprite: tip placement, lift travel, and asset load (decision 0021).
+// Drawing pen sprite: tip placement, lift travel, and asset load (decisions 0021, 0034).
 //
 // One pen per render. When omitted from renderFrame, pixels match the pre-pen
 // engine. Tip, lift, and rest motion use only +, -, *, / so frames stay
-// deterministic. AN-03's hand set stays deferred.
+// deterministic. The angle stays fixed: no rotation, damping, or trigonometry.
+// A project may select a hand asset by path; the repository default stays the
+// placeholder marker. The AN-03 hand set, per-object overrides, and uploads
+// stay deferred.
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadHandAsset } from './hand-asset.js';
 import { decodePng } from './png-decode.js';
 import {
   PEN_LIFT_TICKS, assertFrame, drawnLength, frameToTicks, strokePortion,
@@ -37,9 +41,19 @@ export const DEFAULT_PEN_MANIFEST = join(DEFAULT_PEN_DIR, `${DEFAULT_PEN_ID}.jso
  *   width: number,
  *   height: number,
  *   data: Uint8Array,
+ *   pngBytes: Buffer,
  *   tipAnchor: { x: number, y: number },
  *   rest: { x: number, y: number },
  *   liftOffset: { x: number, y: number },
+ *   scale: number,
+ *   shadow: {
+ *     file: string,
+ *     sha256: string,
+ *     width: number,
+ *     height: number,
+ *     data: Uint8Array,
+ *     pngBytes: Buffer,
+ *   } | null,
  * }} PenSprite
  * @typedef {{
  *   visible: false,
@@ -124,6 +138,8 @@ export function penPlacement(timeline, frame, pen) {
  * @returns {{ ok: true, pen: PenSprite } | { ok: false, errors: PenError[] }}
  */
 export function loadPenAsset(manifestPath) {
+  const lower = manifestPath.toLowerCase();
+  if (lower.endsWith('.psd') || lower.endsWith('.png')) return loadHandAsset(manifestPath);
   if (!existsSync(manifestPath)) {
     return failed([{
       code: 'pen.missing',
@@ -201,6 +217,15 @@ export function loadPenAsset(manifestPath) {
     }]);
   }
 
+  const scale = readScale(raw.scale);
+  if (scale === null) {
+    return failed([{
+      code: 'pen.unsupported',
+      path: '/pen/scale',
+      message: 'Pen scale must be a finite number greater than 0 and at most 4.',
+    }]);
+  }
+
   return {
     ok: true,
     pen: Object.freeze({
@@ -210,9 +235,12 @@ export function loadPenAsset(manifestPath) {
       width: bitmap.width,
       height: bitmap.height,
       data: toRgba(bitmap),
+      pngBytes: bytes,
       tipAnchor: Object.freeze({ ...tip }),
       rest: Object.freeze({ ...rest }),
       liftOffset: Object.freeze({ ...liftOffset }),
+      scale,
+      shadow: null,
     }),
   };
 }
@@ -238,35 +266,71 @@ export function loadDefaultPen() {
  */
 export function compositePen(target, pen, placement) {
   if (!placement.visible) return;
-  const ox = Math.round(placement.x - pen.tipAnchor.x);
-  const oy = Math.round(placement.y - pen.tipAnchor.y);
-  const { data: src, width: bw, height: bh } = pen;
+  const scale = pen.scale ?? 1;
+  if (pen.shadow) {
+    blitSprite(target, pen.shadow, placement, pen.tipAnchor, scale);
+  }
+  blitSprite(target, pen, placement, pen.tipAnchor, scale);
+}
+
+/**
+ * @param {{ width: number, height: number, data: Uint8Array }} target
+ * @param {{ width: number, height: number, data: Uint8Array }} sprite
+ * @param {{ x: number, y: number }} placement
+ * @param {{ x: number, y: number }} tip
+ * @param {number} scale
+ */
+function blitSprite(target, sprite, placement, tip, scale) {
+  const { data: src, width: bw, height: bh } = sprite;
   const { data: dst, width: tw, height: th } = target;
+  // Scale 1 keeps the original rounding, so placeholder frames stay byte-identical.
+  if (scale === 1) {
+    const ox = Math.round(placement.x - tip.x);
+    const oy = Math.round(placement.y - tip.y);
+    for (let y = 0; y < bh; y += 1) {
+      const ty = oy + y;
+      if (ty < 0 || ty >= th) continue;
+      for (let x = 0; x < bw; x += 1) {
+        const tx = ox + x;
+        if (tx < 0 || tx >= tw) continue;
+        blendPixel(dst, src, (y * bw + x) * 4, (ty * tw + tx) * 4);
+      }
+    }
+    return;
+  }
   for (let y = 0; y < bh; y += 1) {
-    const ty = oy + y;
+    const ty = Math.round(placement.y + (y - tip.y) * scale);
     if (ty < 0 || ty >= th) continue;
     for (let x = 0; x < bw; x += 1) {
-      const tx = ox + x;
+      const tx = Math.round(placement.x + (x - tip.x) * scale);
       if (tx < 0 || tx >= tw) continue;
-      const si = (y * bw + x) * 4;
-      const a = src[si + 3];
-      if (a === 0) continue;
-      const di = (ty * tw + tx) * 4;
-      if (a === 255) {
-        dst[di] = src[si];
-        dst[di + 1] = src[si + 1];
-        dst[di + 2] = src[si + 2];
-        dst[di + 3] = 255;
-        continue;
-      }
-      const alpha = a / 255;
-      const inv = 1 - alpha;
-      dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
-      dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
-      dst[di + 2] = Math.round(src[si + 2] * alpha + dst[di + 2] * inv);
-      dst[di + 3] = 255;
+      blendPixel(dst, src, (y * bw + x) * 4, (ty * tw + tx) * 4);
     }
   }
+}
+
+/**
+ * @param {Uint8Array} dst
+ * @param {Uint8Array} src
+ * @param {number} si
+ * @param {number} di
+ */
+function blendPixel(dst, src, si, di) {
+  const a = src[si + 3];
+  if (a === 0) return;
+  if (a === 255) {
+    dst[di] = src[si];
+    dst[di + 1] = src[si + 1];
+    dst[di + 2] = src[si + 2];
+    dst[di + 3] = 255;
+    return;
+  }
+  const alpha = a / 255;
+  const inv = 1 - alpha;
+  dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
+  dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
+  dst[di + 2] = Math.round(src[si + 2] * alpha + dst[di + 2] * inv);
+  dst[di + 3] = 255;
 }
 
 /**
@@ -278,6 +342,13 @@ function strokePoint(stroke, length) {
   const portion = strokePortion(stroke, length);
   const tip = portion[portion.length - 1];
   return [tip[0], tip[1]];
+}
+
+/** Missing scale is 1, which is the placeholder pen. @param {unknown} value */
+function readScale(value) {
+  if (value === undefined) return 1;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 4) return null;
+  return value;
 }
 
 /** @param {unknown} value @returns {{ x: number, y: number } | null} */

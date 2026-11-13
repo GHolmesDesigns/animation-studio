@@ -1,8 +1,9 @@
 // @ts-check
-// Forward migrations for frozen render snapshots (decision 0010 / 0021).
+// Forward migrations for frozen render snapshots (decisions 0010, 0021, 0034).
 //
 // Snapshot schema is separate from the editable project. v1 freezes had no pen
-// pin; v2 adds `pen` and `inputIdentities.penSha256`.
+// pin; v2 adds `pen` and `inputIdentities.penSha256`. v3 adds pen scale and an
+// optional shadow pin. Existing pens migrate with scale 1 and no shadow.
 
 import { SNAPSHOT_SCHEMA_VERSION } from './snapshot-schema.js';
 
@@ -29,6 +30,16 @@ export const SNAPSHOT_MIGRATIONS = Object.freeze({
       pen: null,
       inputIdentities: identities,
     };
+  },
+  /**
+   * Schema 3 pins render scale and an optional shadow. Older pens draw at scale 1.
+   * @param {Record<string, unknown>} doc
+   */
+  3: (doc) => {
+    const pen = isObject(doc.pen)
+      ? { ...doc.pen, scale: 1, shadowFile: null, shadowSha256: null }
+      : doc.pen;
+    return { ...doc, schemaVersion: 3, pen };
   },
 });
 

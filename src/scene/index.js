@@ -43,6 +43,9 @@ export {
 export { assembleScene } from './assemble-scene.js';
 export { parseDrawNumber, splitByDrawNumber, DRAW_NUMBER_MAX } from './draw-order.js';
 export { checkArtworkIntake, INTAKE_SSIM_MIN } from './artwork-intake.js';
+export {
+  loadHandAsset, assessHandAsset, HAND_RENDER_SCALE, HAND_HEIGHT_SHARE_MIN, HAND_HEIGHT_SHARE_MAX,
+} from './hand-asset.js';
 export { meanSsim } from './ssim.js';
 export { analyzeLineArt, LINE_ART } from './line-art.js';
 export { StrokeEditor } from './stroke-editor.js';
