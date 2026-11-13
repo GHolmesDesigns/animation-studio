@@ -6,8 +6,10 @@
 // of the object's drawing ticks; near-white fills and paths that uncover no
 // new visible pixels take none. The compressed fit scales lifts with the
 // window and may shrink them to zero. The paced fit keeps a tip-speed ceiling,
-// real lifts, a 30–65% drawing band, and a finished-picture hold. Nothing here
-// reads a clock.
+// real lifts between contours, a 30–65% drawing band, and a finished-picture
+// hold. Its minimum is ink and shading only: a fill sweep adds neither travel
+// nor a lift, and the 25% fill cap spends only time left after that minimum.
+// Nothing here reads a clock.
 
 import {
   PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
@@ -406,7 +408,19 @@ export function pacedStrokeMinimumTicks(lengthPx) {
 }
 
 /**
+ * Ink or shading that still takes pen time. Fill sweeps, near-white fills,
+ * and redundant paths are not contours, so they add no paced minimum.
+ * @param {StrokeShareInput} stroke
+ */
+function isPacedContour(stroke) {
+  return stroke.zeroTime !== true && stroke.pass !== 'fill';
+}
+
+/**
  * Per-stroke and per-gap minimums for a paced sequence.
+ * A fill sweep adds neither travel nor a lift. The minimum is the contour
+ * strokes at the pace ceiling, with one real lift between consecutive contours
+ * (fills and zero-time paths in between are skipped).
  * @param {ReadonlyArray<StrokeShareInput>} strokes
  * @returns {{
  *   strokeMins: number[],
@@ -418,16 +432,17 @@ export function pacedSequenceMinimums(strokes) {
   const n = strokes.length;
   /** @type {number[]} */
   const strokeMins = strokes.map((stroke) => (
-    stroke.zeroTime ? 0 : pacedStrokeMinimumTicks(stroke.lengthPx)
+    isPacedContour(stroke) ? pacedStrokeMinimumTicks(stroke.lengthPx) : 0
   ));
   /** @type {number[]} */
-  const liftMins = [];
-  for (let i = 0; i < n - 1; i += 1) {
-    const from = strokes[i];
-    const to = strokes[i + 1];
-    // Skip lifts into or out of a zero-time stroke that shares a point with its
-    // neighbour only when both ends are known; otherwise keep the geometry rule.
-    liftMins.push(pacedLiftTicks(from.end, to.start));
+  const liftMins = new Array(Math.max(0, n - 1)).fill(0);
+  let previous = -1;
+  for (let i = 0; i < n; i += 1) {
+    if (!isPacedContour(strokes[i])) continue;
+    if (previous >= 0) {
+      liftMins[i - 1] = pacedLiftTicks(strokes[previous].end, strokes[i].start);
+    }
+    previous = i;
   }
   const minimumTicks = strokeMins.reduce((sum, ticks) => sum + ticks, 0)
     + liftMins.reduce((sum, ticks) => sum + ticks, 0);
@@ -435,8 +450,51 @@ export function pacedSequenceMinimums(strokes) {
 }
 
 /**
- * Per-object ink length and seconds needed at the pace ceiling (including the
- * lift that precedes the object's first stroke when it follows another object).
+ * Spare ticks after the ink minimum. Fills take at most FILL_TIME_CAP of the
+ * stroke drawing time, and only from this spare pool, so the cap never raises
+ * the minimum. With no contours, fills share the spare (there is no ink to
+ * protect). Zero-time strokes stay at zero.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @param {ReadonlyArray<number>} strokeMins
+ * @param {number} extra
+ * @returns {number[]}
+ */
+function pacedSpareTicks(strokes, strokeMins, extra) {
+  const n = strokes.length;
+  /** @type {number[]} */
+  const extras = new Array(n).fill(0);
+  if (extra <= 0) return extras;
+  /** @type {number[]} */
+  const contourIdx = [];
+  /** @type {number[]} */
+  const fillIdx = [];
+  for (let i = 0; i < n; i += 1) {
+    if (strokes[i].zeroTime) continue;
+    if (strokes[i].pass === 'fill') fillIdx.push(i);
+    else contourIdx.push(i);
+  }
+  if (contourIdx.length === 0) {
+    if (fillIdx.length === 0) return extras;
+    const parts = apportion(fillIdx.map((i) => strokes[i].lengthPx), extra);
+    fillIdx.forEach((i, k) => { extras[i] = parts[k]; });
+    return extras;
+  }
+  const strokeTotal = strokeMins.reduce((sum, ticks) => sum + ticks, 0) + extra;
+  let fillBudget = fillIdx.length === 0 ? 0 : Math.floor(FILL_TIME_CAP * strokeTotal);
+  if (fillBudget > extra) fillBudget = extra;
+  const contourParts = apportion(contourIdx.map((i) => strokes[i].lengthPx), extra - fillBudget);
+  contourIdx.forEach((i, k) => { extras[i] = contourParts[k]; });
+  if (fillBudget > 0) {
+    const fillParts = apportion(fillIdx.map((i) => strokes[i].lengthPx), fillBudget);
+    fillIdx.forEach((i, k) => { extras[i] = fillParts[k]; });
+  }
+  return extras;
+}
+
+/**
+ * Per-object contour length and seconds needed at the pace ceiling (including
+ * the lift that precedes the object's first contour when it follows another).
+ * Fill sweeps are omitted: they do not raise the paced minimum.
  * @param {ReadonlyArray<StrokeShareInput>} strokes
  * @returns {PacedObjectNeed[]}
  */
@@ -452,7 +510,7 @@ export function pacedObjectNeeds(strokes) {
       entry = { lengthPx: 0, minimumTicks: 0 };
       byLayer.set(layerId, entry);
     }
-    if (!stroke.zeroTime) entry.lengthPx += stroke.lengthPx;
+    if (isPacedContour(stroke)) entry.lengthPx += stroke.lengthPx;
     entry.minimumTicks += strokeMins[i];
     // Attribute the preceding lift to the stroke that starts after it (internal
     // or between objects).
@@ -467,9 +525,11 @@ export function pacedObjectNeeds(strokes) {
 }
 
 /**
- * Place strokes inside `durationTicks` at or under the pace ceiling with real lifts.
- * Extra time beyond the minimum slows live strokes (length × pass weight); lifts
- * stay at their travel minimums.
+ * Place strokes inside `durationTicks` at or under the pace ceiling with real lifts
+ * between contours. Extra time beyond the ink minimum slows contours, and fills
+ * take at most FILL_TIME_CAP of the stroke drawing time from that spare. Lifts
+ * stay at their travel minimums. A budget equal to the minimum leaves fills at
+ * zero ticks.
  *
  * @param {ReadonlyArray<StrokeShareInput>} strokes
  * @param {number} durationTicks
@@ -490,23 +550,12 @@ export function schedulePacedDrawing(strokes, durationTicks) {
   }
 
   const extra = durationTicks - minimumTicks;
-  const weights = strokeShareWeights(strokes);
-  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
-  /** @type {number[]} */
-  let extras;
-  if (extra === 0) {
-    extras = new Array(n).fill(0);
-  } else if (weightSum > 0) {
-    extras = apportion(weights, extra);
-  } else {
-    // No live strokes to slow: keep zero-time spans and pad after the last lift
-    // by stretching the final lift (or a trailing gap encoded as a zero span).
-    extras = new Array(n).fill(0);
-  }
+  const extras = pacedSpareTicks(strokes, strokeMins, extra);
   const strokeTicks = strokeMins.map((min, i) => min + extras[i]);
-  // When there were no live weights, put leftover ticks after the sequence by
-  // extending the last stroke's end without drawing (zero-time already ended).
-  let leftover = weightSum > 0 ? 0 : extra;
+  // No live contour or fill: keep zero-time spans and park leftover ticks on
+  // the last stroke so the sequence still ends on the budget.
+  const assigned = extras.reduce((sum, ticks) => sum + ticks, 0);
+  let leftover = extra - assigned;
 
   /** @type {Array<{ startTicks: number, endTicks: number }>} */
   const spans = [];
