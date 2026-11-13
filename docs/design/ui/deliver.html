@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Deliver — Animation Studio reference layout</title>
+  <link rel="stylesheet" href="comps.css">
+</head>
+<body>
+  <div class="editor deliver">
+    <header class="topbar">
+      <div class="cluster">
+        <a href="workspace-home.html" aria-label="Workspace home">
+          <img src="../system/logo-icon.svg" width="32" height="32" alt="">
+        </a>
+        <p class="project">Week one lesson</p>
+        <p class="save">Saved</p>
+      </div>
+      <nav class="modes" aria-label="Editor">
+        <a href="compose.html">Compose</a>
+        <a href="animate.html">Animate</a>
+        <a href="deliver.html" aria-current="page">Deliver</a>
+      </nav>
+      <div class="cluster">
+        <span class="caption">Preflight clear for 1080p30</span>
+      </div>
+    </header>
+    <main class="deliver-body">
+      <section class="panel" aria-labelledby="preflight-heading">
+        <h2 id="preflight-heading">Preflight</h2>
+        <ul class="list">
+          <li>Narration <span class="chip ready">Ready</span></li>
+          <li>1080p30 frame <span class="chip ready">Ready</span></li>
+          <li>4K frame <span class="chip">Later</span></li>
+          <li>Multi-aspect <span class="chip">Later</span></li>
+        </ul>
+      </section>
+      <section class="panel" aria-labelledby="matrix-heading">
+        <h2 id="matrix-heading">Output</h2>
+        <table class="matrix">
+          <caption class="caption">Format, resolution, and language</caption>
+          <thead>
+            <tr>
+              <th>Format</th>
+              <th>Resolution</th>
+              <th>Language</th>
+              <th>State</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>MP4</td>
+              <td>1080p30</td>
+              <td>English</td>
+              <td>Today</td>
+            </tr>
+            <tr>
+              <td>MP4</td>
+              <td>4K</td>
+              <td>English</td>
+              <td>Later</td>
+            </tr>
+            <tr>
+              <td>Other</td>
+              <td>1080p30</td>
+              <td>English</td>
+              <td>Later</td>
+            </tr>
+            <tr>
+              <td>MP4</td>
+              <td>Multi-aspect</td>
+              <td>English</td>
+              <td>Later</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="panel" aria-labelledby="queue-heading">
+        <h2 id="queue-heading">Queue</h2>
+        <p class="field"><span>Week one lesson</span><span>1080p30 MP4</span></p>
+        <div class="meter" role="img" aria-label="Export progress 40 percent"><span></span></div>
+        <h3>Artifacts</h3>
+        <ul class="list">
+          <li>week-one-lesson.mp4 <span class="caption">1080p30</span></li>
+        </ul>
+        <p class="caption">Share links are a later stage. No address is shown here.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Workspace home — Animation Studio reference layout</title>
+  <link rel="stylesheet" href="comps.css">
+</head>
+<body>
+  <div class="stage">
+    <aside class="rail">
+      <div class="brand">
+        <img src="../system/logo-icon.svg" width="40" height="40" alt="">
+        <p class="wordmark"><strong>Animation</strong> <span>Studio</span></p>
+      </div>
+      <nav class="nav" aria-label="Workspace">
+        <a href="workspace-home.html" aria-current="page">Projects</a>
+        <a href="workspace-home.html">Templates</a>
+        <a href="workspace-home.html">Library</a>
+        <a href="workspace-home.html">Brand kits</a>
+        <a href="deliver.html">Renders</a>
+        <a href="workspace-home.html">Settings</a>
+      </nav>
+    </aside>
+    <main class="home-main">
+      <header class="home-bar">
+        <h1>Workspace</h1>
+        <a class="button" href="compose.html">New project</a>
+      </header>
+      <section aria-labelledby="projects-heading">
+        <div class="section-head">
+          <h2 id="projects-heading">Projects</h2>
+        </div>
+        <div class="grid" style="margin-top: 16px">
+          <article class="card">
+            <div class="thumb" aria-hidden="true">
+              <svg viewBox="0 0 160 90" width="160" height="90">
+                <rect x="18" y="16" width="86" height="58" fill="none" stroke="#6C3BFF" stroke-width="4"></rect>
+                <polygon points="62,32 62,58 86,45" fill="#6C3BFF"></polygon>
+              </svg>
+            </div>
+            <h3>Week one lesson</h3>
+            <p class="meta"><span>3 scenes</span><span class="chip ready">Ready</span></p>
+          </article>
+          <article class="card">
+            <div class="thumb" aria-hidden="true">
+              <svg viewBox="0 0 160 90" width="160" height="90">
+                <path d="M24 64 C40 20 70 20 86 64" fill="none" stroke="#141820" stroke-width="4"></path>
+                <circle cx="112" cy="40" r="16" fill="none" stroke="#141820" stroke-width="4"></circle>
+              </svg>
+            </div>
+            <h3>Marker practice</h3>
+            <p class="meta"><span>1 scene</span><span class="chip">Draft</span></p>
+          </article>
+          <article class="card">
+            <div class="thumb" aria-hidden="true">
+              <svg viewBox="0 0 160 90" width="160" height="90">
+                <rect x="28" y="22" width="104" height="46" fill="none" stroke="#141820" stroke-width="4"></rect>
+                <path d="M28 40 H132" stroke="#6C3BFF" stroke-width="4"></path>
+              </svg>
+            </div>
+            <h3>Studio tour</h3>
+            <p class="meta"><span>5 scenes</span><span class="chip">In review</span></p>
+          </article>
+        </div>
+      </section>
+      <section aria-labelledby="renders-heading">
+        <h2 id="renders-heading">Recent renders</h2>
+        <div class="strip" style="margin-top: 16px">
+          <article>
+            <strong>Week one lesson</strong>
+            <span class="caption">1080p30 MP4 · English</span>
+          </article>
+          <article>
+            <strong>Marker practice</strong>
+            <span class="caption">Not exported</span>
+          </article>
+          <article>
+            <strong>Studio tour</strong>
+            <span class="caption">Waiting on review</span>
+          </article>
+          <article>
+            <strong>4K and other formats</strong>
+            <span class="caption">Later stage</span>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
