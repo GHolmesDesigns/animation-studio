@@ -65,3 +65,12 @@ Card C036: decision 0024 §3 packs drawing across the whole narration window, so
 4. **Finished-picture hold.** After the last stroke, the scene duration still reaches the end of the window (plus the scene's end hold), so the finished frame holds until the next cue.
 5. **Compressed fit kept.** `fitSceneDrawWindow(..., { mode: 'compressed' })` and `--fit compressed` keep the decision 0024 §3 whole-window pack and produce the same ticks as before this addendum. The default scene fit is paced.
 6. **Unchanged.** Path order, draw order, stacking, C035/C041 zero-time rules when a duration or fit is applied, and preview/export reading the same resolved timeline stay as in §1–§4.
+
+## Addendum — Reopen a paced hold that starts mid-frame (C044)
+
+Date: 2026-11-13
+
+A paced fit ends the last stroke between frames and then sets the scene duration to the frame-aligned end of the narration window (§4 above). Reopen was still requiring the gap between that stroke and the duration to be a whole number of frames, so the filled Week 1 project could not be opened after save.
+
+1. **Scene duration stays on a frame.** `timelineFromAuthored` accepts the document when `durationTicks` is a non-negative multiple of one frame and is not earlier than the last stroke. The gap after a mid-frame stroke does not have to be a whole frame.
+2. **A duration that is not a whole frame is refused** with `timing.invalid`. Preview and export keep an integer frame count.

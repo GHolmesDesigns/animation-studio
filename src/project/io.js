@@ -156,8 +156,7 @@ export function saveProject(directory, project) {
       mkdirSync(sceneDir, { recursive: true });
       copySceneAssets(entry.scene, sceneDir);
       const manifest = sceneToManifest(entry.scene);
-      // Compact JSON: pretty-indent pushes filled scene 005 over the 1 MiB limit
-      // (decision 0027 / C033). project.json stays pretty-printed below.
+      // Compact JSON, same encoding as assemble (decision 0027).
       const manifestText = `${JSON.stringify(manifest)}\n`;
       writeFileSync(join(sceneDir, MANIFEST_FILE), manifestText, 'utf8');
       const manifestSha256 = createHash('sha256').update(manifestText).digest('hex');
@@ -236,7 +235,10 @@ export function saveProject(directory, project) {
     const schemaErrors = validateProjectDocument(document);
     if (schemaErrors.length > 0) return failed(schemaErrors);
 
-    writeFileSync(join(root, PROJECT_FILE), `${JSON.stringify(document, null, 2)}\n`, 'utf8');
+    // Compact JSON, same encoding as assembled handoffs (decision 0028).
+    // Pretty-indent of the approved path copy pushes a filled Week 1 project
+    // over the 4 MiB ceiling. Load still accepts a pretty-printed document.
+    writeFileSync(join(root, PROJECT_FILE), `${JSON.stringify(document)}\n`, 'utf8');
   } catch (e) {
     return failed([{ code: 'project.unwritable', path: '', message: `Could not write the project: ${/** @type {Error} */ (e).message}` }]);
   }
@@ -280,16 +282,23 @@ export function loadProject(directory) {
   } catch {
     return failed([{ code: 'project.unreadable', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} could not be read.` }]);
   }
-  if (raw.byteLength > PROJECT_LIMITS.documentBytes) {
-    return failed([{ code: 'limit.exceeded', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} is larger than ${PROJECT_LIMITS.documentBytes} bytes.` }]);
-  }
-
+  // The ceiling is the compact document (decision 0028). A previously saved
+  // pretty-printed file can sit over 4 MiB while its compact form does not.
   /** @type {unknown} */
   let parsed;
   try {
     parsed = JSON.parse(raw.toString('utf8'));
   } catch (e) {
+    if (raw.byteLength > PROJECT_LIMITS.documentBytes) {
+      return failed([{ code: 'limit.exceeded', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} is larger than ${PROJECT_LIMITS.documentBytes} bytes.` }]);
+    }
     return failed([{ code: 'project.invalid-json', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} is not valid JSON: ${/** @type {Error} */ (e).message}` }]);
+  }
+  if (raw.byteLength > PROJECT_LIMITS.documentBytes) {
+    const compactBytes = Buffer.byteLength(`${JSON.stringify(parsed)}\n`);
+    if (compactBytes > PROJECT_LIMITS.documentBytes) {
+      return failed([{ code: 'limit.exceeded', path: `/${PROJECT_FILE}`, message: `${PROJECT_FILE} is larger than ${PROJECT_LIMITS.documentBytes} bytes.` }]);
+    }
   }
 
   const schemaErrors = validateProjectDocument(parsed);
