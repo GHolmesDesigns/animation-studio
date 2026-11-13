@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Compose — Animation Studio reference layout</title>
+  <link rel="stylesheet" href="comps.css">
+</head>
+<body>
+  <div class="editor">
+    <header class="topbar">
+      <div class="cluster">
+        <a href="workspace-home.html" aria-label="Workspace home">
+          <img src="../system/logo-icon.svg" width="32" height="32" alt="">
+        </a>
+        <p class="project">Week one lesson</p>
+        <p class="save">Saved</p>
+      </div>
+      <nav class="modes" aria-label="Editor">
+        <a href="compose.html" aria-current="page">Compose</a>
+        <a href="animate.html">Animate</a>
+        <a href="deliver.html">Deliver</a>
+      </nav>
+      <div class="cluster">
+        <span class="pill">Undo</span>
+        <span class="pill">Redo</span>
+        <a class="button quiet" href="animate.html">Preview</a>
+      </div>
+    </header>
+    <aside class="dock" aria-label="Dock">
+      <div class="tabs" aria-label="Dock tabs">
+        <span>Assets</span>
+        <span>Text</span>
+        <span>AI</span>
+        <span>Uploads</span>
+        <span aria-current="true">Layers</span>
+      </div>
+      <ul class="list">
+        <li aria-current="true">Title card</li>
+        <li>Frame</li>
+        <li>Play symbol</li>
+        <li>Caption</li>
+      </ul>
+      <p class="caption">The AI tab is a later stage. This layout only reserves its place.</p>
+    </aside>
+    <main class="canvas">
+      <div class="row">
+        <span class="pill" aria-current="true">16:9</span>
+        <span class="pill">1:1</span>
+        <span class="pill">9:16</span>
+        <span class="caption">Other aspects are a later stage</span>
+      </div>
+      <div class="frame">
+        <svg viewBox="0 0 640 360" role="img" aria-label="Canvas with a title frame and play symbol">
+          <rect x="48" y="40" width="420" height="250" fill="none" stroke="#141820" stroke-width="6"></rect>
+          <rect x="78" y="70" width="300" height="180" fill="#6C3BFF"></rect>
+          <polygon points="188,120 188,200 268,160" fill="#FFFFFF"></polygon>
+          <text x="400" y="330" fill="#141820" font-family="Arial, sans-serif" font-size="28">Week one</text>
+        </svg>
+      </div>
+      <p class="caption">Zoom 100%</p>
+    </main>
+    <aside class="inspector" aria-label="Inspector">
+      <h2>Inspector</h2>
+      <section>
+        <h3>Arrange</h3>
+        <p class="field"><span>X</span><span>120</span></p>
+        <p class="field"><span>Y</span><span>80</span></p>
+      </section>
+      <section>
+        <h3>Style</h3>
+        <p class="field"><span>Fill</span><span>Studio Violet</span></p>
+      </section>
+      <section>
+        <h3>Animate</h3>
+        <p class="field"><span>Draw</span><span>In order</span></p>
+      </section>
+      <section>
+        <h3>Scene</h3>
+        <p class="field"><span>Name</span><span>Open</span></p>
+        <p class="field"><span>Length</span><span>6 s</span></p>
+      </section>
+    </aside>
+    <footer class="timeline" aria-label="Timeline">
+      <div class="row">
+        <span class="pill" aria-current="true">Simple</span>
+        <span class="pill">Pro</span>
+        <span class="caption">Pro timeline is a later stage</span>
+      </div>
+      <div class="scenes">
+        <div class="scene" aria-current="true">Open · 6 s</div>
+        <div class="scene">Draw · 8 s</div>
+        <div class="scene">Hold · 4 s</div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

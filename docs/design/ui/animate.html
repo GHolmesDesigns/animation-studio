@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Animate — Animation Studio reference layout</title>
+  <link rel="stylesheet" href="comps.css">
+</head>
+<body>
+  <div class="editor animate">
+    <header class="topbar">
+      <div class="cluster">
+        <a href="workspace-home.html" aria-label="Workspace home">
+          <img src="../system/logo-icon.svg" width="32" height="32" alt="">
+        </a>
+        <p class="project">Week one lesson</p>
+        <p class="save">Saved</p>
+      </div>
+      <nav class="modes" aria-label="Editor">
+        <a href="compose.html">Compose</a>
+        <a href="animate.html" aria-current="page">Animate</a>
+        <a href="deliver.html">Deliver</a>
+      </nav>
+      <div class="cluster">
+        <span class="pill">Undo</span>
+        <span class="pill">Redo</span>
+        <span class="button">Play</span>
+      </div>
+    </header>
+    <aside class="dock" aria-label="Stroke editor">
+      <h2>Strokes</h2>
+      <div class="passes" aria-label="Passes">
+        <span aria-current="true">Ink</span>
+        <span>Fill</span>
+        <span>Shading</span>
+      </div>
+      <ul class="list">
+        <li aria-current="true">01 Frame</li>
+        <li>02 Play symbol</li>
+        <li>03 Title</li>
+      </ul>
+      <p class="field"><span>Direction</span><span>Forward</span></p>
+      <p class="caption">Stroke editor is a later stage. This layout shows the list, passes, and direction control.</p>
+    </aside>
+    <main class="canvas">
+      <h2>Scrub preview</h2>
+      <div class="frame">
+        <svg viewBox="0 0 640 360" role="img" aria-label="Preview of the frame drawing on">
+          <rect x="70" y="48" width="500" height="250" fill="none" stroke="#141820" stroke-width="8"></rect>
+          <path d="M70 48 H320" fill="none" stroke="#6C3BFF" stroke-width="8"></path>
+        </svg>
+      </div>
+      <div class="row">
+        <span class="pill">Step back</span>
+        <span class="button">Play</span>
+        <span class="pill">Step forward</span>
+        <span class="caption">Frame 42</span>
+      </div>
+    </main>
+    <footer class="timeline" aria-label="Pro timeline">
+      <p class="caption">Tracks for the scene, the object, voice, and music. Pro timeline is a later stage.</p>
+      <div class="lanes">
+        <span class="caption">Scene</span>
+        <div class="lane"><div class="bar mid"></div></div>
+        <span class="caption">Object</span>
+        <div class="lane"><div class="bar short"></div></div>
+        <span class="caption">Voice</span>
+        <div class="lane"><div class="bar mid"></div></div>
+        <span class="caption">Music</span>
+        <div class="lane"><div class="bar" style="width: 88%"></div></div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
