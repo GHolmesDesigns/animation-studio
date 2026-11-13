@@ -35,3 +35,13 @@ Card C043: fill dabs were scheduled as pen travel, and each background wipe took
 1. **Ink minimum.** In the paced fit, the minimum that can refuse the scene is contour travel (ink and shading) at the pace ceiling plus the real lifts between contours. A fill sweep adds neither travel nor a lift. C035's fill cap spends only spare time after that minimum, and it is still at most 25% of the object's stroke drawing time. When there is no spare time the fit accepts and those fills take zero ticks. The final frame is unchanged.
 2. **One wipe interval.** Every wipe in the fit starts together. The interval is the longest wipe, not the sum. A wipe on its own still lasts its own duration. The interval is not added to the pen's 65% minimum. Pen-down time stays within 65% of the window. Pen-down time plus that interval still leaves at least 2 s of hold; if the 30% floor would spend that hold, the pen finishes sooner and the hold stays. Fade and pop are unchanged.
 3. **Unchanged.** Path order, draw order, stacking, fill geometry, the default 15-frame wipe, objects with `drawDurationTicks: null`, and the rule that the pen stays off during a wipe stay as they are. The fit script prints each object's ink time, fill time, and whether it drew or wiped.
+
+## Addendum — Short hops lift for one frame (C048)
+
+Date: 2026-11-13
+
+Card C048: every gap over 8 px took at least 2 frames, so the short hops between ink contours held the hand on the low part of scene 003. This amends §5 and the 2-frame floor in decision 0024 (C036 §3).
+
+1. **Short hops.** A move of more than `PACED_CHAIN_DISTANCE_PX` (8 px) and at most `PACED_SHORT_HOP_PX` (150 px) lifts for its travel time at the pace ceiling, and at least 1 frame. A move over 150 px still lifts for at least `PACED_MIN_LIFT_FRAMES` (2), which is what the jump gate requires, or longer when the pace ceiling needs it. A start within 8 px still chains with no lift.
+2. **Every paced fit.** The same floors apply wherever the paced fit lifts between contours. The gap after a wipe, fade, or pop, before the next drawn object, stays at least `PACED_MIN_LIFT_TICKS`. Objects with `drawDurationTicks: null` are unchanged.
+3. **Unchanged.** The 65% refusal, the 2 s hold, the 25% fill cap, path order, and the jump threshold stay as they are.

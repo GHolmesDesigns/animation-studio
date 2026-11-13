@@ -52,6 +52,11 @@ function stringify(value, floatDigits) {
  *     longestStallSeconds: number,
  *     handOnScreenShare: number,
  *     speedSource: string,
+ *     handByObject?: Array<{
+ *       name: string,
+ *       handFrames: number,
+ *       medianHandHeightShare: number | null,
+ *     }>,
  *   }>,
  * }} report
  */
@@ -85,6 +90,18 @@ export function formatMarkdown(report) {
       const value = formatValue(g.value, g.unit);
       const note = g.note ? ` (${g.note})` : '';
       lines.push(`| ${g.label} | ${value}${note} | ${cap(g.result)} | ${/** @type {{ card?: string }} */ (g).card ?? ''} |`);
+    }
+    const hands = scene.handByObject ?? [];
+    if (hands.length > 0) {
+      lines.push('');
+      lines.push('| Object | Hand frames | Median hand height |');
+      lines.push('| --- | ---: | ---: |');
+      for (const object of hands) {
+        const height = object.medianHandHeightShare === null
+          ? '—'
+          : pct(object.medianHandHeightShare);
+        lines.push(`| ${object.name} | ${object.handFrames} | ${height} |`);
+      }
     }
     lines.push('');
   }

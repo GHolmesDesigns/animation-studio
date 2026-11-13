@@ -9,7 +9,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
-  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, TICKS_PER_FRAME, TICKS_PER_SECOND,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, PACED_SHORT_HOP_PX,
+  TICKS_PER_FRAME, TICKS_PER_SECOND,
   importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
 } from '../scene/index.js';
 import { encodePng } from '../scene/testing/png-encode.js';
@@ -836,6 +837,10 @@ test('paced fit finishes inside the 30–65% band and holds the finished picture
   assert.ok(last <= drawingTicks + TICKS_PER_FRAME, `last ${last} drawing ${drawingTicks}`);
   assert.equal(entry.timing.durationTicks, windowTicks);
   assert.ok(entry.timing.durationTicks - last >= windowTicks - drawingTicks - TICKS_PER_FRAME);
+  assert.ok(
+    entry.timing.durationTicks - last >= 2 * TICKS_PER_SECOND,
+    `hold ticks ${entry.timing.durationTicks - last}`,
+  );
 });
 
 test('paced fit keeps tip speed at or under the pace ceiling and lifts distant strokes for 2+ frames', () => {
@@ -866,19 +871,44 @@ test('paced fit keeps tip speed at or under the pace ceiling and lifts distant s
     );
     const jumps = liftAndJumpMetrics(timeline);
     assert.equal(jumps.jumps.length, 0);
-    const longGap = jumps.lifts.find((lift) => lift.jumpPx > PACED_CHAIN_DISTANCE_PX);
-    assert.ok(longGap);
+    const longGap = jumps.lifts.find((lift) => lift.jumpPx > PACED_SHORT_HOP_PX);
+    assert.ok(longGap, 'the fixture move should be longer than a short hop');
     assert.ok(longGap.liftFrames >= PACED_MIN_LIFT_FRAMES, `lift ${longGap.liftFrames}`);
   } finally {
     cleanup(dir);
   }
 });
 
+test('a 100 px hop lifts for one frame, a 200 px move lifts for at least two, and 8 px still chains', () => {
+  assert.equal(pacedLiftTicks([0, 0], [PACED_CHAIN_DISTANCE_PX, 0]), 0);
+  const travel100 = Math.ceil((100 * TICKS_PER_SECOND) / PACE_CEILING_PX_PER_SECOND);
+  assert.ok(travel100 < TICKS_PER_FRAME, `100 px travel ${travel100} ticks`);
+  assert.equal(pacedLiftTicks([0, 0], [100, 0]), Math.max(TICKS_PER_FRAME, travel100));
+  assert.equal(pacedLiftTicks([0, 0], [100, 0]), TICKS_PER_FRAME);
+  assert.equal(pacedLiftTicks([0, 0], [PACED_SHORT_HOP_PX, 0]), TICKS_PER_FRAME);
+  assert.ok(pacedLiftTicks([0, 0], [200, 0]) >= PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME);
+  assert.ok(pacedLiftTicks([0, 0], [PACED_SHORT_HOP_PX + 0.1, 0]) >= PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME);
+
+  const hop = schedulePacedDrawing([
+    { lengthPx: 10, pass: 'ink', start: [0, 0], end: [10, 0] },
+    { lengthPx: 10, pass: 'ink', start: [110, 0], end: [120, 0] },
+  ], 200);
+  assert.equal(hop.ok, true);
+  if (hop.ok) assert.equal(hop.liftTicks[0], TICKS_PER_FRAME);
+
+  const far = schedulePacedDrawing([
+    { lengthPx: 10, pass: 'ink', start: [0, 0], end: [10, 0] },
+    { lengthPx: 10, pass: 'ink', start: [210, 0], end: [220, 0] },
+  ], 400);
+  assert.equal(far.ok, true);
+  if (far.ok) assert.ok(far.liftTicks[0] >= PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME);
+});
+
 test('nearby stroke starts chain with no lift under the paced rule', () => {
   assert.equal(pacedLiftTicks([0, 0], [PACED_CHAIN_DISTANCE_PX, 0]), 0);
   assert.equal(
     pacedLiftTicks([0, 0], [PACED_CHAIN_DISTANCE_PX + 0.1, 0]),
-    PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME,
+    TICKS_PER_FRAME,
   );
   const scheduled = schedulePacedDrawing([
     {

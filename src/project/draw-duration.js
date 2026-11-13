@@ -9,17 +9,20 @@
 // real lifts between contours, a 30–65% drawing band, and a finished-picture
 // hold. Its minimum is ink and shading only: a fill sweep adds neither travel
 // nor a lift, and the 25% fill cap spends only time left after that minimum.
+// Hops of at most 150 px lift for one frame; longer moves keep two (C048).
 // Nothing here reads a clock.
 
 import {
   PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
-  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_TICKS,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_TICKS, PACED_SHORT_HOP_MIN_LIFT_TICKS,
+  PACED_SHORT_HOP_PX,
   PEN_LIFT_TICKS, PEN_SPEED_PX_PER_SECOND, TICKS_PER_FRAME, TICKS_PER_SECOND,
 } from '../scene/timeline.js';
 
 export {
   PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
-  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_TICKS,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_TICKS, PACED_SHORT_HOP_MIN_LIFT_TICKS,
+  PACED_SHORT_HOP_PX,
 };
 
 /** Ink (and shading) pass weight when a duration is set (PRD §10.5). */
@@ -385,8 +388,10 @@ export function pointDistance(a, b) {
 }
 
 /**
- * Lift ticks between two strokes for the paced fit. Nearby starts chain with
- * no lift; farther starts get at least two frames and travel at the pace ceiling.
+ * Lift ticks between two strokes for the paced fit. Starts within the chain
+ * distance have no lift. Hops of at most PACED_SHORT_HOP_PX lift for their
+ * travel time at the pace ceiling, and at least one frame. Longer moves keep
+ * at least two frames, which is what the jump gate requires (C048).
  * @param {readonly [number, number] | undefined} fromEnd
  * @param {readonly [number, number] | undefined} toStart
  */
@@ -395,7 +400,10 @@ export function pacedLiftTicks(fromEnd, toStart) {
   const dist = pointDistance(fromEnd, toStart);
   if (dist <= PACED_CHAIN_DISTANCE_PX) return 0;
   const travel = Math.ceil((dist * TICKS_PER_SECOND) / PACE_CEILING_PX_PER_SECOND);
-  return Math.max(PACED_MIN_LIFT_TICKS, travel);
+  const floor = dist <= PACED_SHORT_HOP_PX
+    ? PACED_SHORT_HOP_MIN_LIFT_TICKS
+    : PACED_MIN_LIFT_TICKS;
+  return Math.max(floor, travel);
 }
 
 /**

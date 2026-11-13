@@ -3,7 +3,7 @@
 This folder contains the fixed inputs and review records for the first Animation Studio production pilot.
 
 - [`baseline-manifest.md`](baseline-manifest.md) identifies the selected source segment, artwork, narration, cue points, revision brief, reviewer, reusable tools, and gates.
-- [`comparison-scorecard.md`](comparison-scorecard.md) is the rubric, time log, linked outputs, and evaluation results for comparing the current workflow with the pilot workflow (C029 matched-revision **Pass**, decision 0029; C040 Wave 3 motion **Fail** on three gates, decision 0035; C010 / C018 / C021 Fail history retained).
+- [`comparison-scorecard.md`](comparison-scorecard.md) is the rubric, time log, linked outputs, and evaluation results for comparing the current workflow with the pilot workflow (C029 matched-revision **Pass**, decision 0029; C040 Wave 3 motion **Fail**, decision 0035, with scene 003 hand height still Fail at 41.3% after C048; C010 / C018 / C021 Fail history retained).
 - [`motion-targets.md`](motion-targets.md) is the Wave 3 automated motion gate table (C034 / decision 0030): baseline measurements, thresholds, and the `motion-report` command.
 - [`0001-internal-production-pilot.md`](../decisions/0001-internal-production-pilot.md) records the Wave 1 sequence and scope.
 - [`0002-measure-revision-before-full-production.md`](../decisions/0002-measure-revision-before-full-production.md) records why the first pilot compares revision time and defers full-production timing to the next real project.
@@ -19,7 +19,7 @@ This folder contains the fixed inputs and review records for the first Animation
 - [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) records the owner Fail of that pen on the prepared-art pilot cut (still fixture boxes, not real scene 005 contours).
 - [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) records a later owner Partial pass on a production-contour review cut; full export still required before Pass.
 - [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) records the C029 re-run: owner Pass on five visual rows and overall matched-revision **Pass**.
-- [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) records the C040 automated rescore: final-frame SSIM Pass, three motion gates Fail, thresholds unchanged.
+- [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) records the C040 automated rescore: final-frame SSIM Pass, three motion gates Fail, thresholds unchanged. C046 and C047 cleared jumps and character-first. C048 left scene 003 hand height Fail at 41.3%.
 
 `Pending` is a blocking state. A pending input, observation, or review cannot be scored as a pass and keeps the affected comparison incomplete. `Fail` is also blocking: a failed quality gate stays visible and cannot count as an overall pass.
 

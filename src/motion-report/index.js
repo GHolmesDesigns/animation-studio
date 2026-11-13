@@ -9,9 +9,11 @@ export {
 export { frameStillSsim, meanSsim, rgbToLuma, scaleRgbNearest } from './ssim.js';
 export {
   analyzeSceneTimeline, analyzeProjectScene, liftAndJumpMetrics, scoreCharacterFirst,
-  isCharacterLayer, penTipSpeedsPxPerSec,
+  isCharacterLayer, objectPenWindows, penTipSpeedsPxPerSec,
 } from './timeline-metrics.js';
-export { analyzeFrame, summarizeSceneVideo, summarizeHand } from './video-metrics.js';
+export {
+  analyzeFrame, handHeightByObject, summarizeSceneVideo, summarizeHand,
+} from './video-metrics.js';
 export { parseSceneStarts } from './scenes.js';
 export { scoreSceneGates } from './gates.js';
 export { stableStringify, formatMarkdown } from './format.js';
