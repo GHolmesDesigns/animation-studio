@@ -7,7 +7,7 @@ import { readPngHeader } from './png.js';
 
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
- * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, revealBrushDiameterPx?: number }} SceneLayer
+ * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, revealBrushDiameterPx?: number, drawNumber?: number }} SceneLayer
  * @typedef {{ id: string, layerId: string, type: 'polyline', pass: 'ink'|'fill'|'shading', colorRole: string, color: string, points: ReadonlyArray<readonly [number, number]>, drawIndex: number }} ScenePath
  * @typedef {{
  *   schemaVersion: 1, id: string, name: string,
@@ -144,6 +144,7 @@ export function importPreparedScene(directory) {
       if (layer.revealBrushDiameterPx !== undefined) {
         entry.revealBrushDiameterPx = layer.revealBrushDiameterPx;
       }
+      if (layer.drawNumber !== undefined) entry.drawNumber = layer.drawNumber;
       layers.push(entry);
     }
   });

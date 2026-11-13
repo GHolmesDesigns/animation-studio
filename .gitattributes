@@ -6,6 +6,7 @@
 *.webp binary
 *.ico  binary
 *.pdf  binary
+*.psd  binary
 *.mp4  binary
 *.webm binary
 *.mp3  binary
