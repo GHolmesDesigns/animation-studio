@@ -31,6 +31,12 @@ import { GATES, scoreNumericGate } from './targets.js';
  *   characterFirst?: GateResult,
  *   finalSsim?: number | null,
  *   speedSource?: 'handCentroid' | 'penTip' | 'none',
+ *   handByObject?: ReadonlyArray<{
+ *     layerId: string,
+ *     name: string,
+ *     handFrames: number,
+ *     medianHandHeightShare: number | null,
+ *   }>,
  * }} metrics
  * @returns {ScoredGate[]}
  */
@@ -120,16 +126,33 @@ export function scoreSceneGates(metrics) {
     result: scoreNumericGate(metrics.handOnScreenShare, GATES.handOnScreenShare),
   });
 
-  rows.push({
+  const heightResult = !Number.isFinite(metrics.medianHandHeightShare)
+    ? /** @type {const} */ ('na')
+    : scoreNumericGate(metrics.medianHandHeightShare, GATES.medianHandHeightShare);
+  /** @type {ScoredGate} */
+  const heightGate = {
     id: GATES.medianHandHeightShare.id,
     label: GATES.medianHandHeightShare.label,
     card: GATES.medianHandHeightShare.card,
     value: Number.isFinite(metrics.medianHandHeightShare) ? metrics.medianHandHeightShare : null,
     unit: GATES.medianHandHeightShare.unit,
-    result: !Number.isFinite(metrics.medianHandHeightShare)
-      ? 'na'
-      : scoreNumericGate(metrics.medianHandHeightShare, GATES.medianHandHeightShare),
-  });
+    result: heightResult,
+  };
+  if (heightResult === 'fail') {
+    const named = objectHoldingHand(
+      metrics.handByObject ?? [],
+      metrics.medianHandHeightShare,
+      GATES.medianHandHeightShare,
+    );
+    if (named && named.medianHandHeightShare !== null) {
+      const pct = (named.medianHandHeightShare * 100).toFixed(1);
+      const where = metrics.medianHandHeightShare > (GATES.medianHandHeightShare.max ?? Infinity)
+        ? 'high'
+        : 'low';
+      heightGate.note = `${named.name} holds the hand ${where} (${pct}%, ${named.handFrames} frames)`;
+    }
+  }
+  rows.push(heightGate);
 
   const characterFirst = metrics.characterFirst ?? 'na';
   rows.push({
@@ -154,4 +177,40 @@ export function scoreSceneGates(metrics) {
   });
 
   return rows;
+}
+
+/**
+ * The object a hand-height Fail should name. Among objects whose own median
+ * sits on the failing side of the band, pick the one with the most hand frames.
+ * @param {ReadonlyArray<{
+ *   layerId: string,
+ *   name: string,
+ *   handFrames: number,
+ *   medianHandHeightShare: number | null,
+ * }>} rows
+ * @param {number} sceneMedian
+ * @param {{ min?: number, max?: number }} gate
+ */
+function objectHoldingHand(rows, sceneMedian, gate) {
+  const measured = rows.filter((row) => (
+    row.handFrames > 0 && row.medianHandHeightShare !== null
+    && Number.isFinite(row.medianHandHeightShare)
+  ));
+  if (measured.length === 0 || !Number.isFinite(sceneMedian)) return null;
+  const low = gate.min !== undefined && sceneMedian < gate.min;
+  const outside = measured.filter((row) => {
+    const height = /** @type {number} */ (row.medianHandHeightShare);
+    if (low) return gate.min !== undefined && height < gate.min;
+    return gate.max !== undefined && height > gate.max;
+  });
+  const pool = outside.length > 0 ? outside : measured;
+  const ranked = [...pool].sort((a, b) => {
+    if (b.handFrames !== a.handFrames) return b.handFrames - a.handFrames;
+    const aHeight = /** @type {number} */ (a.medianHandHeightShare);
+    const bHeight = /** @type {number} */ (b.medianHandHeightShare);
+    const height = low ? aHeight - bHeight : bHeight - aHeight;
+    if (height !== 0) return height;
+    return a.name.localeCompare(b.name) || a.layerId.localeCompare(b.layerId);
+  });
+  return ranked[0] ?? null;
 }

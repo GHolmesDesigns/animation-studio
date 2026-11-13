@@ -92,6 +92,53 @@ export function summarizeHand(hands, drawStartFrame, drawEndFrame, height) {
 }
 
 /**
+ * Hand frames and median height for each object, from scene-local hand stats
+ * and the pen windows on the project timeline. Frames in a window with no
+ * skin blob are not counted. Objects with no pen window stay at zero frames.
+ * @param {ReadonlyArray<HandFrame>} hands index is the scene-local frame
+ * @param {ReadonlyArray<{ layerId: string, startFrame: number, endFrame: number }>} windows
+ * @param {ReadonlyArray<{ layerId: string, name: string }>} objects listing order
+ */
+export function handHeightByObject(hands, windows, objects) {
+  /** @type {Map<string, { name: string, heights: number[] }>} */
+  const stats = new Map();
+  for (const object of objects) {
+    if (!stats.has(object.layerId)) {
+      stats.set(object.layerId, { name: object.name, heights: [] });
+    }
+  }
+  for (const window of windows) {
+    if (!stats.has(window.layerId)) {
+      stats.set(window.layerId, { name: window.layerId, heights: [] });
+    }
+    const row = /** @type {{ name: string, heights: number[] }} */ (stats.get(window.layerId));
+    const end = Math.min(window.endFrame, hands.length);
+    for (let frame = Math.max(0, window.startFrame); frame < end; frame += 1) {
+      const hand = hands[frame];
+      if (!hand?.hasHand || hand.heightShare === null || !Number.isFinite(hand.heightShare)) continue;
+      row.heights.push(hand.heightShare);
+    }
+  }
+  /** @type {string[]} */
+  const order = [];
+  for (const object of objects) {
+    if (!order.includes(object.layerId)) order.push(object.layerId);
+  }
+  for (const layerId of stats.keys()) {
+    if (!order.includes(layerId)) order.push(layerId);
+  }
+  return order.map((layerId) => {
+    const row = /** @type {{ name: string, heights: number[] }} */ (stats.get(layerId));
+    return {
+      layerId,
+      name: row.name,
+      handFrames: row.heights.length,
+      medianHandHeightShare: row.heights.length === 0 ? null : median(row.heights),
+    };
+  });
+}
+
+/**
  * @param {ReadonlyArray<number>} inkPerFrame
  * @param {ReadonlyArray<HandFrame>} hands
  * @param {number} width

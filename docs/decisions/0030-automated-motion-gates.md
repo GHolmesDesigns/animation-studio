@@ -41,3 +41,12 @@ Card C047: the character-first gate read each object's start from stroke ticks. 
 
 1. **Start frame.** A wipe, fade, or pop object starts at the first frame of its span in `timeline.reveals`. A drawn object starts at its first stroke. Drawn objects keep that stroke start; only the three reveal modes change.
 2. **Gate unchanged.** The character's earliest object must start at or before every other object. A reveal that begins before the character fails. Thresholds are not retuned.
+
+## Addendum — Hand height is listed per object (C048)
+
+Date: 2026-11-13
+
+Card C048: a scene-level median does not say which object is holding the hand low. This amends §1.
+
+1. **Per object.** When a project is supplied, each scene lists every object's hand frames and median hand height. A frame belongs to the object the pen is drawing or traveling toward, from the project timeline. Frames with no skin-coloured blob are not counted. The JSON stays deterministic.
+2. **A Fail names the object.** When the scene median is outside 45–65%, the hand-height row names the object on the failing side of the band that holds the hand for the most frames. The band is unchanged.

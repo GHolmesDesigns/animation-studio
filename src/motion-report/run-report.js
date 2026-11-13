@@ -15,7 +15,7 @@ import { parseSceneStarts } from './scenes.js';
 import { frameStillSsim, scaleRgbNearest } from './ssim.js';
 import { analyzeProjectScene, analyzeSceneTimeline } from './timeline-metrics.js';
 import { FPS, HAND_MASK_MARGIN_PX } from './targets.js';
-import { analyzeFrame, summarizeSceneVideo } from './video-metrics.js';
+import { analyzeFrame, handHeightByObject, summarizeSceneVideo } from './video-metrics.js';
 import { SceneSession } from '../scene/session.js';
 
 /** Analysis width for ink/hand metrics. Full resolution kept for SSIM and sheets. */
@@ -301,6 +301,21 @@ export async function runMotionReport(input) {
       );
     }
 
+    const timelineObjects = timeline && Array.isArray(/** @type {any} */ (timeline).objects)
+      ? /** @type {Array<{ layerId: string, name: string }>} */ (/** @type {any} */ (timeline).objects)
+      : null;
+    const handByObject = timelineObjects
+      ? handHeightByObject(
+        bucket.hands,
+        Array.isArray(/** @type {any} */ (timeline).penWindows)
+          ? /** @type {Array<{ layerId: string, startFrame: number, endFrame: number }>} */ (
+            /** @type {any} */ (timeline).penWindows
+          )
+          : [],
+        timelineObjects,
+      )
+      : undefined;
+
     const hasHandSpeed = Number.isFinite(video.handCentroidSpeedP50);
     const hasPenSpeed = timeline && Number.isFinite(/** @type {any} */ (timeline).penTipSpeedP50);
     /** @type {'handCentroid' | 'penTip' | 'none'} */
@@ -330,6 +345,7 @@ export async function runMotionReport(input) {
         : 'na',
       finalSsim,
       speedSource,
+      handByObject,
     });
 
     sceneReports.push({
@@ -365,6 +381,7 @@ export async function runMotionReport(input) {
       longestStallSeconds: video.longestStallSeconds,
       handOnScreenShare: video.handOnScreenShare,
       speedSource,
+      handByObject,
     });
   }
 
@@ -452,6 +469,7 @@ export async function runMotionReport(input) {
       video: s.video,
       timeline: s.timeline,
       gates: s.gates,
+      handByObject: s.handByObject,
     })),
     flaggedEvents,
     flaggedFrames: flaggedImages.map((f) => ({
@@ -470,6 +488,7 @@ export async function runMotionReport(input) {
       longestStallSeconds: s.longestStallSeconds,
       handOnScreenShare: s.handOnScreenShare,
       speedSource: s.speedSource,
+      handByObject: s.handByObject,
     })),
   });
 

@@ -149,6 +149,39 @@ export function fillDrawingShare(timeline) {
 }
 
 /**
+ * Half-open scene-local frame windows while the pen is drawing a stroke or
+ * traveling toward it. A lift between objects belongs to the object the pen
+ * is moving toward. Consecutive strokes of one object merge, including the
+ * lifts between them. Wiped and zero-time strokes are absent (C048).
+ * @param {Timeline} timeline
+ * @returns {Array<{ layerId: string, startFrame: number, endFrame: number }>}
+ */
+export function objectPenWindows(timeline) {
+  const strokes = penStrokes(timeline);
+  /** @type {Array<{ layerId: string, startFrame: number, endFrame: number }>} */
+  const windows = [];
+  for (let i = 0; i < strokes.length; i += 1) {
+    const stroke = strokes[i];
+    const previous = i === 0 ? null : strokes[i - 1];
+    const startFrame = previous === null
+      ? ticksToFrame(stroke.startTicks)
+      : ticksToFrame(previous.endTicks);
+    const next = i + 1 < strokes.length ? strokes[i + 1] : null;
+    const endFrame = next === null
+      ? ticksToFrame(Math.max(stroke.endTicks, stroke.startTicks + 1) - 1) + 1
+      : ticksToFrame(stroke.endTicks);
+    if (endFrame <= startFrame) continue;
+    const last = windows[windows.length - 1];
+    if (last && last.layerId === stroke.layerId && last.endFrame >= startFrame) {
+      last.endFrame = Math.max(last.endFrame, endFrame);
+    } else {
+      windows.push({ layerId: stroke.layerId, startFrame, endFrame });
+    }
+  }
+  return windows;
+}
+
+/**
  * First frame each object changes on screen (decision 0030 addendum, C047).
  * A wipe, fade, or pop starts at its span in `timeline.reveals`. Its strokes
  * are stamped at the end of that span, so they are not the on-screen start.
@@ -243,6 +276,7 @@ export function analyzeSceneTimeline(scene, authoredTimeline = null, characterLa
     jumps: jumps.jumps,
     fillDrawingShare: fillDrawingShare(timeline),
     objects,
+    penWindows: objectPenWindows(timeline),
     characterFirst: scoreCharacterFirst(objects),
   };
 }
@@ -260,6 +294,7 @@ export function analyzeProjectScene(entry, characterLayerIds = []) {
       jumps: /** @type {PenJump[]} */ ([]),
       liftLessJumps: 0,
       objects: [],
+      penWindows: [],
     };
   }
   // Attach the scene's wipe, fade and pop spans so the pen-path metrics see

@@ -74,3 +74,9 @@ A paced fit ends the last stroke between frames and then sets the scene duration
 
 1. **Scene duration stays on a frame.** `timelineFromAuthored` accepts the document when `durationTicks` is a non-negative multiple of one frame and is not earlier than the last stroke. The gap after a mid-frame stroke does not have to be a whole frame.
 2. **A duration that is not a whole frame is refused** with `timing.invalid`. Preview and export keep an integer frame count.
+
+## Addendum — One-frame floor for hops of at most 150 px (C048)
+
+Date: 2026-11-13
+
+Card C048 amends §3 of the C036 addendum. A hop of more than 8 px and at most 150 px lifts for its travel time at the pace ceiling, with a 1-frame floor. A move over 150 px still lifts for at least 2 frames. Starts within 8 px still chain. Decision 0031 records the same rule for every paced fit. Objects with `drawDurationTicks: null` stay on the decision 0005 schedule.

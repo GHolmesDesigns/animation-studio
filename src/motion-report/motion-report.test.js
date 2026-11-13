@@ -12,8 +12,8 @@ import { createProject, remasterScene, saveProject } from '../project/index.js';
 import {
   buildHandMask, countInkPixels, coverageCurve, frameStillSsim, isSkinRgb,
   liftAndJumpMetrics, parseSceneStarts, runMotionReport, scoreNumericGate,
-  stableStringify, summarizeCoverage, validateMotionReportInput, GATES,
-  analyzeSceneTimeline, analyzeProjectScene,
+  scoreSceneGates, stableStringify, summarizeCoverage, validateMotionReportInput,
+  GATES, analyzeSceneTimeline, analyzeProjectScene, handHeightByObject,
 } from './index.js';
 import { resolveTimeline, TICKS_PER_FRAME } from '../scene/timeline.js';
 import { timelineFromAuthored } from '../project/timing.js';
@@ -236,6 +236,18 @@ test('fixture cut flags the injected stall and lift-less jump only; JSON is dete
     assert.ok(existsSync(join(out1, 'contact-sheet.png')));
     assert.ok(existsSync(join(out1, 'flagged-frames.png')));
 
+    const hands = report.scenes[0].handByObject;
+    assert.ok(Array.isArray(hands));
+    assert.deepEqual(hands.map((row) => row.name).sort(), ['Character', 'Prop']);
+    for (const row of hands) {
+      assert.equal(row.handFrames, 0);
+      assert.equal(row.medianHandHeightShare, null);
+    }
+    const markdown = readFileSync(join(out1, 'motion-report.md'), 'utf8');
+    assert.match(markdown, /\| Object \| Hand frames \| Median hand height \|/);
+    assert.match(markdown, /\| Character \| 0 \| — \|/);
+    assert.match(markdown, /\| Prop \| 0 \| — \|/);
+
     // Stable stringify itself is deterministic.
     assert.equal(stableStringify({ b: 1, a: 2 }), stableStringify({ a: 2, b: 1 }));
   } finally {
@@ -421,4 +433,59 @@ test('drawn objects keep their stroke start frames; only wipe, fade, and pop mov
   assert.equal(start(withReveals, 'lyr_wipe'), 2);
   assert.equal(start(withReveals, 'lyr_fade'), 12);
   assert.equal(start(withReveals, 'lyr_pop'), 14);
+});
+
+test('fixture scene lists hand frames and median height per object, and a low Fail names that object', () => {
+  ensureFixture();
+  const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
+  assert.equal(imported.ok, true);
+  const built = sceneAtFrames(imported.scene, [
+    { id: 'lyr_character', name: 'Character', startFrame: 0, endFrame: 10 },
+    { id: 'lyr_prop', name: 'Prop', startFrame: 12, endFrame: 20 },
+  ]);
+  const timeline = analyzeProjectScene({
+    scene: built.scene,
+    timing: built.timing,
+    objectCues: [],
+  });
+  const hands = Array.from({ length: 24 }, (_, frame) => ({
+    hasHand: frame < 20,
+    centroidX: 10,
+    centroidY: frame < 10 ? 20 : 140,
+    heightShare: frame < 10 ? 0.8 : frame < 20 ? 0.2 : null,
+  }));
+  const rows = handHeightByObject(hands, timeline.penWindows, timeline.objects);
+  assert.deepEqual(rows.map((row) => row.layerId), ['lyr_character', 'lyr_prop']);
+  const character = rows[0];
+  const prop = rows[1];
+  assert.equal(character.handFrames, 10);
+  assert.equal(character.medianHandHeightShare, 0.8);
+  assert.equal(prop.handFrames, 10);
+  assert.equal(prop.medianHandHeightShare, 0.2);
+  assert.equal(stableStringify(rows), stableStringify(handHeightByObject(
+    hands,
+    timeline.penWindows,
+    timeline.objects,
+  )));
+
+  const low = scoreSceneGates({
+    drawingShare: 0.5,
+    holdSeconds: 3,
+    longestStallSeconds: 0.2,
+    handOnScreenShare: 0.9,
+    medianHandHeightShare: 0.3,
+    handCentroidSpeedP50: 1000,
+    handCentroidSpeedP90: 2000,
+    liftLessJumps: 0,
+    characterFirst: 'pass',
+    finalSsim: 0.99,
+    speedSource: 'handCentroid',
+    handByObject: [
+      { layerId: 'lyr_character', name: 'Character', handFrames: 40, medianHandHeightShare: 0.7 },
+      { layerId: 'lyr_prop', name: 'Prop', handFrames: 12, medianHandHeightShare: 0.2 },
+    ],
+  });
+  const height = low.find((gate) => gate.id === 'medianHandHeightShare');
+  assert.equal(height?.result, 'fail');
+  assert.match(height?.note ?? '', /Prop holds the hand low \(20\.0%, 12 frames\)/);
 });

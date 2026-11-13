@@ -27,7 +27,14 @@ export const PACED_DRAWING_SHARE_MIN = 0.30;
 export const PACED_DRAWING_SHARE_MAX = 0.65;
 /** Strokes that start within this distance continue without a lift. */
 export const PACED_CHAIN_DISTANCE_PX = 8;
-/** Minimum lift when the next stroke starts farther than the chain distance. */
+/**
+ * Hops at most this far lift for their travel time at the pace ceiling, with a
+ * 1-frame floor (C048). Longer moves keep the 2-frame floor the jump gate uses.
+ */
+export const PACED_SHORT_HOP_PX = 150;
+export const PACED_SHORT_HOP_MIN_LIFT_FRAMES = 1;
+export const PACED_SHORT_HOP_MIN_LIFT_TICKS = PACED_SHORT_HOP_MIN_LIFT_FRAMES * TICKS_PER_FRAME;
+/** Minimum lift when the next stroke starts farther than PACED_SHORT_HOP_PX. */
 export const PACED_MIN_LIFT_FRAMES = 2;
 export const PACED_MIN_LIFT_TICKS = PACED_MIN_LIFT_FRAMES * TICKS_PER_FRAME;
 
