@@ -13,7 +13,7 @@ export {
 } from './render-frame.js';
 export { loadLayerRasters, blitLayerRaster } from './layer-rasters.js';
 export {
-  loadPenAsset, loadDefaultPen, penPlacement, compositePen,
+  loadPenAsset, loadDefaultPen, penPlacement, penStrokes, compositePen,
   DEFAULT_PEN_ID, DEFAULT_PEN_MANIFEST, PEN_LIFT_OFFSET_Y,
 } from './pen.js';
 export { ScenePlayer, PREVIEW_EMPTY_MESSAGE } from './player.js';

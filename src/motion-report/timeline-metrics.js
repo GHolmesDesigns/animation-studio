@@ -1,9 +1,10 @@
 // @ts-check
 // Timeline metrics from resolveTimeline + penPlacement. No video decode.
 
-import { loadDefaultPen, penPlacement } from '../scene/pen.js';
+import { loadDefaultPen, penPlacement, penStrokes } from '../scene/pen.js';
 import { FPS, TICKS_PER_FRAME, resolveTimeline, ticksToFrame } from '../scene/timeline.js';
 import { timelineFromAuthored } from '../project/timing.js';
+import { withTimelineReveals } from '../project/reveal.js';
 import { JUMP_LIFT_FRAMES_MAX, JUMP_PX_MIN } from './targets.js';
 import { percentile } from './ink-coverage.js';
 
@@ -79,7 +80,11 @@ export function shortStrokeShare(timeline) {
  */
 
 /**
- * Lifts between consecutive strokes, and jumps over JUMP_PX_MIN with a short lift.
+ * Lifts between consecutive strokes the pen draws, and jumps over JUMP_PX_MIN
+ * with a short lift. Strokes come from `penStrokes`, the list the renderer
+ * places the pen on, so zero-time strokes (a wiped layer's strokes, zero-time
+ * fills, redundant paths) are never scored as pen moves (C046, decision 0030
+ * addendum).
  * @param {Timeline} timeline
  * @returns {{
  *   lifts: Array<{ fromPathId: string, toPathId: string, liftFrames: number, jumpPx: number }>,
@@ -92,7 +97,7 @@ export function liftAndJumpMetrics(timeline) {
   const lifts = [];
   /** @type {PenJump[]} */
   const jumps = [];
-  const strokes = timeline.strokes;
+  const strokes = penStrokes(timeline);
   for (let i = 0; i < strokes.length - 1; i += 1) {
     const a = strokes[i];
     const b = strokes[i + 1];
@@ -244,5 +249,8 @@ export function analyzeProjectScene(entry, characterLayerIds = []) {
       objects: [],
     };
   }
-  return analyzeSceneTimeline(entry.scene, built.timeline, characterLayerIds);
+  // Attach the scene's wipe, fade and pop spans so the pen-path metrics see
+  // the same timeline the renderer composites.
+  const timeline = withTimelineReveals(built.timeline, entry.objectCues ?? []);
+  return analyzeSceneTimeline(entry.scene, timeline, characterLayerIds);
 }
