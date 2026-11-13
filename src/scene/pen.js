@@ -67,6 +67,22 @@ export const DEFAULT_PEN_MANIFEST = join(DEFAULT_PEN_DIR, `${DEFAULT_PEN_ID}.jso
  */
 
 /**
+ * Strokes the pen actually draws, in timeline order: those with a positive
+ * duration on an object that is not revealed by a wipe, fade or pop.
+ * Zero-time strokes (a wiped layer's strokes, stamped at the wipe's end;
+ * zero-time fills; redundant paths) are never visited, so they never set the
+ * pen's position (C046, decision 0021 addendum). The motion report scores
+ * jumps on this same list, so the scored path is the rendered path.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @returns {ReadonlyArray<import('./timeline.js').Stroke>}
+ */
+export function penStrokes(timeline) {
+  const reveals = timeline.reveals ?? [];
+  const nonPen = new Set(reveals.map((r) => r.layerId));
+  return timeline.strokes.filter((s) => s.endTicks > s.startTicks && !nonPen.has(s.layerId));
+}
+
+/**
  * Tip position for compositing at `frame`, or hidden.
  * @param {import('./timeline.js').Timeline} timeline
  * @param {number} frame
@@ -75,7 +91,7 @@ export const DEFAULT_PEN_MANIFEST = join(DEFAULT_PEN_DIR, `${DEFAULT_PEN_ID}.jso
  */
 export function penPlacement(timeline, frame, pen) {
   assertFrame(timeline, frame);
-  const strokes = timeline.strokes;
+  const strokes = penStrokes(timeline);
   if (strokes.length === 0) return { visible: false };
   // Final frame always matches the approved still with no pen.
   if (frame >= timeline.durationFrames) return { visible: false };

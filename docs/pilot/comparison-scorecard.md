@@ -8,7 +8,7 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-13 (C040 automated motion rescore, decision 0035: three motion gates Fail, final-frame SSIM Pass; C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-13 (C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C040 automated motion rescore, decision 0035: three motion gates Fail, final-frame SSIM Pass; C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
 Decision records: [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
@@ -33,6 +33,9 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | Pilot first-cut MP4 (C040) | Local eval: `Documents/Animation Studio/pilot-eval-c040/out/first-cut.mp4` (project `c040_wave3_first_cut`, freeze `first_cut`) | **Present** — 1920×1080 H.264 + AAC, 30 fps, 986 frames, 32.866667 s; SHA-256 `AE990ABB1073C12F67AC122C922B143968CDBEE1923F0480D69AEB811532E495`; freeze snapshot document SHA-256 `F1708BB8D49D1C8E2D1868DCD9FBF16C00C1D15D489A0C02F42209C6EC8285A6` |
 | Pilot revised-cut MP4 (C040) | Local eval: `Documents/Animation Studio/pilot-eval-c040/out/revised-cut.mp4` (project `c040_wave3_revised_cut`, freeze `revised_cut`) | **Present** — 1920×1080 H.264 + AAC, 30 fps, 986 frames, 32.866667 s; SHA-256 `289CB8FE6757A73DB1CBBEBDDDFCEA6DDE70DF0697C433C110803FB1F9A03853`; freeze snapshot document SHA-256 `7D499966EAFC81EA2D6CC568586EA6A9372CF115E5A4CE7624A8B35376443A80` |
 | C040 motion reports | `Documents/Animation Studio/pilot-eval-c040/reports/first-cut/` and `reports/revised-cut/` (`motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png`) | **Present** — hashes in the Wave 3 section below. The report sets every motion row. |
+| Pilot first-cut MP4 (C046 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c046/out/first-cut.mp4` (C040 project `c040_wave3_first_cut` copied unchanged, freeze `first_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `9B91AAC5A9BF9F96BDB28416770D4CFB483A0962B127B4472E0CE943AB903BD0`; freeze snapshot document SHA-256 `F1708BB8D49D1C8E2D1868DCD9FBF16C00C1D15D489A0C02F42209C6EC8285A6`, identical to C040 |
+| Pilot revised-cut MP4 (C046 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c046/out/revised-cut.mp4` (C040 project `c040_wave3_revised_cut` copied unchanged, freeze `revised_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `B56DBA086BD05BE65905141A226AC5DCDBF23B9CCA82A4421F502E0D11EC11DC`; freeze snapshot document SHA-256 `7D499966EAFC81EA2D6CC568586EA6A9372CF115E5A4CE7624A8B35376443A80`, identical to C040 |
+| C046 motion reports | `Documents/Animation Studio/pilot-eval-c046/reports/first-cut/` and `reports/revised-cut/` | **Present** — hashes in "Re-score after C046" below. |
 | Current-workflow revised cut | Owner-run in the current The Spine workflow (outside repo) | **Present** — Garnie Holmes applied the C001 brief once; timed as a 5-minute sitting (2026-11-11). Cut stays outside the repository. |
 | Narration WAV (manifest handoff) | `Narration handoff - 003.wav` under the Week 1 root | **Verified** — SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` (5,810,850 bytes) |
 | Scene 003–005 production plans (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/` assembled handoffs + approved plans from real layer PNGs (propose → fill sweep → approve → assemble) | Observed — plans and artwork outside the repo; not hand-authored placeholders |
@@ -107,6 +110,31 @@ Report SHA-256, first cut then revised cut:
 | Final frame vs approved still (SSIM) | ≥ 0.95 | 0.9977 / 0.9985 / 0.9975 | 0.9977 / 0.9982 / 0.9975 | **Pass** |
 
 Scene 003 is the same report on both cuts. On the revised cut, scene cues are 0 / 396 / 735, and `13-desk-cards` is before `11-laptop` in draw order. Both of those layers wipe, so each report starts them at scene frame 158.
+
+### Re-score after C046 (2026-11-13)
+
+Card C046 ([#98](https://github.com/GHolmesDesigns/animation-studio/issues/98)) moves the pen only between strokes it draws, and scores jumps on that path (decision 0021 and 0030 addenda). Both C040 projects were copied unchanged, frozen with the same production hand, re-exported, and scored with the same report. The freeze snapshot documents are byte-identical to C040's, so only the engine changed. Thresholds are unchanged. This is owner-run pilot evidence, separate from local and CI results.
+
+| File | First cut | Revised cut |
+| --- | --- | --- |
+| `motion-report.json` | `C0348BFB9D764A20F600DE1877566171C815BE23A9282C04938E1B10452B0EDB` | `7EAA3C8893E4709FAEAD188BC36D144F7B6DE06E0BFD92CB26A67D85267910A8` |
+| `motion-report.md` | `3DDD827FF132EE5F622B1E623A1DFE8DEB665B31B0134841E41E05974548147B` | `992C3CCDB8DABA9CABEBB5A6665FE24772E1F15D572ABA727F48DA2751531916` |
+| `contact-sheet.png` | `9ADEF0F60F0FE3C55C7DE857B4C180B33B8BBC744C758A047EDB860175FE8FF2` | `4BAD3597BBCE1C846C54ABC584F774E5460FF2BE8B3348E3DA070F42C3F74D87` |
+| `flagged-frames.png` | `AAA4504BC5C9D5747E9FF5A7D029D1FF85B081B9D6AFF0F8903518BFEE063FEF` | `F88DDE7BD68410ADE8623BE04B889222107507E9597C1F94436CCC45FE99367C` |
+
+| Motion row | Gate | First cut (003 / 004 / 005) | Revised cut (003 / 004 / 005) | Result |
+| --- | --- | --- | --- | --- |
+| Drawing share | 30–80% of the scene | 50.5% / 59.5% / 49.7% | 50.5% / 51.6% / 58.6% | **Pass** |
+| Hold on the finished picture | ≥ 2.0 s | 6.33 / 3.23 / 4.57 s | 6.33 / 4.73 / 3.07 s | **Pass** |
+| Longest stall while drawing | ≤ 1.5 s | 0.30 / 0.33 / 0.43 s | 0.30 / 0.33 / 0.43 s | **Pass** |
+| Pen or hand speed, p50 / p90 | p50 ≤ 5,700; p90 ≤ 12,600 px/s | p50 1,495 / 1,165 / 1,188; p90 4,662 / 3,072 / 3,153 | p50 1,495 / 1,165 / 1,190; p90 4,662 / 3,072 / 3,162 | **Pass** — hand centroid |
+| Jumps > 150 px with a lift < 2 frames | 0 | 0 / 0 / 0 | 0 / 0 / 0 | **Pass** (C040: 168 / 138 / 225) |
+| Hand on screen while drawing | ≥ 55% | 91.0% / 91.5% / 89.9% | 91.0% / 91.5% / 89.9% | **Pass** |
+| Median hand height | 45–65% of frame height | 24.4% / 54.7% / 53.6% | 24.4% / 54.7% / 53.6% | **Fail** on scene 003 (C048); **Pass** on 004 and 005 |
+| Numbered draw order | Character's first part starts first | head at frame 17, wipes at frame 15 / head at 0 / head at 0 | same scene-local frames | **Fail** on scene 003 (C047); **Pass** on 004 and 005 |
+| Final frame vs approved still (SSIM) | ≥ 0.95 | 0.9977 / 0.9985 / 0.9975 | 0.9977 / 0.9982 / 0.9975 | **Pass** |
+
+Every row keeps its C040 result except the jump row. Speed, hand on screen, scene 004's drawing share and scene 004's hand height moved slightly, because the hand no longer detours to strokes it does not draw during lifts. Scenes 004 and 005 now pass every gate on both cuts.
 
 ## Revision active-time log
 
@@ -185,11 +213,12 @@ The motion gates are a separate result from the C029 Pass above (decision 0035).
 | --- | --- |
 | Final-frame SSIM | **Pass** on every scene in both cuts (0.9975–0.9985, gate ≥ 0.95) |
 | Revised-cut cues and draw order | **Pass** — machine-checked: scenes at 0 / 396 / 735; `13-desk-cards` before `11-laptop`. Both layers wipe and start at scene frame 158. |
-| Motion gates that fail | **Fail** — lift-less jumps 168 / 138 / 225; scene 003 hand height 24.4%; scene 003 character starts at frame 17, after wipes at frame 15 |
+| Lift-less jumps | **Pass** after C046 — 0 / 0 / 0 on both cuts (C040: 168 / 138 / 225) |
+| Motion gates that fail | **Fail** — scene 003 hand height 24.4% (C048); scene 003 character starts at frame 17, after wipes at frame 15 (C047) |
 | Thresholds | Unchanged |
 | Overall Wave 3 motion result | **Fail** |
 
-The three Fails stay Fail until their own cards clear them. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result.
+C046 cleared the jump Fail. The two remaining Fails stay Fail until their own cards (C047, C048) clear them. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result.
 
 ## Deferred full-production measurement
 

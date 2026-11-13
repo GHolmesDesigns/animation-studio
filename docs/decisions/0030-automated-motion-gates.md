@@ -23,3 +23,12 @@ Waves 1 and 2 scored motion by owner watch-throughs (decisions 0018, 0019, 0022,
 - C035–C039 treat Fail rows from this report as the acceptance evidence they must clear.
 - Owner-run reports on the C029 first cut and the Week 1 baseline excerpt are recorded on the pull request, separate from local and CI results.
 - No change to engine timing, fills, pen, hand, or draw order in this card.
+
+## Addendum — The jump gate scores the pen's drawn path (C046)
+
+Date: 2026-11-13
+
+Card C046: the jump gate walked every stroke in draw order, including strokes the pen never visits. All 168 / 138 / 225 jumps the C040 report counted in scenes 003–005 had a zero-time stroke at one end or both (wiped layers' strokes stamped at the wipe's end, and zero-time fills), while every real pen move over 150 px already lifted for at least 2 frames. This amends §1.
+
+1. **Scope.** Jumps and lifts are scored between consecutive pen strokes, the same `penStrokes` list the renderer places the pen on (decision 0021 addendum): positive duration, and not on an object revealed by a wipe, fade or pop. A project scene's wipe, fade and pop spans are attached before scoring.
+2. **Threshold unchanged.** A jump is still a move of more than 150 px with a lift under 2 frames, and the gate is still 0. A real short lift between drawn strokes is still counted.

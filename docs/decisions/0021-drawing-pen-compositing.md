@@ -24,3 +24,13 @@ Decision 0019 failed the prepared-art pilot in part because reviewers never saw 
 - Preview and export show the same pen from one frame source.
 - Changing `assets/pen/placeholder-marker.png` after a freeze does not change that cut's re-export hashes.
 - Snapshot schema is now 2; project schema stays at 2.
+
+## Addendum — The pen travels only between strokes it draws (C046)
+
+Date: 2026-11-13
+
+Card C046: §3 interpolated a lift between neighbouring strokes in the timeline. Since the paced fit (decision 0031 and its addendum) stamps a wiped layer's strokes at the wipe's end and gives some fills zero time, a lift could start from a stroke the pen never drew. In the C040 cut the hand snapped there in one frame on 9 lifts (2 / 4 / 3 in scenes 003–005), 7 of them by more than 150 px. This amends §3.
+
+1. **Pen strokes.** The pen visits only strokes with a positive duration on an object that is not revealed by a wipe, fade or pop (`penStrokes`). Zero-time strokes — a wiped layer's strokes, zero-time fills, near-white fills (C035) and redundant paths (C041) — never set its position.
+2. **Travel.** Between two pen strokes the lifted pen travels in a straight line from the end of the last stroke it drew to the start of the next one. Entry travel before the first pen stroke heads to that stroke. After the last pen stroke the pen is off-screen, so finals and end holds are unchanged.
+3. **Unchanged.** Draw order is kept as it is; strokes are not re-sorted. A timeline with no zero-time strokes and no non-pen reveals places the pen exactly as before, so its frame hashes do not change. The pen stays hidden during a wipe, fade or pop (decision 0031 §3). Lift length and the 2-frame paced minimum are unchanged.

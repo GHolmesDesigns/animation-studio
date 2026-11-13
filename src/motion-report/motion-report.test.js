@@ -13,7 +13,7 @@ import {
   buildHandMask, countInkPixels, coverageCurve, frameStillSsim, isSkinRgb,
   liftAndJumpMetrics, parseSceneStarts, runMotionReport, scoreNumericGate,
   stableStringify, summarizeCoverage, validateMotionReportInput, GATES,
-  analyzeSceneTimeline,
+  analyzeSceneTimeline, analyzeProjectScene,
 } from './index.js';
 import { resolveTimeline } from '../scene/timeline.js';
 import { timelineFromAuthored } from '../project/timing.js';
@@ -118,6 +118,22 @@ test('pen-jump and short-lift detection on fixtures/motion-report scene', () => 
   assert.equal(jumps.jumps.length, 1);
   assert.ok(Math.abs(jumps.jumps[0].jumpPx - 300) < 1);
   assert.ok(jumps.jumps[0].liftFrames < 2);
+
+  // C046: a project scene scores the pen path the renderer draws. With the
+  // second object set to wipe, the pen never visits pth_b, so there is no jump.
+  const drawn = analyzeProjectScene({ scene: imported.scene, timing: authored, objectCues: [] });
+  assert.equal(drawn.liftLessJumps, 1);
+  const wiped = analyzeProjectScene({
+    scene: imported.scene,
+    timing: authored,
+    objectCues: [{
+      layerId: b.layerId,
+      cueTicks: 0,
+      drawDurationTicks: null,
+      reveal: { mode: 'wipe', direction: 'left-to-right', durationTicks: 300 },
+    }],
+  });
+  assert.equal(wiped.liftLessJumps, 0);
 });
 test('refusals leave inputs unchanged and write no report', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'motion-refuse-'));
