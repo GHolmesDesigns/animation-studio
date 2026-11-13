@@ -8,9 +8,9 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-12 (C029 owner review: five quality rows Pass on production-contour first and revised cuts, decision 0029; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-13 (C040 automated motion rescore, decision 0035: three motion gates Fail, final-frame SSIM Pass; C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -30,6 +30,9 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | Approved baseline cut (quality reference) | `(16x9) Week 1 — The One Path I Never Tested - October 2026_video_1080.mp4`, excerpt `00:00:23:21`–`00:00:56:17` | Present — SHA-256 `3BC8A06EBD1386A0A7BA825949AD33DE13C0D2CF393833585D5033FDA37DA1FB` |
 | Pilot first-cut MP4 (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/out/first-cut.mp4` (studio freeze `projects/c029_wave2_first_cut/renders/studio_mwdff845_2x23/export.mp4`) | **Present** — 1920×1080 H.264 + AAC, 30 fps, 986 frames, 32.866667 s; SHA-256 `BA56AE3F50A4CECA8683FF4E680AB0877C5CFA742A3CFCC4C31488353C78CA45`; freeze snapshot document SHA-256 `F23F5BEEADDDF7B889A09520B0D4B4E35C5CF8D9FFC52C2036473EE2F63BBA37` |
 | Pilot revised-cut MP4 (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/out/revised-cut.mp4` (project `c029_wave2_revised_cut`, freeze `revised_cut`) | **Present** — 1920×1080 H.264 + AAC, 30 fps, 986 frames, 32.866667 s; SHA-256 `CA7EFC4994D6C0A9F7FA6BA30DB6D4613925549EFF5ABEE5DC8989F54C8142F7`; freeze snapshot document SHA-256 `FD06022195358D44935266506AFB1B694ED07956461927EEDF147AA81E1C55AA` |
+| Pilot first-cut MP4 (C040) | Local eval: `Documents/Animation Studio/pilot-eval-c040/out/first-cut.mp4` (project `c040_wave3_first_cut`, freeze `first_cut`) | **Present** — 1920×1080 H.264 + AAC, 30 fps, 986 frames, 32.866667 s; SHA-256 `AE990ABB1073C12F67AC122C922B143968CDBEE1923F0480D69AEB811532E495`; freeze snapshot document SHA-256 `F1708BB8D49D1C8E2D1868DCD9FBF16C00C1D15D489A0C02F42209C6EC8285A6` |
+| Pilot revised-cut MP4 (C040) | Local eval: `Documents/Animation Studio/pilot-eval-c040/out/revised-cut.mp4` (project `c040_wave3_revised_cut`, freeze `revised_cut`) | **Present** — 1920×1080 H.264 + AAC, 30 fps, 986 frames, 32.866667 s; SHA-256 `289CB8FE6757A73DB1CBBEBDDDFCEA6DDE70DF0697C433C110803FB1F9A03853`; freeze snapshot document SHA-256 `7D499966EAFC81EA2D6CC568586EA6A9372CF115E5A4CE7624A8B35376443A80` |
+| C040 motion reports | `Documents/Animation Studio/pilot-eval-c040/reports/first-cut/` and `reports/revised-cut/` (`motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png`) | **Present** — hashes in the Wave 3 section below. The report sets every motion row. |
 | Current-workflow revised cut | Owner-run in the current The Spine workflow (outside repo) | **Present** — Garnie Holmes applied the C001 brief once; timed as a 5-minute sitting (2026-11-11). Cut stays outside the repository. |
 | Narration WAV (manifest handoff) | `Narration handoff - 003.wav` under the Week 1 root | **Verified** — SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` (5,810,850 bytes) |
 | Scene 003–005 production plans (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/` assembled handoffs + approved plans from real layer PNGs (propose → fill sweep → approve → assemble) | Observed — plans and artwork outside the repo; not hand-authored placeholders |
@@ -52,6 +55,19 @@ C029 production-contour prep for scenes 003–005. Hands-on minutes exclude unat
 | Freeze and export first cut | < 1 hands-on | Studio freeze `studio_mwdff845_2x23`; encode wait separate (~2–3 min unattended). |
 | **Combined first-cut active time** | **~21** | Production-sample path; not compared to full production timing (decision 0002). |
 
+## C040 first-cut production time log
+
+Rebuild of scenes 003–005 from the split Week 1 PSD on 2026-11-13. The segments below are the measured script run (prepare, propose, fill, approve, assemble, wipe, paced fit). They are not a stopwatched studio-page sitting. Encode wait is in the C040 render-wait log.
+
+| Work segment | Pilot active minutes | Notes |
+| --- | ---: | --- |
+| Artwork intake | 0.018 | `checkArtworkIntake` on the split PSD. SSIM 0.99990 / 0.99999 / 0.99992. |
+| Prepare scenes 003–005 | 0.017 | Layer-name draw numbers. 242 + 163 + 608 ms. |
+| Propose, fill, and approve every layer | 0.093 | 1,734 + 1,681 + 2,181 ms. Regions batch-resolved, then `approve()`. |
+| Assemble scenes 003–005 | 0.003 | Order source `layer-names`. 41 + 44 + 51 ms. |
+| Project, narration, cues, wipes, paced fit | 0.060 | Cues 0 / 396 / 690. Character layers stay on the pen; every other layer wipes left to right. 238 + 1,040 + 2,355 ms. |
+| **Combined first-cut active time** | **0.191** | Sum of the rounded segments. Not a full-production timing (decision 0002). |
+
 ## Motion and fidelity rubric
 
 | Required check | Pass condition | Current workflow | Pilot workflow | Evidence / correction notes |
@@ -65,6 +81,33 @@ C029 production-contour prep for scenes 003–005. Hands-on minutes exclude unat
 | Revision isolation | The 45-frame scene 005 delay and named draw-order change apply; other cues and final stacking remain unchanged. | **Pass** | **Pass** | Pilot: cues 0 / 396 / 735; cards before laptop re-applied; 003 / 004 cues unchanged (machine-verified). Current: owner applied only the C001 brief. |
 | Reopen and recovery | Approved paths, timing, and layering persist after reopen; the original cut remains reproducible. | **Pass** | **Pass** | Pilot: revised cut opened from a copy of the first-cut project with renders dropped; first-cut freeze `studio_mwdff845_2x23` retained. Current: started from an editable copy of the approved baseline (decision 0002). |
 
+## Wave 3 motion gates (C040)
+
+Authority is `motion-targets.md` (decision 0030). Values are scenes 003 / 004 / 005 from `scripts/motion-report.mjs` on 2026-11-13. Speed is the hand centroid. A Fail stays a Fail. No row below uses an owner frame-by-frame watch.
+
+Report SHA-256, first cut then revised cut:
+
+| File | First cut | Revised cut |
+| --- | --- | --- |
+| `motion-report.json` | `7E1B577EAD22A96E69324300384CD13B91CE82C372F35C435059A7D2B680B7BC` | `F5B03191FE030E9F762A5F9033A3F4728B24BB6BC62DB2CEDE577EFD0C071CFF` |
+| `motion-report.md` | `861E2B92168FA29030D23BC625ECC58D4FA3E5870022E3964E7A2C6C6748A7BD` | `FB2650ECB35948482E7289B08EC946832F29B086E9694A5D4D007DD111AB952F` |
+| `contact-sheet.png` | `C64307C50F9667A5C4D3BB469C9042FC56FE10D01A6588412B8AA293323D4615` | `D635EA3EE2891EBCCAF45D0A4F74D8B8308FF68E23630F8FD062A07A1C223AAA` |
+| `flagged-frames.png` | `7A827B9363295963AA2E7AA407C5265652B9E72D481E83DBE11E35A02B6F63D9` | `7A827B9363295963AA2E7AA407C5265652B9E72D481E83DBE11E35A02B6F63D9` |
+
+| Motion row | Gate | First cut (003 / 004 / 005) | Revised cut (003 / 004 / 005) | Result |
+| --- | --- | --- | --- | --- |
+| Drawing share | 30–80% of the scene | 50.5% / 60.2% / 49.7% | 50.5% / 52.2% / 58.6% | **Pass** |
+| Hold on the finished picture | ≥ 2.0 s | 6.33 / 3.23 / 4.57 s | 6.33 / 4.73 / 3.07 s | **Pass** |
+| Longest stall while drawing | ≤ 1.5 s | 0.30 / 0.33 / 0.43 s | 0.30 / 0.33 / 0.43 s | **Pass** |
+| Pen or hand speed, p50 / p90 | p50 ≤ 5,700; p90 ≤ 12,600 px/s | p50 1,553 / 1,102 / 1,190; p90 4,767 / 3,118 / 3,106 | p50 1,553 / 1,102 / 1,190; p90 4,767 / 3,118 / 3,114 | **Pass** — hand centroid |
+| Jumps > 150 px with a lift < 2 frames | 0 | 168 / 138 / 225 | 168 / 138 / 225 | **Fail** |
+| Hand on screen while drawing | ≥ 55% | 91.5% / 91.6% / 89.9% | 91.5% / 91.6% / 89.9% | **Pass** |
+| Median hand height | 45–65% of frame height | 24.4% / 55.0% / 53.6% | 24.4% / 55.0% / 53.6% | **Fail** on scene 003; **Pass** on 004 and 005 |
+| Numbered draw order | Character's first part starts first | head at frame 17, wipes at frame 15 / head at 0 / head at 0 | same scene-local frames | **Fail** on scene 003; **Pass** on 004 and 005 |
+| Final frame vs approved still (SSIM) | ≥ 0.95 | 0.9977 / 0.9985 / 0.9975 | 0.9977 / 0.9982 / 0.9975 | **Pass** |
+
+Scene 003 is the same report on both cuts. On the revised cut, scene cues are 0 / 396 / 735, and `13-desk-cards` is before `11-laptop` in draw order. Both of those layers wipe, so each report starts them at scene frame 158.
+
 ## Revision active-time log
 
 Run the matched revision only when both workflows are ready. Start each workflow from an editable copy of the approved baseline. Log hands-on minutes only, and pause the active timer during export, encoding, queueing, file transfer, and other unattended waits.
@@ -77,6 +120,18 @@ Run the matched revision only when both workflows are ready. Start each workflow
 | Review and correct the revised cut | 0 | 0 (0 ms rounded) | Current: included in the 5-minute sitting. Pilot: cue and order checks; no correction loop. |
 | **Combined revision active time** | **5** | **0.001** | Current total = 5.0 min (owner sitting). Pilot total ≈ 109 ms on the C029 session run. |
 
+## C040 revision active-time log
+
+Same C001 brief, measured on 2026-11-13 the way decision 0029 §5 measures a session: copy the first-cut project, drop `renders/`, then `ProjectSession` edits. The current-workflow sitting stays the 5 minutes recorded above. Render wait is logged separately.
+
+| Work segment | Current workflow active minutes | Pilot workflow active minutes | Notes |
+| --- | ---: | ---: | --- |
+| Open and recover an editable copy | 0 | 0.001 (43 ms) | Copy `c040_wave3_first_cut` → `c040_wave3_revised_cut`, drop `renders/`. |
+| Delay scene 005 by 45 frames | 0 | 0.019 (1,156 ms) | `setSceneCue(scn_005, 735)` and re-fit scenes 004 and 005, paced. |
+| Change the scene 005 draw order | 5 | 0.015 (888 ms) | Cards before the laptop, then re-fit scene 005. Current: the same 5-minute sitting as the C029 row. |
+| Review and correct the revised cut | 0 | 0 (0 ms) | Cue check 0 / 396 / 735 and cards-before-laptop. No correction loop. |
+| **Combined revision active time** | **5** | **0.035** | Pilot total 2,087 ms. Improvement `(5 − 0.035) / 5 × 100` = **99.3%**. This does not clear a motion Fail. |
+
 ## Render-wait log
 
 | Event | Current workflow wait | Pilot workflow wait | Start / end evidence |
@@ -84,6 +139,15 @@ Run the matched revision only when both workflows are ready. Start each workflow
 | Revised preview or render | 0 | 2.273 min | Current: no separate render wait reported with the 5-minute edit sitting. Pilot revised MP4 encode wall-clock (unattended; 136362 ms). |
 | Correction rerenders | 0 | 0 | No correction loop in either workflow. |
 | **Total render wait** | **0** | **2.273 min** | Report separately; do not add to active time. |
+
+## C040 render-wait log
+
+| Event | Current workflow wait | Pilot workflow wait | Start / end evidence |
+| --- | ---: | ---: | --- |
+| First-cut encode | — | 2.338 min | Unattended export of `first-cut.mp4` (140,273 ms). Not part of revision active time. |
+| Revised-cut encode | 0 | 2.310 min | Unattended export of `revised-cut.mp4` (138,584 ms). |
+| Correction rerenders | 0 | 0 | No correction loop. |
+| **Revision render wait** | **0** | **2.310 min** | Report separately; do not add to the 0.035 active minutes. |
 
 ## Result calculation
 
@@ -112,6 +176,20 @@ C010 / C018 / C021 Fail history stays visible below and is not erased by this Pa
 The matched revision gate **passed** on production-contour cuts (decision 0029). Active revision time is 99.98% lower than the current workflow’s 5-minute sitting, and the owner accepted the five visual rows on both C029 MP4s.
 
 **Do not start a second full production project solely from this result.** Prospective full-production timing stays deferred to the next real project (decision 0002). Optional follow-up: tighten word-level drawing pace against the narration if the loose voiceover feel becomes a product requirement.
+
+## Wave 3 motion result (C040)
+
+The motion gates are a separate result from the C029 Pass above (decision 0035).
+
+| Result | Value |
+| --- | --- |
+| Final-frame SSIM | **Pass** on every scene in both cuts (0.9975–0.9985, gate ≥ 0.95) |
+| Revised-cut cues and draw order | **Pass** — machine-checked: scenes at 0 / 396 / 735; `13-desk-cards` before `11-laptop`. Both layers wipe and start at scene frame 158. |
+| Motion gates that fail | **Fail** — lift-less jumps 168 / 138 / 225; scene 003 hand height 24.4%; scene 003 character starts at frame 17, after wipes at frame 15 |
+| Thresholds | Unchanged |
+| Overall Wave 3 motion result | **Fail** |
+
+The three Fails stay Fail until their own cards clear them. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result.
 
 ## Deferred full-production measurement
 
