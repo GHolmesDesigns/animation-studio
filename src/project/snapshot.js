@@ -420,7 +420,8 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       return failed(schemaErrors);
     }
 
-    writeFileSync(join(staging, SNAPSHOT_FILE), `${JSON.stringify(document, null, 2)}\n`, 'utf8');
+    // Compact JSON, same encoding as project.json (decision 0028).
+    writeFileSync(join(staging, SNAPSHOT_FILE), `${JSON.stringify(document)}\n`, 'utf8');
     try {
       renameSync(staging, snapshotDir);
     } catch {
@@ -477,24 +478,35 @@ export function loadRenderSnapshot(directory) {
       message: `${SNAPSHOT_FILE} could not be read.`,
     }]);
   }
-  if (raw.byteLength > SNAPSHOT_LIMITS.documentBytes) {
-    return failed([{
-      code: 'limit.exceeded',
-      path: `/${SNAPSHOT_FILE}`,
-      message: `${SNAPSHOT_FILE} is larger than ${SNAPSHOT_LIMITS.documentBytes} bytes.`,
-    }]);
-  }
-
+  // The ceiling is the compact document (decision 0028). A previously saved
+  // pretty-printed file can sit over 4 MiB while its compact form does not.
   /** @type {unknown} */
   let parsed;
   try {
     parsed = JSON.parse(raw.toString('utf8'));
   } catch (e) {
+    if (raw.byteLength > SNAPSHOT_LIMITS.documentBytes) {
+      return failed([{
+        code: 'limit.exceeded',
+        path: `/${SNAPSHOT_FILE}`,
+        message: `${SNAPSHOT_FILE} is larger than ${SNAPSHOT_LIMITS.documentBytes} bytes.`,
+      }]);
+    }
     return failed([{
       code: 'snapshot.invalid-json',
       path: `/${SNAPSHOT_FILE}`,
       message: `${SNAPSHOT_FILE} is not valid JSON: ${/** @type {Error} */ (e).message}`,
     }]);
+  }
+  if (raw.byteLength > SNAPSHOT_LIMITS.documentBytes) {
+    const compactBytes = Buffer.byteLength(`${JSON.stringify(parsed)}\n`);
+    if (compactBytes > SNAPSHOT_LIMITS.documentBytes) {
+      return failed([{
+        code: 'limit.exceeded',
+        path: `/${SNAPSHOT_FILE}`,
+        message: `${SNAPSHOT_FILE} is larger than ${SNAPSHOT_LIMITS.documentBytes} bytes.`,
+      }]);
+    }
   }
 
   const migrated = migrateSnapshotDocument(parsed);

@@ -103,8 +103,10 @@ export function timelineFromAuthored(scene, authored) {
 
   const durationTicks = authored.durationTicks;
   const lastEnd = strokes.length === 0 ? 0 : Math.max(...strokes.map((s) => s.endTicks));
-  // Hold after the last stroke is allowed (decision 0009): durationTicks may
-  // exceed the last stroke end by a whole number of frames.
+  // A paced fit may end the last stroke between frames and still hold the
+  // finished picture to a frame-aligned window (decision 0024). The scene
+  // duration itself must land on a whole frame so preview and export keep an
+  // integer frame count. The gap after a mid-frame stroke need not.
   if (durationTicks < lastEnd) {
     return {
       ok: false,
@@ -115,13 +117,13 @@ export function timelineFromAuthored(scene, authored) {
       }],
     };
   }
-  if ((durationTicks - lastEnd) % TICKS_PER_FRAME !== 0) {
+  if (durationTicks % TICKS_PER_FRAME !== 0) {
     return {
       ok: false,
       errors: [{
         code: 'timing.invalid',
         path: '/timing/durationTicks',
-        message: `The hold after the last stroke (${durationTicks - lastEnd} ticks) must be a whole number of frames.`,
+        message: `Scene duration (${durationTicks} ticks) must land on a whole frame.`,
       }],
     };
   }
