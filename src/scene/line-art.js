@@ -2,7 +2,9 @@
 // Centerline proposal for flattened ink line art (decision record 0006).
 //
 // Input class: an 8-bit RGB or RGBA bitmap of dark ink strokes on a transparent
-// or light background. The analysis cleans anti-aliased fringe on large sheets,
+// or light background. A sheet that is mostly solid black still counts when thin
+// strokes sit apart from that solid (decision 0033). The analysis cleans
+// anti-aliased fringe on large sheets,
 // thins the ink to one-pixel centerlines, prunes spurs, heals short
 // junction–junction bridges, follows strokes into polylines, and marks places
 // where three or more strokes meet as "review required", merging junctions that
@@ -30,8 +32,14 @@ export const LINE_ART = Object.freeze({
   inkLuminanceMax: 128,
   /** Luminance at or above which an opaque pixel is paper. Between the two is "tone". */
   paperLuminanceMin: 200,
-  /** More ink than this is a filled drawing, not line art. */
+  /** Ink above this share is not thin line art. Solid areas can still pass (decision 0033). */
   maxInkFraction: 0.35,
+  /** Ink above this share is a filled sheet even when thin strokes are present. */
+  maxSolidInkFraction: 0.75,
+  /** Square opening radius. Ink that does not contain this square is not a solid. */
+  solidOpenRadius: 3,
+  /** Thin-stroke pixels that must sit apart from a solid before a heavy sheet is line art. */
+  minSeparateStrokePixels: 64,
   /** More mid-tone than this is shaded or photographic. */
   maxToneFraction: 0.1,
   minInkPixels: 12,
@@ -407,6 +415,124 @@ const hex2 = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padSt
 const pad3 = (n) => String(n).padStart(3, '0');
 
 /**
+ * True when every pixel of the square window is ink. The border cannot be,
+ * because the window would leave the sheet.
+ * @param {Uint8Array} src @param {number} w @param {number} h @param {number} radius
+ * @returns {Uint8Array}
+ */
+function chebyshevErode(src, w, h, radius) {
+  const dst = new Uint8Array(src.length);
+  for (let y = radius; y < h - radius; y += 1) {
+    for (let x = radius; x < w - radius; x += 1) {
+      const i = y * w + x;
+      if (src[i] === 0) continue;
+      let filled = true;
+      for (let dy = -radius; dy <= radius && filled; dy += 1) {
+        const row = (y + dy) * w + x;
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          if (src[row + dx] === 0) {
+            filled = false;
+            break;
+          }
+        }
+      }
+      if (filled) dst[i] = 1;
+    }
+  }
+  return dst;
+}
+
+/**
+ * @param {Uint8Array} src @param {number} w @param {number} h @param {number} radius
+ * @returns {Uint8Array}
+ */
+function chebyshevDilate(src, w, h, radius) {
+  const dst = new Uint8Array(src.length);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (src[y * w + x] === 0) continue;
+      const y0 = Math.max(0, y - radius);
+      const y1 = Math.min(h - 1, y + radius);
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      for (let yy = y0; yy <= y1; yy += 1) {
+        const row = yy * w;
+        for (let xx = x0; xx <= x1; xx += 1) dst[row + xx] = 1;
+      }
+    }
+  }
+  return dst;
+}
+
+/**
+ * Ink pixels that a square opening cannot restore and that do not touch the
+ * restored solid. A filled shape leaves none: its edge is part of the solid.
+ * A stroke that stays at least one pixel clear of the solid is counted.
+ * @param {Uint8Array} grid @param {number} W
+ * @param {number} width @param {number} height @param {number} radius
+ */
+function separateStrokePixels(grid, W, width, height, radius) {
+  const n = width * height;
+  const ink = new Uint8Array(n);
+  for (let y = 0; y < height; y += 1) {
+    const src = (y + 1) * W + 1;
+    const dst = y * width;
+    for (let x = 0; x < width; x += 1) ink[dst + x] = grid[src + x];
+  }
+  const opened = chebyshevDilate(chebyshevErode(ink, width, height, radius), width, height, radius);
+  const seen = new Uint8Array(n);
+  const stack = new Int32Array(n);
+  let top = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (opened[i] === 1) {
+      seen[i] = 1;
+      stack[top] = i;
+      top += 1;
+    }
+  }
+  while (top > 0) {
+    top -= 1;
+    const i = stack[top];
+    const x = i % width;
+    const y = (i / width) | 0;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      const yy = y + dy;
+      if (yy < 0 || yy >= height) continue;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const xx = x + dx;
+        if (xx < 0 || xx >= width) continue;
+        const q = yy * width + xx;
+        if (seen[q] === 1 || ink[q] === 0) continue;
+        seen[q] = 1;
+        stack[top] = q;
+        top += 1;
+      }
+    }
+  }
+  let separate = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (ink[i] === 1 && opened[i] === 0 && seen[i] === 0) separate += 1;
+  }
+  return separate;
+}
+
+/**
+ * Thin line art stays under the ink ceiling. Above it, the sheet is line art
+ * with solid areas only when the ink is still under the solid ceiling and thin
+ * strokes sit apart from the solid. Shaded sheets are refused by the caller.
+ * @param {Uint8Array} grid @param {number} W
+ * @param {number} width @param {number} height
+ * @param {number} ink @param {number} total
+ */
+function inkClassIsSupported(grid, W, width, height, ink, total) {
+  const fraction = ink / total;
+  if (fraction <= LINE_ART.maxInkFraction) return true;
+  if (fraction > LINE_ART.maxSolidInkFraction) return false;
+  return separateStrokePixels(grid, W, width, height, LINE_ART.solidOpenRadius) >= LINE_ART.minSeparateStrokePixels;
+}
+
+/**
  * Propose editable centerline paths for a flattened line-art bitmap.
  * @param {Bitmap} bitmap
  * @param {{
@@ -452,8 +578,8 @@ export function analyzeLineArt(bitmap, tuning = {}) {
   }
   const total = width * height;
   if (ink < LINE_ART.minInkPixels) return refuse('input.no-line-art', 'No ink lines were found: the image has no dark strokes on a transparent or light background.');
-  if (ink / total > LINE_ART.maxInkFraction || tone / total > LINE_ART.maxToneFraction) {
-    return refuse('input.not-line-art', 'The image is not ink line art: it has large filled, shaded, or photographic areas. Only dark strokes on a transparent or light background are supported.');
+  if (tone / total > LINE_ART.maxToneFraction || !inkClassIsSupported(grid, W, width, height, ink, total)) {
+    return refuse('input.not-line-art', 'The image is not ink line art: it is shaded or photographic, or it is a solid fill without thin strokes. Dark strokes on a transparent or light background are supported, including large solid-black areas when thin strokes sit apart from the solid.');
   }
 
   // Clean anti-aliased fringe on large sheets after the input-class check so
