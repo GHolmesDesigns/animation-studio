@@ -15,7 +15,7 @@ import {
   stableStringify, summarizeCoverage, validateMotionReportInput, GATES,
   analyzeSceneTimeline, analyzeProjectScene,
 } from './index.js';
-import { resolveTimeline } from '../scene/timeline.js';
+import { resolveTimeline, TICKS_PER_FRAME } from '../scene/timeline.js';
 import { timelineFromAuthored } from '../project/timing.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -269,4 +269,156 @@ test('character-first scoring uses layer names', () => {
   assert.equal(imported.ok, true);
   const report = analyzeSceneTimeline(imported.scene);
   assert.equal(report.characterFirst, 'pass');
+});
+
+/**
+ * A small scene whose stroke times are set explicitly. Reveal objects are
+ * stamped at `stampFrame` the way a paced fit stamps a wipe at its end.
+ * @param {import('../scene/import-prepared-scene.js').Scene} base
+ * @param {Array<{
+ *   id: string,
+ *   name: string,
+ *   startFrame: number,
+ *   endFrame: number,
+ * }>} specs
+ */
+function sceneAtFrames(base, specs) {
+  const layer0 = base.layers[0];
+  const path0 = base.paths[0];
+  const layers = specs.map((spec, i) => ({
+    ...layer0,
+    id: spec.id,
+    name: spec.name,
+    stackIndex: i,
+  }));
+  const paths = specs.map((spec, i) => ({
+    ...path0,
+    id: `pth_${spec.id}`,
+    layerId: spec.id,
+    drawIndex: i,
+    points: /** @type {Array<[number, number]>} */ ([[10 + i * 30, 40], [24 + i * 30, 40]]),
+  }));
+  const lastEnd = Math.max(...specs.map((spec) => spec.endFrame));
+  return {
+    scene: {
+      ...base,
+      layers,
+      paths,
+      drawOrder: paths.map((path) => path.id),
+    },
+    timing: {
+      durationTicks: (lastEnd + 10) * TICKS_PER_FRAME,
+      strokes: specs.map((spec) => ({
+        pathId: `pth_${spec.id}`,
+        startTicks: spec.startFrame * TICKS_PER_FRAME,
+        endTicks: spec.endFrame * TICKS_PER_FRAME,
+        lengthPx: 14,
+      })),
+    },
+  };
+}
+
+test('a wipe that appears at frame 0 fails character-first when the character starts at frame 15', () => {
+  ensureFixture();
+  const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
+  assert.equal(imported.ok, true);
+  // The wipe's stroke is stamped at frame 15, which is also the character's
+  // first stroke. Scoring strokes would call this a tie and pass.
+  const built = sceneAtFrames(imported.scene, [
+    { id: 'lyr_character', name: 'Character', startFrame: 15, endFrame: 25 },
+    { id: 'lyr_windows', name: 'Screen', startFrame: 15, endFrame: 15 },
+  ]);
+  const report = analyzeProjectScene({
+    scene: built.scene,
+    timing: built.timing,
+    objectCues: [{
+      layerId: 'lyr_windows',
+      cueTicks: 0,
+      drawDurationTicks: 15 * TICKS_PER_FRAME,
+      reveal: { mode: 'wipe', direction: 'left-to-right', durationTicks: 15 * TICKS_PER_FRAME },
+    }],
+  }, ['lyr_character']);
+  assert.equal(report.characterFirst, 'fail');
+  const wipe = report.objects.find((object) => object.layerId === 'lyr_windows');
+  const character = report.objects.find((object) => object.layerId === 'lyr_character');
+  assert.equal(wipe?.startFrame, 0);
+  assert.equal(character?.startFrame, 15);
+});
+
+test('character-first passes when the character starts at frame 0 and the wipe starts after it', () => {
+  ensureFixture();
+  const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
+  assert.equal(imported.ok, true);
+  const built = sceneAtFrames(imported.scene, [
+    { id: 'lyr_character', name: 'Character', startFrame: 0, endFrame: 12 },
+    { id: 'lyr_windows', name: 'Screen', startFrame: 30, endFrame: 30 },
+  ]);
+  const report = analyzeProjectScene({
+    scene: built.scene,
+    timing: built.timing,
+    objectCues: [{
+      layerId: 'lyr_windows',
+      cueTicks: 15 * TICKS_PER_FRAME,
+      drawDurationTicks: 15 * TICKS_PER_FRAME,
+      reveal: { mode: 'wipe', direction: 'left-to-right', durationTicks: 15 * TICKS_PER_FRAME },
+    }],
+  }, ['lyr_character']);
+  assert.equal(report.characterFirst, 'pass');
+  const wipe = report.objects.find((object) => object.layerId === 'lyr_windows');
+  const character = report.objects.find((object) => object.layerId === 'lyr_character');
+  assert.equal(character?.startFrame, 0);
+  assert.equal(wipe?.startFrame, 15);
+});
+
+test('drawn objects keep their stroke start frames; only wipe, fade, and pop move to the reveal', () => {
+  ensureFixture();
+  const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
+  assert.equal(imported.ok, true);
+  const built = sceneAtFrames(imported.scene, [
+    { id: 'lyr_character', name: 'Character', startFrame: 6, endFrame: 10 },
+    { id: 'lyr_desk', name: 'Desk', startFrame: 9, endFrame: 14 },
+    { id: 'lyr_wipe', name: 'Windows', startFrame: 40, endFrame: 40 },
+    { id: 'lyr_fade', name: 'Laptop', startFrame: 50, endFrame: 50 },
+    { id: 'lyr_pop', name: 'Board', startFrame: 55, endFrame: 55 },
+  ]);
+  const drawnOnly = analyzeProjectScene({
+    scene: built.scene,
+    timing: built.timing,
+    objectCues: [],
+  }, ['lyr_character']);
+  const withReveals = analyzeProjectScene({
+    scene: built.scene,
+    timing: built.timing,
+    objectCues: [
+      {
+        layerId: 'lyr_wipe',
+        cueTicks: 2 * TICKS_PER_FRAME,
+        drawDurationTicks: 15 * TICKS_PER_FRAME,
+        reveal: { mode: 'wipe', direction: 'left-to-right', durationTicks: 15 * TICKS_PER_FRAME },
+      },
+      {
+        layerId: 'lyr_fade',
+        cueTicks: 12 * TICKS_PER_FRAME,
+        drawDurationTicks: 10 * TICKS_PER_FRAME,
+        reveal: { mode: 'fade', direction: null, durationTicks: 10 * TICKS_PER_FRAME },
+      },
+      {
+        layerId: 'lyr_pop',
+        cueTicks: 14 * TICKS_PER_FRAME,
+        drawDurationTicks: TICKS_PER_FRAME,
+        reveal: { mode: 'pop', direction: null, durationTicks: TICKS_PER_FRAME },
+      },
+    ],
+  }, ['lyr_character']);
+  const start = (report, id) => report.objects.find((object) => object.layerId === id)?.startFrame;
+  assert.equal(start(drawnOnly, 'lyr_character'), 6);
+  assert.equal(start(drawnOnly, 'lyr_desk'), 9);
+  assert.equal(start(drawnOnly, 'lyr_wipe'), 40);
+  assert.equal(start(drawnOnly, 'lyr_fade'), 50);
+  assert.equal(start(drawnOnly, 'lyr_pop'), 55);
+  assert.equal(start(withReveals, 'lyr_character'), 6);
+  assert.equal(start(withReveals, 'lyr_desk'), 9);
+  assert.equal(start(withReveals, 'lyr_wipe'), 2);
+  assert.equal(start(withReveals, 'lyr_fade'), 12);
+  assert.equal(start(withReveals, 'lyr_pop'), 14);
 });

@@ -8,7 +8,7 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-13 (C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C040 automated motion rescore, decision 0035: three motion gates Fail, final-frame SSIM Pass; C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-13 (C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. One motion gate still Fail: scene 003 hand height. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
 Decision records: [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
@@ -36,6 +36,9 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | Pilot first-cut MP4 (C046 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c046/out/first-cut.mp4` (C040 project `c040_wave3_first_cut` copied unchanged, freeze `first_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `9B91AAC5A9BF9F96BDB28416770D4CFB483A0962B127B4472E0CE943AB903BD0`; freeze snapshot document SHA-256 `F1708BB8D49D1C8E2D1868DCD9FBF16C00C1D15D489A0C02F42209C6EC8285A6`, identical to C040 |
 | Pilot revised-cut MP4 (C046 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c046/out/revised-cut.mp4` (C040 project `c040_wave3_revised_cut` copied unchanged, freeze `revised_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `B56DBA086BD05BE65905141A226AC5DCDBF23B9CCA82A4421F502E0D11EC11DC`; freeze snapshot document SHA-256 `7D499966EAFC81EA2D6CC568586EA6A9372CF115E5A4CE7624A8B35376443A80`, identical to C040 |
 | C046 motion reports | `Documents/Animation Studio/pilot-eval-c046/reports/first-cut/` and `reports/revised-cut/` | **Present** — hashes in "Re-score after C046" below. |
+| Pilot first-cut MP4 (C047 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c047/out/first-cut.mp4` (C040 project copied, scene 003 reassembled, freeze `first_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `CC4E21DAC92A0EB9111662A67BAF4880542E5DDA51C683CDA3CF7705013A04DB`; freeze snapshot document SHA-256 `4390FBD35F5217D403DB44F796C638134A45F8B6F2240D32D7B8F7FE4FCA81D2` |
+| Pilot revised-cut MP4 (C047 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c047/out/revised-cut.mp4` (C040 revised project copied, scene 003 reassembled, freeze `revised_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `4A752A07E55B016A76BFF2501DCFFC3A1AE1A2D157E3F1D5B2EBFD9016FF54F9`; freeze snapshot document SHA-256 `F171A675015FA34532A92AE5D67BDDF8A948F1A062AB312F46E2F292E5DE3C06` |
+| C047 motion reports | `Documents/Animation Studio/pilot-eval-c047/reports/first-cut/` and `reports/revised-cut/` | **Present** — hashes in "Re-score after C047" below. |
 | Current-workflow revised cut | Owner-run in the current The Spine workflow (outside repo) | **Present** — Garnie Holmes applied the C001 brief once; timed as a 5-minute sitting (2026-11-11). Cut stays outside the repository. |
 | Narration WAV (manifest handoff) | `Narration handoff - 003.wav` under the Week 1 root | **Verified** — SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` (5,810,850 bytes) |
 | Scene 003–005 production plans (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/` assembled handoffs + approved plans from real layer PNGs (propose → fill sweep → approve → assemble) | Observed — plans and artwork outside the repo; not hand-authored placeholders |
@@ -136,6 +139,31 @@ Card C046 ([#98](https://github.com/GHolmesDesigns/animation-studio/issues/98)) 
 
 Every row keeps its C040 result except the jump row. Speed, hand on screen, scene 004's drawing share and scene 004's hand height moved slightly, because the hand no longer detours to strokes it does not draw during lifts. Scenes 004 and 005 now pass every gate on both cuts.
 
+### Re-score after C047 (2026-11-13)
+
+Card C047 ([#99](https://github.com/GHolmesDesigns/animation-studio/issues/99)) scores a wipe, fade, or pop from the frame it starts appearing (decision 0030 addendum). Scene 003's layers `01-screen-windows` and `03-laptop` were renamed to `06-screen-windows` and `07-laptop` in the Week 1 PSD and in `Assets/Pilot Assets/003/`. Stacking is unchanged. Intake on scenes 003–005 passed with the same stack-back SSIM as C040: 0.99990 / 0.99999 / 0.99992. Draw order is `02-head`, `04-torso`, `05-arms-hands`, then the five background layers. Scene 003 was reassembled and paced-fit; scenes 004 and 005 were not rebuilt. Both cuts were re-exported and scored with the same targets.
+
+| File | First cut | Revised cut |
+| --- | --- | --- |
+| `motion-report.json` | `9811F382549F79AD2FDA28BEBEDABA823F03613FB397546A1084F9F2F82B9397` | `F2A59916950AB159AEFF9A4FD327EA9D9E5ABDB63EDDC4319FF2BDE70C6C94EE` |
+| `motion-report.md` | `EE578048263A083B6585FD158D8C5C69973CB9D8D075BDBA5D76486084AF6448` | `25FB34C9B841C59BA9363F9264F4D826CE8F43E0EE62B9502DA5AECD6C1728B3` |
+| `contact-sheet.png` | `707F8D84E141F02926AAE0554453B00E3FB5ACBDFCE218F906E0A2E450069FF1` | `01153EBB8968983FD6E3968F0D9C65E212C7D69777FF27B710D126D90C760F38` |
+| `flagged-frames.png` | `0C6EFF1284C28A341C82B65A3A5FC7C2DEAFFECD41B5F183D7F59648CD3D8621` | `4B4B743430A62D0FC1CECD69FE8CCF6370F437FA1537ACC3A26371626470021A` |
+
+| Motion row | Gate | First cut (003 / 004 / 005) | Revised cut (003 / 004 / 005) | Result |
+| --- | --- | --- | --- | --- |
+| Drawing share | 30–80% of the scene | 42.4% / 59.5% / 49.7% | 42.4% / 51.6% / 58.6% | **Pass** |
+| Hold on the finished picture | ≥ 2.0 s | 6.43 / 3.23 / 4.57 s | 6.43 / 4.73 / 3.07 s | **Pass** |
+| Longest stall while drawing | ≤ 1.5 s | 0.43 / 0.33 / 0.43 s | 0.43 / 0.33 / 0.43 s | **Pass** |
+| Pen or hand speed, p50 / p90 | p50 ≤ 5,700; p90 ≤ 12,600 px/s | p50 1,412 / 1,165 / 1,188; p90 4,444 / 3,072 / 3,153 | p50 1,412 / 1,165 / 1,190; p90 4,444 / 3,072 / 3,162 | **Pass** — hand centroid |
+| Jumps > 150 px with a lift < 2 frames | 0 | 0 / 0 / 0 | 0 / 0 / 0 | **Pass** |
+| Hand on screen while drawing | ≥ 55% | 87.0% / 91.5% / 89.9% | 87.0% / 91.5% / 89.9% | **Pass** |
+| Median hand height | 45–65% of frame height | 22.8% / 54.7% / 53.6% | 22.8% / 54.7% / 53.6% | **Fail** on scene 003 (C048); **Pass** on 004 and 005 |
+| Numbered draw order | Character's first part starts first | head at frame 0, wipes at frame 187 / head at 0 / head at 0 | same scene-local frames | **Pass** |
+| Final frame vs approved still (SSIM) | ≥ 0.95 | 0.9977 / 0.9985 / 0.9975 | 0.9977 / 0.9982 / 0.9975 | **Pass** |
+
+Scene 003 is the same report on both cuts. `02-head` starts at scene frame 0. The torso starts at frame 35 and the arms at frame 74. The five background wipes start together at frame 187, after the arms. Nothing starts before the head. The hand's first stroke is `02-head`, not a wiped layer. Scenes 004 and 005 still pass. Their wipe starts are now the on-screen frame (181 and 143) rather than the stroke stamp 15 frames later. On the revised cut, `13-desk-cards` is still before `11-laptop`; both wipe, so both start at scene frame 143. Scene 003's final-frame SSIM is 0.9977. Jump counts stay 0. Scene 003's hand height is 22.8% and stays Fail for C048.
+
 ## Revision active-time log
 
 Run the matched revision only when both workflows are ready. Start each workflow from an editable copy of the approved baseline. Log hands-on minutes only, and pause the active timer during export, encoding, queueing, file transfer, and other unattended waits.
@@ -212,13 +240,14 @@ The motion gates are a separate result from the C029 Pass above (decision 0035).
 | Result | Value |
 | --- | --- |
 | Final-frame SSIM | **Pass** on every scene in both cuts (0.9975–0.9985, gate ≥ 0.95) |
-| Revised-cut cues and draw order | **Pass** — machine-checked: scenes at 0 / 396 / 735; `13-desk-cards` before `11-laptop`. Both layers wipe and start at scene frame 158. |
+| Revised-cut cues and draw order | **Pass** — machine-checked: scenes at 0 / 396 / 735; `13-desk-cards` before `11-laptop`. Both layers wipe and start at scene frame 143. |
 | Lift-less jumps | **Pass** after C046 — 0 / 0 / 0 on both cuts (C040: 168 / 138 / 225) |
-| Motion gates that fail | **Fail** — scene 003 hand height 24.4% (C048); scene 003 character starts at frame 17, after wipes at frame 15 (C047) |
+| Numbered draw order | **Pass** after C047 — scene 003 `02-head` at frame 0; no other object starts earlier. The background wipes start together at frame 187. |
+| Motion gates that fail | **Fail** — scene 003 hand height 22.8% (C048) |
 | Thresholds | Unchanged |
 | Overall Wave 3 motion result | **Fail** |
 
-C046 cleared the jump Fail. The two remaining Fails stay Fail until their own cards (C047, C048) clear them. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result.
+C046 cleared the jump Fail. C047 cleared the character-first Fail by renaming scene 003's screen and laptop layers and scoring each object from the frame it appears. Scene 003's hand height stays Fail until C048. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result.
 
 ## Deferred full-production measurement
 
