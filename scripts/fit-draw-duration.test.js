@@ -42,6 +42,7 @@ test('the fit script prints each object duration before and after', () => {
     assert.match(fitted.stdout, /fill /);
     assert.match(fitted.stdout, /px\/s/);
     assert.match(fitted.stdout, /zero-time \d+ paths/);
+    assert.match(fitted.stdout, /\bdrew\b/);
     assert.match(fitted.stdout, /scene {2}drawing /);
     assert.match(fitted.stdout, /peak /);
     assert.match(fitted.stdout, /lifts /);
@@ -74,6 +75,9 @@ test('the paced fit script reports drawing, hold, peak speed and lifts', () => {
     assert.match(fitted.stdout, /hold /);
     assert.match(fitted.stdout, /peak /);
     assert.match(fitted.stdout, /lifts /);
+    assert.match(fitted.stdout, /\bdrew\b/);
+    assert.match(fitted.stdout, /ink /);
+    assert.match(fitted.stdout, /fill /);
   } finally {
     cleanup(dir);
   }

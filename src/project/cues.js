@@ -8,7 +8,7 @@
 import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { objectPathIds } from '../scene/stroke-edit.js';
 import {
-  PACED_MIN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND,
+  PACED_DRAWING_SHARE_MAX, PACED_MIN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND,
   frameToTicks, resolveTimeline, ticksToFrame,
 } from '../scene/timeline.js';
 import {
@@ -636,8 +636,9 @@ export function setObjectReveal(project, sceneId, layerId, reveal) {
 
 /**
  * Pack a scene's objects into a drawing window.
- * - `paced` (default): tip-speed ceiling, real lifts, 30–65% drawing band, then
- *   hold the finished picture for the rest of the window (decision 0024 C036).
+ * - `paced` (default): tip-speed ceiling on ink, real lifts between contours,
+ *   fills only from spare time, one shared wipe interval, a 30–65% pen band,
+ *   then hold the finished picture (decisions 0024 C036 and 0031 C043).
  * - `compressed`: decision 0024 §3 pack that fills the whole window.
  * Omitting the window uses the gap from this scene's cue to the next scene's
  * cue, minus this scene's end hold.
@@ -780,6 +781,9 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
   };
 }
 
+/** Hold left after pen-down plus one shared wipe interval (motion-targets hold gate). */
+const PACED_WIPE_HOLD_TICKS = 2 * TICKS_PER_SECOND;
+
 /**
  * @param {Project} project
  * @param {number} index
@@ -801,56 +805,57 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
   }
 
   const slots = orderedPacedSlots(entry);
+  const wallSlots = collapseWipeSlots(slots);
   const drawStrokes = slots.flatMap((slot) => (slot.kind === 'draw' ? slot.strokes : []));
   const drawInputs = pacedShareInputs(drawStrokes, entry.scene);
   const drawMins = pacedSequenceMinimums(drawInputs);
-  const revealTicks = slots
-    .filter((slot) => slot.kind === 'reveal')
-    .reduce((sum, slot) => sum + slot.durationTicks, 0);
-  const revealArrivalLifts = arrivalLiftsFromReveals(slots);
-  const minimumTicks = revealTicks + drawMins.minimumTicks + revealArrivalLifts;
-  const budget = pacedDrawingBudget(window, minimumTicks);
+  const wipeInterval = wallSlots.reduce((max, slot) => (
+    slot.kind === 'wipe-block' ? Math.max(max, slot.durationTicks) : max
+  ), 0);
+  const otherRevealTicks = wallSlots.reduce((sum, slot) => (
+    slot.kind === 'reveal' ? sum + slot.durationTicks : sum
+  ), 0);
+  const revealArrivalLifts = arrivalLiftsFromWall(wallSlots);
+  const penFloor = drawMins.minimumTicks;
+  const shareMinimum = penFloor + revealArrivalLifts + otherRevealTicks;
+  const budget = pacedDrawingBudget(window, shareMinimum);
   if (!budget.ok) {
-    const needs = [
-      ...pacedObjectNeeds(drawInputs),
-      ...slots.filter((s) => s.kind === 'reveal').map((s) => ({
-        layerId: s.layerId,
-        lengthPx: 0,
-        minimumTicks: s.durationTicks,
-        minimumSeconds: s.durationTicks / TICKS_PER_SECOND,
-      })),
-    ];
-    const availableSeconds = budget.maxDrawingTicks / TICKS_PER_SECOND;
-    const detail = needs
-      .map((need) => (need.lengthPx > 0
-        ? `${need.layerId}: ${need.lengthPx.toFixed(1)} px needs ${need.minimumSeconds.toFixed(2)} s`
-        : `${need.layerId}: reveal needs ${need.minimumSeconds.toFixed(2)} s`))
-      .join('; ');
-    return {
-      ok: false,
-      errors: [{
-        code: 'duration.too-dense',
-        path: '/scenes',
-        message: `Too dense to fit at the pace ceiling within 65% of the window (${availableSeconds.toFixed(2)} s available for drawing). ${detail}. The timing was left unchanged.`,
-        minimumTicks,
-      }],
-    };
+    return pacedTooDense(
+      drawInputs,
+      wallSlots,
+      budget.maxDrawingTicks,
+      shareMinimum,
+      'share',
+    );
   }
 
-  const penBudget = Math.max(drawMins.minimumTicks, budget.drawingTicks - revealTicks - revealArrivalLifts);
+  let penBudget = Math.max(penFloor, budget.drawingTicks - revealArrivalLifts - otherRevealTicks);
+  if (wipeInterval > 0) {
+    const maxPen = window - PACED_WIPE_HOLD_TICKS - revealArrivalLifts - otherRevealTicks - wipeInterval;
+    if (maxPen < penFloor) {
+      const available = Math.max(0, window - PACED_WIPE_HOLD_TICKS - wipeInterval);
+      return pacedTooDense(
+        drawInputs,
+        wallSlots,
+        available,
+        penFloor + revealArrivalLifts + otherRevealTicks,
+        'hold',
+      );
+    }
+    if (penBudget > maxPen) penBudget = maxPen;
+  }
+
   const scheduled = drawInputs.length === 0
     ? { ok: /** @type {const} */ (true), spans: /** @type {{ startTicks: number, endTicks: number }[]} */ ([]) }
     : schedulePacedDrawing(drawInputs, penBudget);
   if (!scheduled.ok) {
-    return {
-      ok: false,
-      errors: [{
-        code: 'duration.too-dense',
-        path: '/scenes',
-        message: `Too dense to fit at the pace ceiling within 65% of the window. The timing was left unchanged.`,
-        minimumTicks: scheduled.minimumTicks,
-      }],
-    };
+    return pacedTooDense(
+      drawInputs,
+      wallSlots,
+      Math.floor(PACED_DRAWING_SHARE_MAX * window),
+      scheduled.minimumTicks,
+      'share',
+    );
   }
 
   /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
@@ -861,7 +866,27 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
   let drawIndex = 0;
   let prevKind = /** @type {'draw' | 'reveal' | null} */ (null);
   let prevScheduledEnd = 0;
-  for (const slot of slots) {
+  for (const slot of wallSlots) {
+    if (slot.kind === 'wipe-block') {
+      for (const wipe of slot.wipes) {
+        placed.set(wipe.layerId, {
+          cueTicks: wall,
+          drawDurationTicks: wipe.durationTicks,
+        });
+        /** @type {Map<string, { startTicks: number, endTicks: number }>} */
+        const spans = new Map();
+        for (const stroke of wipe.strokes) {
+          spans.set(stroke.pathId, {
+            startTicks: wipe.durationTicks,
+            endTicks: wipe.durationTicks,
+          });
+        }
+        relative.set(wipe.layerId, spans);
+      }
+      wall += slot.durationTicks;
+      prevKind = 'reveal';
+      continue;
+    }
     if (slot.kind === 'reveal') {
       placed.set(slot.layerId, {
         cueTicks: wall,
@@ -880,7 +905,7 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
       prevKind = 'reveal';
       continue;
     }
-    if (slot.strokes.length === 0) continue;
+    if (slot.kind !== 'draw' || slot.strokes.length === 0) continue;
     const first = scheduled.spans[drawIndex];
     if (prevKind === 'reveal') {
       wall += PACED_MIN_LIFT_TICKS;
@@ -929,16 +954,77 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     project: freezeProject({ ...project, scenes }),
     windowTicks: window,
     mode: /** @type {const} */ ('paced'),
-    drawingTicks: budget.drawingTicks,
+    drawingTicks: penBudget + revealArrivalLifts + otherRevealTicks,
   };
 }
 
 /**
+ * @param {ReadonlyArray<import('./draw-duration.js').StrokeShareInput>} drawInputs
+ * @param {ReadonlyArray<PacedWallSlot>} wallSlots
+ * @param {number} availableTicks
+ * @param {number} minimumTicks
+ * @param {'share' | 'hold'} reason
+ * @returns {{ ok: false, errors: CueError[] }}
+ */
+function pacedTooDense(drawInputs, wallSlots, availableTicks, minimumTicks, reason) {
+  const needs = pacedObjectNeeds(drawInputs).filter((need) => need.minimumTicks > 0);
+  for (const slot of wallSlots) {
+    if (slot.kind !== 'reveal') continue;
+    needs.push({
+      layerId: slot.layerId,
+      lengthPx: 0,
+      minimumTicks: slot.durationTicks,
+      minimumSeconds: slot.durationTicks / TICKS_PER_SECOND,
+    });
+  }
+  const availableSeconds = availableTicks / TICKS_PER_SECOND;
+  const detail = needs
+    .map((need) => (need.lengthPx > 0
+      ? `${need.layerId}: ${need.lengthPx.toFixed(1)} px needs ${need.minimumSeconds.toFixed(2)} s`
+      : `${need.layerId}: reveal needs ${need.minimumSeconds.toFixed(2)} s`))
+    .join('; ');
+  const lead = reason === 'hold'
+    ? `Too dense to leave 2 s of hold after the pen and one wipe interval (${availableSeconds.toFixed(2)} s available for the pen)`
+    : `Too dense to fit at the pace ceiling within 65% of the window (${availableSeconds.toFixed(2)} s available for drawing)`;
+  return {
+    ok: false,
+    errors: [{
+      code: 'duration.too-dense',
+      path: '/scenes',
+      message: detail
+        ? `${lead}. ${detail}. The timing was left unchanged.`
+        : `${lead}. The timing was left unchanged.`,
+      minimumTicks,
+    }],
+  };
+}
+
+/**
+ * @typedef {import('../scene/timeline.js').Stroke} SceneStroke
+ * @typedef {{
+ *   kind: 'reveal',
+ *   layerId: string,
+ *   durationTicks: number,
+ *   revealMode: 'wipe' | 'fade' | 'pop',
+ *   strokes: SceneStroke[],
+ * }} PacedRevealSlot
+ * @typedef {{
+ *   kind: 'draw',
+ *   layerId: string,
+ *   strokes: SceneStroke[],
+ * }} PacedDrawSlot
+ * @typedef {PacedRevealSlot | PacedDrawSlot} PacedSlot
+ * @typedef {{
+ *   kind: 'wipe-block',
+ *   durationTicks: number,
+ *   wipes: PacedRevealSlot[],
+ * }} PacedWipeBlock
+ * @typedef {PacedWipeBlock | PacedRevealSlot | PacedDrawSlot} PacedWallSlot
+ */
+
+/**
  * @param {ProjectScene} entry
- * @returns {Array<
- *   | { kind: 'reveal', layerId: string, durationTicks: number, strokes: import('../scene/timeline.js').Stroke[] }
- *   | { kind: 'draw', layerId: string, strokes: import('../scene/timeline.js').Stroke[] }
- * >}
+ * @returns {PacedSlot[]}
  */
 function orderedPacedSlots(entry) {
   const ordered = orderedSceneStrokes(entry);
@@ -961,6 +1047,7 @@ function orderedPacedSlots(entry) {
         kind: 'reveal',
         layerId,
         durationTicks: reveal.durationTicks,
+        revealMode: /** @type {'wipe' | 'fade' | 'pop'} */ (reveal.mode),
         strokes,
       });
     } else {
@@ -971,17 +1058,47 @@ function orderedPacedSlots(entry) {
 }
 
 /**
- * @param {ReturnType<typeof orderedPacedSlots>} slots
+ * Wipes in one paced fit share a single interval of the longest wipe.
+ * Fade and pop stay where they are and keep their own durations.
+ * @param {ReadonlyArray<PacedSlot>} slots
+ * @returns {PacedWallSlot[]}
  */
-function arrivalLiftsFromReveals(slots) {
+function collapseWipeSlots(slots) {
+  /** @type {PacedWallSlot[]} */
+  const wall = [];
+  /** @type {PacedWipeBlock | null} */
+  let wipeBlock = null;
+  for (const slot of slots) {
+    if (slot.kind === 'reveal' && slot.revealMode === 'wipe') {
+      if (!wipeBlock) {
+        wipeBlock = { kind: 'wipe-block', durationTicks: slot.durationTicks, wipes: [slot] };
+        wall.push(wipeBlock);
+      } else {
+        if (slot.durationTicks > wipeBlock.durationTicks) {
+          wipeBlock.durationTicks = slot.durationTicks;
+        }
+        wipeBlock.wipes.push(slot);
+      }
+      continue;
+    }
+    wall.push(slot);
+  }
+  return wall;
+}
+
+/**
+ * One arrival lift each time the pen returns after a wipe block or a fade/pop.
+ * @param {ReadonlyArray<PacedWallSlot>} slots
+ */
+function arrivalLiftsFromWall(slots) {
   let lifts = 0;
   let prevReveal = false;
   for (const slot of slots) {
-    if (slot.kind === 'reveal') {
+    if (slot.kind === 'wipe-block' || slot.kind === 'reveal') {
       prevReveal = true;
       continue;
     }
-    if (prevReveal) lifts += PACED_MIN_LIFT_TICKS;
+    if (prevReveal && slot.strokes.length > 0) lifts += PACED_MIN_LIFT_TICKS;
     prevReveal = false;
   }
   return lifts;

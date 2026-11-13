@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
-  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, TICKS_PER_FRAME,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, TICKS_PER_FRAME, TICKS_PER_SECOND,
   importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
 } from '../scene/index.js';
 import { encodePng } from '../scene/testing/png-encode.js';
@@ -19,11 +19,12 @@ import { loadDefaultPen } from '../scene/pen.js';
 import {
   PROJECT_FILE, PROJECT_SCHEMA_VERSION, ProjectPreview, ProjectSession,
   composeExportFrame, createProject, fitSceneDrawWindow, loadProject,
-  migrateProjectDocument, openProjectPreview, rawFrameSha256, remasterScene,
-  saveProject, setObjectDrawDuration, setSceneCue, setSceneHold,
+  migrateProjectDocument, openProjectPreview, penSuppressedAt, rawFrameSha256, remasterScene,
+  saveProject, setObjectDrawDuration, setObjectReveal, setSceneCue, setSceneHold,
 } from './index.js';
 import {
-  FILL_TIME_CAP, pacedLiftTicks, scheduleObjectDrawing, schedulePacedDrawing,
+  FILL_TIME_CAP, pacedLiftTicks, pacedSequenceMinimums, pacedStrokeMinimumTicks,
+  scheduleObjectDrawing, schedulePacedDrawing,
 } from './draw-duration.js';
 import {
   NEW_PIXEL_ABS_MAX, NEW_PIXEL_SHARE_MAX, belowNewPixelThreshold,
@@ -998,4 +999,399 @@ test('pacedDrawingBudget refuses above the 65% ceiling and slows to the 30% floo
   if (floor.ok) assert.equal(floor.drawingTicks, Math.ceil(PACED_DRAWING_SHARE_MIN * window));
   const refuse = pacedDrawingBudget(window, Math.floor(PACED_DRAWING_SHARE_MAX * window) + 1);
   assert.equal(refuse.ok, false);
+});
+
+/**
+ * Pre-C043 minimum: every live stroke travels, and every neighbour gets a lift.
+ * @param {ReadonlyArray<{ lengthPx: number, pass: 'ink' | 'fill', zeroTime?: boolean, start: readonly [number, number], end: readonly [number, number] }>} strokes
+ */
+function dabByDabMinimum(strokes) {
+  let ticks = 0;
+  for (let i = 0; i < strokes.length; i += 1) {
+    if (!strokes[i].zeroTime) ticks += pacedStrokeMinimumTicks(strokes[i].lengthPx);
+    if (i > 0) ticks += pacedLiftTicks(strokes[i - 1].end, strokes[i].start);
+  }
+  return ticks;
+}
+
+/**
+ * @param {string} parent
+ * @param {{ inkPoints: Array<[number, number]>, fills: Array<Array<[number, number]>>, canvas: { width: number, height: number } }} opts
+ */
+function writeInkDabsScene(parent, opts) {
+  const dir = join(parent, 'src_dabs');
+  mkdirSync(join(dir, 'layers'), { recursive: true });
+  const { width, height } = opts.canvas;
+  const blank = new Uint8Array(width * height * 4);
+  writeFileSync(join(dir, 'reference.png'), encodePng(blank, width, height));
+  writeFileSync(join(dir, 'layers', 'obj.png'), encodePng(blank, width, height));
+  const paths = [
+    {
+      id: 'pth_ink',
+      layerId: 'lyr_obj',
+      type: 'polyline',
+      pass: 'ink',
+      colorRole: 'ink.primary',
+      points: opts.inkPoints,
+    },
+    ...opts.fills.map((points, index) => ({
+      id: `pth_fill_${index}`,
+      layerId: 'lyr_obj',
+      type: 'polyline',
+      pass: 'fill',
+      colorRole: 'fill.area',
+      points,
+    })),
+  ];
+  const handoff = {
+    schemaVersion: 1,
+    sceneId: 'fixture-dabs',
+    name: 'Ink and dabs',
+    canvas: { width, height },
+    colorRoles: { 'ink.primary': '#1F2933', 'fill.area': '#111111' },
+    reference: { file: 'reference.png' },
+    layers: [{ id: 'lyr_obj', name: 'Object', file: 'layers/obj.png' }],
+    paths,
+    drawOrder: paths.map((path) => path.id),
+  };
+  writeFileSync(join(dir, 'handoff.json'), `${JSON.stringify(handoff, null, 2)}\n`);
+  const imported = importPreparedScene(dir);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  return remasterScene(imported.scene, 'scn_dabs', 'Dabs');
+}
+
+/**
+ * @param {string} parent
+ * @param {Array<{ id: string, name: string, points: Array<[number, number]> }>} objects
+ */
+function writeSeparateObjectsScene(parent, objects) {
+  const dir = join(parent, 'src_objs');
+  mkdirSync(join(dir, 'layers'), { recursive: true });
+  const width = 320;
+  const height = 240;
+  const blank = new Uint8Array(width * height * 4);
+  writeFileSync(join(dir, 'reference.png'), encodePng(blank, width, height));
+  /** @type {Array<Record<string, unknown>>} */
+  const paths = [];
+  for (const object of objects) {
+    writeFileSync(join(dir, 'layers', `${object.id}.png`), encodePng(blank, width, height));
+    paths.push({
+      id: `pth_${object.id}`,
+      layerId: object.id,
+      type: 'polyline',
+      pass: 'ink',
+      colorRole: 'ink.primary',
+      points: object.points,
+    });
+  }
+  const handoff = {
+    schemaVersion: 1,
+    sceneId: 'fixture-objects',
+    name: 'Objects',
+    canvas: { width, height },
+    colorRoles: { 'ink.primary': '#1F2933' },
+    reference: { file: 'reference.png' },
+    layers: objects.map((object) => ({
+      id: object.id,
+      name: object.name,
+      file: `layers/${object.id}.png`,
+    })),
+    paths,
+    drawOrder: paths.map((path) => path.id),
+  };
+  writeFileSync(join(dir, 'handoff.json'), `${JSON.stringify(handoff, null, 2)}\n`);
+  const imported = importPreparedScene(dir);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  return remasterScene(imported.scene, 'scn_objs', 'Objects');
+}
+
+/**
+ * Draw-mode pen time, including lifts between pen strokes and excluding a
+ * reveal that occupies part of a gap.
+ * @param {import('./io.js').ProjectScene} entry
+ */
+function penDownTicks(entry) {
+  const drawLayers = new Set(
+    entry.objectCues
+      .filter((cue) => (cue.reveal?.mode ?? 'draw') === 'draw')
+      .map((cue) => cue.layerId),
+  );
+  const strokes = entry.timing.strokes
+    .filter((stroke) => drawLayers.has(stroke.layerId))
+    .slice()
+    .sort((a, b) => a.startTicks - b.startTicks || a.pathId.localeCompare(b.pathId));
+  if (strokes.length === 0) return 0;
+  const reveals = entry.timeline.reveals ?? [];
+  let ticks = 0;
+  for (let i = 0; i < strokes.length; i += 1) {
+    ticks += strokes[i].endTicks - strokes[i].startTicks;
+    if (i === 0) continue;
+    const gapStart = strokes[i - 1].endTicks;
+    const gapEnd = strokes[i].startTicks;
+    let gap = Math.max(0, gapEnd - gapStart);
+    for (const reveal of reveals) {
+      const overlap = Math.min(gapEnd, reveal.startTicks + reveal.durationTicks)
+        - Math.max(gapStart, reveal.startTicks);
+      if (overlap > 0) gap -= overlap;
+    }
+    ticks += Math.max(0, gap);
+  }
+  return ticks;
+}
+
+test('fill dabs do not raise the paced minimum, so a window the old dab minimum would refuse still fits', () => {
+  const inkA = {
+    lengthPx: 1000, pass: /** @type {const} */ ('ink'), start: /** @type {const} */ ([0, 0]), end: /** @type {const} */ ([200, 0]),
+  };
+  const inkB = {
+    lengthPx: 400, pass: /** @type {const} */ ('ink'), start: /** @type {const} */ ([0, 90]), end: /** @type {const} */ ([200, 90]),
+  };
+  const fills = Array.from({ length: 12 }, (_, index) => ({
+    lengthPx: 150,
+    pass: /** @type {const} */ ('fill'),
+    start: /** @type {const} */ ([0, 20 + index * 16]),
+    end: /** @type {const} */ ([150, 20 + index * 16]),
+  }));
+  const withFills = [inkA, ...fills, inkB];
+  const contours = pacedSequenceMinimums([inkA, inkB]);
+  const fittedMin = pacedSequenceMinimums(withFills);
+  assert.equal(fittedMin.minimumTicks, contours.minimumTicks);
+  const oldMinimum = dabByDabMinimum(withFills);
+  assert.ok(oldMinimum > fittedMin.minimumTicks);
+
+  const dir = mkdtempSync(join(tmpdir(), 'paced-dabs-'));
+  try {
+    const scene = writeInkDabsScene(dir, {
+      inkPoints: pathOfLength(1000, 8),
+      fills: Array.from({ length: 12 }, (_, index) => /** @type {Array<[number, number]>} */ ([
+        [10, 160 + index * 14],
+        [160, 160 + index * 14],
+      ])),
+      canvas: { width: 340, height: 360 },
+    });
+    const created = createProject('prj_dabs', 'Dabs', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const windowTicks = 40 * TICKS_PER_FRAME;
+    const oldBudget = Math.floor(PACED_DRAWING_SHARE_MAX * windowTicks);
+    assert.ok(oldMinimum > oldBudget, `old minimum ${oldMinimum} should exceed ${oldBudget}`);
+    assert.ok(fittedMin.minimumTicks <= oldBudget);
+    const fitted = fitSceneDrawWindow(created.project, 'scn_dabs', windowTicks);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = fitted.project.scenes[0];
+    const byPass = new Map(entry.scene.paths.map((path) => [path.id, path.pass]));
+    let ink = 0;
+    let fill = 0;
+    for (const stroke of entry.timing.strokes) {
+      const ticks = stroke.endTicks - stroke.startTicks;
+      if (byPass.get(stroke.pathId) === 'fill') fill += ticks;
+      else ink += ticks;
+    }
+    assert.ok(fill > 0, 'spare time should still draw the fills');
+    assert.ok(fill / (ink + fill) <= FILL_TIME_CAP + 1e-9, `fill share ${fill / (ink + fill)}`);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('with no spare time the paced fit still accepts and the final frame is unchanged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-tight-'));
+  try {
+    const scene = writeInkDabsScene(dir, {
+      inkPoints: pathOfLength(7600, 8),
+      fills: Array.from({ length: 8 }, (_, index) => /** @type {Array<[number, number]>} */ ([
+        [10, 200 + index * 12],
+        [160, 200 + index * 12],
+      ])),
+      canvas: { width: 340, height: 320 },
+    });
+    const created = createProject('prj_tight', 'Tight', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const natural = created.project.scenes[0];
+    const finalNatural = rawFrameSha256(
+      renderFrameToBitmap(natural.timeline, natural.timeline.durationFrames),
+    );
+    const windowTicks = 100 * TICKS_PER_FRAME;
+    const fitted = fitSceneDrawWindow(created.project, 'scn_dabs', windowTicks);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = fitted.project.scenes[0];
+    const byPass = new Map(entry.scene.paths.map((path) => [path.id, path.pass]));
+    let ink = 0;
+    let fill = 0;
+    for (const stroke of entry.timing.strokes) {
+      const ticks = stroke.endTicks - stroke.startTicks;
+      if (byPass.get(stroke.pathId) === 'fill') fill += ticks;
+      else ink += ticks;
+    }
+    assert.equal(fill, 0);
+    assert.ok(ink > 0);
+    const finalFitted = rawFrameSha256(
+      renderFrameToBitmap(entry.timeline, entry.timeline.durationFrames),
+    );
+    assert.equal(finalFitted, finalNatural);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('four 15-frame wipes share one interval, and one wipe alone keeps 15 frames', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-wipes-'));
+  try {
+    const line = (y) => /** @type {Array<[number, number]>} */ ([[20, y], [120, y]]);
+    const four = writeSeparateObjectsScene(dir, [
+      { id: 'lyr_a', name: 'A', points: line(20) },
+      { id: 'lyr_b', name: 'B', points: line(40) },
+      { id: 'lyr_c', name: 'C', points: line(60) },
+      { id: 'lyr_d', name: 'D', points: line(80) },
+      { id: 'lyr_pen', name: 'Pen', points: line(120) },
+    ]);
+    let project = createProject('prj_wipes', 'Wipes', [{ scene: four }]);
+    assert.equal(project.ok, true, JSON.stringify(project.errors));
+    for (const layerId of ['lyr_a', 'lyr_b', 'lyr_c', 'lyr_d']) {
+      const set = setObjectReveal(project.project, 'scn_objs', layerId, {
+        mode: 'wipe',
+        direction: 'left-to-right',
+        durationTicks: 15 * TICKS_PER_FRAME,
+      });
+      assert.equal(set.ok, true, JSON.stringify(set.errors));
+      project = set;
+    }
+    const windowTicks = 100 * TICKS_PER_FRAME;
+    const fitted = fitSceneDrawWindow(project.project, 'scn_objs', windowTicks);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = fitted.project.scenes[0];
+    const wipes = (entry.timeline.reveals ?? []).filter((reveal) => reveal.mode === 'wipe');
+    assert.equal(wipes.length, 4);
+    const start = Math.min(...wipes.map((reveal) => reveal.startTicks));
+    const end = Math.max(...wipes.map((reveal) => reveal.startTicks + reveal.durationTicks));
+    assert.ok(wipes.every((reveal) => reveal.startTicks === start));
+    assert.equal(end - start, 15 * TICKS_PER_FRAME);
+    assert.equal(penSuppressedAt(entry.timeline, start + 5 * TICKS_PER_FRAME), true);
+    const penDown = penDownTicks(entry);
+    assert.ok(penDown <= Math.floor(PACED_DRAWING_SHARE_MAX * windowTicks), `pen-down ${penDown}`);
+    assert.ok(
+      windowTicks - (penDown + (end - start)) >= 2 * TICKS_PER_SECOND,
+      `hold shortfall pen ${penDown} wipe ${end - start} window ${windowTicks}`,
+    );
+
+    const aloneScene = writeSeparateObjectsScene(join(dir, 'alone'), [
+      { id: 'lyr_only', name: 'Only', points: line(30) },
+    ]);
+    let alone = createProject('prj_one', 'One', [{ scene: aloneScene }]);
+    assert.equal(alone.ok, true, JSON.stringify(alone.errors));
+    const wiped = setObjectReveal(alone.project, 'scn_objs', 'lyr_only', {
+      mode: 'wipe',
+      direction: 'left-to-right',
+      durationTicks: 15 * TICKS_PER_FRAME,
+    });
+    assert.equal(wiped.ok, true, JSON.stringify(wiped.errors));
+    const one = fitSceneDrawWindow(wiped.project, 'scn_objs', 90 * TICKS_PER_FRAME);
+    assert.equal(one.ok, true, JSON.stringify(one.errors));
+    const only = one.project.scenes[0].timeline.reveals ?? [];
+    assert.equal(only.length, 1);
+    assert.equal(only[0].durationTicks, 15 * TICKS_PER_FRAME);
+    assert.equal(
+      one.project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_only')?.drawDurationTicks,
+      15 * TICKS_PER_FRAME,
+    );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('the shared wipe interval is the longest wipe, and each object keeps its own duration', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-longest-'));
+  try {
+    const scene = writeSeparateObjectsScene(dir, [
+      { id: 'lyr_short', name: 'Short', points: [[20, 20], [100, 20]] },
+      { id: 'lyr_long', name: 'Long', points: [[20, 50], [100, 50]] },
+    ]);
+    let project = createProject('prj_long', 'Long', [{ scene }]);
+    assert.equal(project.ok, true);
+    for (const [layerId, frames] of /** @type {const} */ ([['lyr_short', 10], ['lyr_long', 15]])) {
+      const set = setObjectReveal(project.project, 'scn_objs', layerId, {
+        mode: 'wipe',
+        direction: 'left-to-right',
+        durationTicks: frames * TICKS_PER_FRAME,
+      });
+      assert.equal(set.ok, true, JSON.stringify(set.errors));
+      project = set;
+    }
+    const fitted = fitSceneDrawWindow(project.project, 'scn_objs', 90 * TICKS_PER_FRAME);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = fitted.project.scenes[0];
+    const reveals = entry.timeline.reveals ?? [];
+    assert.equal(reveals.length, 2);
+    assert.equal(reveals[0].startTicks, reveals[1].startTicks);
+    const span = Math.max(...reveals.map((reveal) => reveal.startTicks + reveal.durationTicks))
+      - Math.min(...reveals.map((reveal) => reveal.startTicks));
+    assert.equal(span, 15 * TICKS_PER_FRAME);
+    assert.equal(
+      entry.objectCues.find((cue) => cue.layerId === 'lyr_short')?.drawDurationTicks,
+      10 * TICKS_PER_FRAME,
+    );
+    assert.equal(
+      entry.objectCues.find((cue) => cue.layerId === 'lyr_long')?.drawDurationTicks,
+      15 * TICKS_PER_FRAME,
+    );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('ink longer than 65% of the window is refused and fill dabs are not what the message names', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'paced-ink-refuse-'));
+  try {
+    const scene = writeInkDabsScene(dir, {
+      inkPoints: pathOfLength(20_000, 10),
+      fills: [[[10, 220], [200, 220]]],
+      canvas: { width: 340, height: 280 },
+    });
+    const created = createProject('prj_ink', 'Ink', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const before = created.project.scenes[0].timing.strokes
+      .map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]);
+    const fitted = fitSceneDrawWindow(created.project, 'scn_dabs', 60 * TICKS_PER_FRAME);
+    assert.equal(fitted.ok, false);
+    assert.equal(fitted.errors[0].code, 'duration.too-dense');
+    assert.match(fitted.errors[0].message, /lyr_obj/);
+    const named = /([\d.]+) px needs/.exec(fitted.errors[0].message);
+    assert.ok(named);
+    const namedPx = Number(named[1]);
+    const inkPx = created.project.scenes[0].timing.strokes
+      .find((stroke) => stroke.pathId === 'pth_ink')?.lengthPx ?? 0;
+    assert.ok(Math.abs(namedPx - inkPx) < 1, `named ${namedPx} ink ${inkPx}`);
+    assert.deepEqual(
+      created.project.scenes[0].timing.strokes.map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]),
+      before,
+    );
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a paced fit keeps draw order, path geometry, and stacking', () => {
+  const scene = fixtureScene();
+  const created = createProject('prj_order', 'Order', [{ scene }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const before = created.project.scenes[0];
+  const fitted = fitSceneDrawWindow(created.project, 'scn_intro', 300 * TICKS_PER_FRAME);
+  assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+  const after = fitted.project.scenes[0];
+  assert.deepEqual(after.scene.drawOrder, before.scene.drawOrder);
+  assert.deepEqual(
+    after.scene.layers.map((layer) => [layer.id, layer.stackIndex]),
+    before.scene.layers.map((layer) => [layer.id, layer.stackIndex]),
+  );
+  assert.deepEqual(
+    after.scene.paths.map((path) => [path.id, path.layerId, path.pass, path.points]),
+    before.scene.paths.map((path) => [path.id, path.layerId, path.pass, path.points]),
+  );
+  assert.deepEqual(
+    after.timing.strokes.map((stroke) => stroke.pathId),
+    before.timing.strokes.map((stroke) => stroke.pathId),
+  );
+  assert.notDeepEqual(
+    after.timing.strokes.map((stroke) => [stroke.startTicks, stroke.endTicks]),
+    before.timing.strokes.map((stroke) => [stroke.startTicks, stroke.endTicks]),
+  );
 });

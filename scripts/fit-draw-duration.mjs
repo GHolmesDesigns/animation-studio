@@ -175,8 +175,13 @@ function report(project, sceneId, label) {
     const stored = cue.drawDurationTicks === null || cue.drawDurationTicks === undefined
       ? 'unset'
       : `${cue.drawDurationTicks / TICKS_PER_FRAME} frames (${cue.drawDurationTicks} ticks)`;
+    const revealMode = cue.reveal?.mode ?? 'draw';
+    const showed = revealMode === 'wipe' ? 'wiped'
+      : revealMode === 'fade' ? 'faded'
+        : revealMode === 'pop' ? 'popped'
+          : 'drew';
     lines.push(
-      `  ${cue.layerId}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ink ${inkTicks / TICKS_PER_FRAME} frames  fill ${fillTicks / TICKS_PER_FRAME} frames  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px  zero-time ${zeroTimeCount} paths (${zeroTimeLength.toFixed(1)} px)`,
+      `  ${cue.layerId}  ${showed}  stored ${stored}  span ${span / TICKS_PER_FRAME} frames (${span} ticks)  ink ${inkTicks / TICKS_PER_FRAME} frames  fill ${fillTicks / TICKS_PER_FRAME} frames  ${speed.toFixed(2)} px/s  ${lengthPx.toFixed(1)} px  zero-time ${zeroTimeCount} paths (${zeroTimeLength.toFixed(1)} px)`,
     );
   }
   return lines.join('\n');

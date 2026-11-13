@@ -16,7 +16,7 @@ C029 scenes hold 161,000–226,000 px of path in windows of about 10 seconds. At
 2. **Default duration.** The default reveal duration is `DEFAULT_REVEAL_DURATION_FRAMES` = 15 frames (0.5 s at 30 fps, 300 ticks). Migrated schema 3 / 2 / 1 projects set every object to `draw` with that default duration stored but unused while mode is `draw`.
 3. **No pen during non-pen reveals.** While a wipe, fade, or pop span is active, `renderFrame` does not composite the pen (or hand, after C039). The pen returns for the next drawn object through the existing lift travel.
 4. **Occlusion holds.** Decision 0020 §3 still applies: a lower layer's pixels stay hidden wherever an upper layer is fully opaque in the final still. The final frame hash is identical whether an object draws or reveals.
-5. **Paced fit.** C036's paced fit counts each non-pen object at its `reveal.durationTicks` and schedules only `draw` objects under the tip-speed ceiling. Reveal→draw gaps use at least `PACED_MIN_LIFT_TICKS`.
+5. **Paced fit.** The paced minimum is each draw object's ink and shading at the pace ceiling, with real lifts between those contours. A fill-sweep stroke adds neither travel nor a lift. Near-white fills and redundant paths stay zero-time. C035's 25% fill cap applies only to spare time after that minimum and never raises the minimum that refuses the fit. Wipe objects in one paced fit share a single interval of the longest wipe. That interval is not part of the pen's 65% minimum. Pen-down time stays within 65% of the window, and pen-down time plus that interval still leaves at least 2 s of hold. One wipe alone still lasts its own duration. Fade and pop keep their own durations, in sequence. Reveal→draw gaps use at least `PACED_MIN_LIFT_TICKS`. The pen stays off during a wipe.
 6. **Determinism.** Wipe fronts and fade coverage use integer or fixed-rational math (`floor` / `ceil` of `width|height * elapsed / duration`, `elapsed / duration` for fade). No wall-clock time.
 7. **Interfaces.** `ProjectSession.setObjectReveal` and `scripts/set-object-reveal.mjs` set modes. Freeze snapshots carry the reveal settings. Preview and export read the same timeline `reveals` list.
 
@@ -25,3 +25,13 @@ C029 scenes hold 161,000–226,000 px of path in windows of about 10 seconds. At
 - Projects move to schemaVersion 4; older documents open through a forward migration.
 - Operators choose which objects reveal; C040 will set backgrounds on scenes 003–005.
 - Slide, scale, exits, easing, and a studio page control stay out of scope.
+
+## Addendum — Ink-only minimum and one shared wipe (C043)
+
+Date: 2026-11-13
+
+Card C043: fill dabs were scheduled as pen travel, and each background wipe took its own turn, so scenes 003–005 refused a paced fit even though the ink alone fit the 65% budget. This amends §5.
+
+1. **Ink minimum.** In the paced fit, the minimum that can refuse the scene is contour travel (ink and shading) at the pace ceiling plus the real lifts between contours. A fill sweep adds neither travel nor a lift. C035's fill cap spends only spare time after that minimum, and it is still at most 25% of the object's stroke drawing time. When there is no spare time the fit accepts and those fills take zero ticks. The final frame is unchanged.
+2. **One wipe interval.** Every wipe in the fit starts together. The interval is the longest wipe, not the sum. A wipe on its own still lasts its own duration. The interval is not added to the pen's 65% minimum. Pen-down time stays within 65% of the window. Pen-down time plus that interval still leaves at least 2 s of hold; if the 30% floor would spend that hold, the pen finishes sooner and the hold stays. Fade and pop are unchanged.
+3. **Unchanged.** Path order, draw order, stacking, fill geometry, the default 15-frame wipe, objects with `drawDurationTicks: null`, and the rule that the pen stays off during a wipe stay as they are. The fit script prints each object's ink time, fill time, and whether it drew or wiped.
