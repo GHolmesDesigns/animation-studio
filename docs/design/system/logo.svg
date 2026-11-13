@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" role="img" aria-labelledby="title">
+  <title id="title">Animation Studio — layered motion frames with a play symbol</title>
+  <g fill="none" stroke="#6C3BFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M68 91H52Q42 91 42 101V209Q42 219 52 219H146"/>
+    <path d="M94 65H78Q68 65 68 75V183Q68 193 78 193H172"/>
+  </g>
+  <path fill="#6C3BFF" fill-rule="evenodd" d="M112 39H234Q252 39 252 57V149Q252 167 234 167H112Q94 167 94 149V57Q94 39 112 39ZM158 68V138L211 103Z"/>
+  <text x="300" y="166" font-family="'Helvetica Neue', Arial, sans-serif" font-size="82" letter-spacing="-2.5" fill="#141820"><tspan font-weight="700">Animation</tspan><tspan font-weight="400" dx="15">Studio</tspan></text>
+</svg>
