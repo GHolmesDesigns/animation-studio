@@ -185,7 +185,69 @@ test('default placeholder pen loads from the repository asset', () => {
   assert.equal(pen.pen.id, PLACEHOLDER_PEN.id);
   assert.equal(pen.pen.width, PLACEHOLDER_PEN.width);
   assert.equal(pen.pen.height, PLACEHOLDER_PEN.height);
+  assert.equal(pen.pen.scale, 1);
+  assert.equal(pen.pen.shadow, null);
 });
+
+test('placeholder pen frames match the pre-hand composite', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const timeline = resolveTimeline(imported.scene);
+  const pen = loadDefaultPen();
+  let frame = -1;
+  for (let f = 0; f < timeline.durationFrames; f += 1) {
+    const ticks = frameToTicks(f);
+    if (timeline.strokes.some((s) => ticks >= s.startTicks && ticks < s.endTicks)) {
+      frame = f;
+      break;
+    }
+  }
+  assert.ok(frame >= 0);
+  const rendered = renderFrameToBitmap(timeline, frame, null, pen);
+  const legacy = renderFrameToBitmap(timeline, frame, null, null);
+  legacyBlit(legacy, pen, penPlacement(timeline, frame, pen));
+  assert.ok(Buffer.from(rendered.data).equals(Buffer.from(legacy.data)));
+});
+
+/**
+ * The scale-1 blit from before hand assets: tip anchor subtracted, then rounded.
+ * @param {{ width: number, height: number, data: Uint8Array }} target
+ * @param {import('./pen.js').PenSprite} pen
+ * @param {import('./pen.js').PenPlacement} placement
+ */
+function legacyBlit(target, pen, placement) {
+  if (!placement.visible) return;
+  const ox = Math.round(placement.x - pen.tipAnchor.x);
+  const oy = Math.round(placement.y - pen.tipAnchor.y);
+  const { data: src, width: bw, height: bh } = pen;
+  const { data: dst, width: tw, height: th } = target;
+  for (let y = 0; y < bh; y += 1) {
+    const ty = oy + y;
+    if (ty < 0 || ty >= th) continue;
+    for (let x = 0; x < bw; x += 1) {
+      const tx = ox + x;
+      if (tx < 0 || tx >= tw) continue;
+      const si = (y * bw + x) * 4;
+      const a = src[si + 3];
+      if (a === 0) continue;
+      const di = (ty * tw + tx) * 4;
+      if (a === 255) {
+        dst[di] = src[si];
+        dst[di + 1] = src[si + 1];
+        dst[di + 2] = src[si + 2];
+        dst[di + 3] = 255;
+        continue;
+      }
+      const alpha = a / 255;
+      const inv = 1 - alpha;
+      dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
+      dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
+      dst[di + 2] = Math.round(src[si + 2] * alpha + dst[di + 2] * inv);
+      dst[di + 3] = 255;
+    }
+  }
+}
 
 /**
  * Stable fingerprint of non-background pixels (stroke ink), ignoring the pen overlay.

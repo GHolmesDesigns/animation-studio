@@ -351,7 +351,7 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       const penFileName = loadedPen.pen.file.split('/').pop() ?? 'pen.png';
       const pinnedRel = `${SNAPSHOT_PEN_DIR}/${penFileName}`;
       const dest = join(staging, ...pinnedRel.split('/'));
-      cpSync(join(dirname(penManifest), ...loadedPen.pen.file.split('/')), dest);
+      writeFileSync(dest, loadedPen.pen.pngBytes);
       const digest = createHash('sha256').update(readFileSync(dest)).digest('hex');
       if (digest !== loadedPen.pen.sha256) {
         rmSync(staging, { recursive: true, force: true });
@@ -361,6 +361,25 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
           message: `Pen "${loadedPen.pen.id}" does not match its digest after copy.`,
         }]);
       }
+      /** @type {string | null} */
+      let shadowFile = null;
+      /** @type {string | null} */
+      let shadowSha256 = null;
+      if (loadedPen.pen.shadow) {
+        const shadowName = loadedPen.pen.shadow.file.split('/').pop() ?? 'shadow.png';
+        shadowFile = `${SNAPSHOT_PEN_DIR}/${shadowName}`;
+        const shadowDest = join(staging, ...shadowFile.split('/'));
+        writeFileSync(shadowDest, loadedPen.pen.shadow.pngBytes);
+        shadowSha256 = createHash('sha256').update(readFileSync(shadowDest)).digest('hex');
+        if (shadowSha256 !== loadedPen.pen.shadow.sha256) {
+          rmSync(staging, { recursive: true, force: true });
+          return failed([{
+            code: 'pen.changed',
+            path: '/pen/shadowSha256',
+            message: `Pen "${loadedPen.pen.id}" shadow does not match its digest after copy.`,
+          }]);
+        }
+      }
       frozenPen = {
         id: loadedPen.pen.id,
         file: pinnedRel,
@@ -368,6 +387,9 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
         tipAnchor: { ...loadedPen.pen.tipAnchor },
         rest: { ...loadedPen.pen.rest },
         liftOffset: { ...loadedPen.pen.liftOffset },
+        scale: loadedPen.pen.scale,
+        shadowFile,
+        shadowSha256,
       };
     }
 
@@ -604,6 +626,24 @@ export function loadRenderSnapshot(directory) {
         path: '/pen/sha256',
         message: `Pen "${document.pen.id}" no longer matches the frozen digest.`,
       }]);
+    }
+    if (document.pen.shadowFile !== null) {
+      const shadowPath = join(root, ...document.pen.shadowFile.split('/'));
+      if (!existsSync(shadowPath)) {
+        return failed([{
+          code: 'pen.missing',
+          path: '/pen/shadowFile',
+          message: `Required pen shadow for "${document.pen.id}" is missing from the snapshot.`,
+        }]);
+      }
+      const shadowDigest = createHash('sha256').update(readFileSync(shadowPath)).digest('hex');
+      if (shadowDigest !== document.pen.shadowSha256) {
+        return failed([{
+          code: 'pen.changed',
+          path: '/pen/shadowSha256',
+          message: `Pen "${document.pen.id}" shadow no longer matches the frozen digest.`,
+        }]);
+      }
     }
   }
 

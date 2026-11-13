@@ -6,7 +6,7 @@
 
 import { normalizeObjectReveal } from './reveal.js';
 
-export const SNAPSHOT_SCHEMA_VERSION = 2;
+export const SNAPSHOT_SCHEMA_VERSION = 3;
 export const SNAPSHOT_FILE = 'snapshot.json';
 export const SNAPSHOT_KIND = 'animation-studio-render-snapshot';
 export const SNAPSHOT_FONTS_DIR = 'fonts';
@@ -52,6 +52,9 @@ const TICKS_PER_FRAME = 20;
  *   tipAnchor: { x: number, y: number },
  *   rest: { x: number, y: number },
  *   liftOffset: { x: number, y: number },
+ *   scale: number,
+ *   shadowFile: string | null,
+ *   shadowSha256: string | null,
  * }} PenPin
  * @typedef {{
  *   name: string,
@@ -148,7 +151,7 @@ export function validateSnapshotDocument(document) {
   }
   if (document.schemaVersion !== SNAPSHOT_SCHEMA_VERSION) {
     fail('schema.unsupported-version', '/schemaVersion',
-      `Unsupported snapshot schemaVersion ${JSON.stringify(document.schemaVersion)}; this studio opens version ${SNAPSHOT_SCHEMA_VERSION} (migrate v1 with migrateSnapshotDocument).`);
+      `Unsupported snapshot schemaVersion ${JSON.stringify(document.schemaVersion)}; this studio opens version ${SNAPSHOT_SCHEMA_VERSION} (migrate with migrateSnapshotDocument).`);
     return errors;
   }
 
@@ -533,5 +536,20 @@ function validatePen(pen, fail) {
       || !Number.isFinite(/** @type {number} */ (/** @type {Record<string, unknown>} */ (pen[key]).y))) {
       fail('pen.invalid', `/pen/${key}`, `${key} must be {x, y} finite numbers.`);
     }
+  }
+  if (typeof pen.scale !== 'number' || !Number.isFinite(pen.scale) || pen.scale <= 0 || pen.scale > 4) {
+    fail('pen.invalid', '/pen/scale', 'pen.scale must be a finite number greater than 0 and at most 4.');
+  }
+  if (!Object.hasOwn(pen, 'shadowFile') || !Object.hasOwn(pen, 'shadowSha256')) {
+    fail('pen.invalid', '/pen/shadowFile', 'pen.shadowFile and pen.shadowSha256 are required, or null when the pen has no shadow.');
+    return;
+  }
+  if (pen.shadowFile == null && pen.shadowSha256 == null) return;
+  if (typeof pen.shadowFile !== 'string' || !isSafeSnapshotPath(pen.shadowFile)
+    || !pen.shadowFile.startsWith(`${SNAPSHOT_PEN_DIR}/`)) {
+    fail('pen.invalid', '/pen/shadowFile', `pen.shadowFile must be a relative path under "${SNAPSHOT_PEN_DIR}/", or null.`);
+  }
+  if (typeof pen.shadowSha256 !== 'string' || !SHA256.test(pen.shadowSha256)) {
+    fail('pen.invalid', '/pen/shadowSha256', 'pen.shadowSha256 must be a lowercase SHA-256 hex digest, or null.');
   }
 }

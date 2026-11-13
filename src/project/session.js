@@ -215,7 +215,7 @@ export class ProjectSession {
    * Freeze a self-contained read-only snapshot beside the project. The editable
    * project is left exactly as it was; a failed freeze reports named blockers.
    * @param {string} snapshotId
-   * @param {{ fonts?: ReadonlyArray<FontPin>, export?: Partial<ExportSettings> }} [options]
+   * @param {{ fonts?: ReadonlyArray<FontPin>, export?: Partial<ExportSettings>, penManifest?: string | null }} [options]
    */
   freeze(snapshotId, options = {}) {
     if (this.#project === null) {

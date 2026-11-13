@@ -77,7 +77,7 @@ test('frozen cut re-exports identical raw hashes after the default pen file is r
   }
 });
 
-test('snapshot schema v1 migrates to v2 with pen null', () => {
+test('snapshot schema v1 migrates with pen null', () => {
   const migrated = migrateSnapshotDocument({
     schemaVersion: 1,
     kind: 'animation-studio-render-snapshot',
@@ -122,7 +122,50 @@ test('snapshot schema v1 migrates to v2 with pen null', () => {
   });
   assert.equal(migrated.ok, true);
   if (!migrated.ok) return;
-  assert.equal(migrated.document.schemaVersion, 2);
+  assert.equal(migrated.document.schemaVersion, SNAPSHOT_SCHEMA_VERSION);
   assert.equal(migrated.document.pen, null);
   assert.equal(migrated.document.inputIdentities.penSha256, null);
+});
+
+test('snapshot schema v2 migrates with scale 1 and exports the same bytes', () => {
+  const base = importPreparedScene(FIXTURE);
+  assert.equal(base.ok, true);
+  if (!base.ok) return;
+  const scene = remasterScene(base.scene, 'scn_oldpen', 'Old pen');
+  const dir = mkdtempSync(join(tmpdir(), 'pen-mig-'));
+  try {
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_oldpen', 'Old pen', [{ scene, approval: approve(scene) }]).ok, true);
+    assert.equal(session.save(dir).ok, true);
+    const frozen = session.freeze('cut_oldpen');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+    if (!frozen.ok) return;
+    const samples = [0, 8, frozen.snapshot.scenes[0].timeline.durationFrames];
+    const before = samples.map((f) => rawFrameSha256(composeExportFrame(frozen.snapshot, f).output));
+
+    const snapshotPath = join(dir, 'renders', 'cut_oldpen', 'snapshot.json');
+    const document = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+    document.schemaVersion = 2;
+    delete document.pen.scale;
+    delete document.pen.shadowFile;
+    delete document.pen.shadowSha256;
+    writeFileSync(snapshotPath, `${JSON.stringify(document, null, 2)}\n`);
+
+    const migrated = migrateSnapshotDocument(JSON.parse(readFileSync(snapshotPath, 'utf8')));
+    assert.equal(migrated.ok, true);
+    if (!migrated.ok) return;
+    assert.equal(migrated.document.schemaVersion, 3);
+    assert.equal(migrated.document.pen?.scale, 1);
+    assert.equal(migrated.document.pen?.shadowFile, null);
+    assert.equal(migrated.document.pen?.shadowSha256, null);
+
+    const again = loadRenderSnapshot(join(dir, 'renders', 'cut_oldpen'));
+    assert.equal(again.ok, true, JSON.stringify(again.errors));
+    if (!again.ok) return;
+    assert.equal(again.snapshot.document.pen?.scale, 1);
+    const after = samples.map((f) => rawFrameSha256(composeExportFrame(again.snapshot, f).output));
+    assert.deepEqual(after, before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

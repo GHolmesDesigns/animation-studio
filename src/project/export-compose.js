@@ -24,6 +24,21 @@ const LAYER_RASTER_CACHE = new WeakMap();
 const PEN_CACHE = new WeakMap();
 
 /**
+ * @param {import('../scene/png-decode.js').Bitmap} bitmap
+ */
+function rgbaOf(bitmap) {
+  if (bitmap.channels === 4) return bitmap.data;
+  const out = new Uint8Array(bitmap.width * bitmap.height * 4);
+  for (let i = 0, p = 0; i < bitmap.data.length; i += 3, p += 4) {
+    out[p] = bitmap.data[i];
+    out[p + 1] = bitmap.data[i + 1];
+    out[p + 2] = bitmap.data[i + 2];
+    out[p + 3] = 255;
+  }
+  return out;
+}
+
+/**
  * Load (and cache) layer rasters for a project scene entry.
  * @param {ProjectScene} entry
  */
@@ -60,6 +75,24 @@ export function penForSnapshot(snapshot) {
     || pin.tipAnchor.x >= bitmap.width || pin.tipAnchor.y >= bitmap.height) {
     throw new Error(`Frozen pen "${pin.id}" tip anchor lies outside the sprite.`);
   }
+  /** @type {import('../scene/pen.js').PenSprite['shadow']} */
+  let shadow = null;
+  if (pin.shadowFile !== null && pin.shadowSha256 !== null) {
+    const shadowBytes = readFileSync(join(snapshot.directory, ...pin.shadowFile.split('/')));
+    const shadowDigest = createHash('sha256').update(shadowBytes).digest('hex');
+    if (shadowDigest !== pin.shadowSha256) {
+      throw new Error(`Frozen pen "${pin.id}" shadow digest mismatch.`);
+    }
+    const shadowBitmap = decodePng(shadowBytes);
+    shadow = Object.freeze({
+      file: pin.shadowFile,
+      sha256: shadowDigest,
+      width: shadowBitmap.width,
+      height: shadowBitmap.height,
+      data: rgbaOf(shadowBitmap),
+      pngBytes: shadowBytes,
+    });
+  }
   /** @type {import('../scene/pen.js').PenSprite} */
   const pen = Object.freeze({
     id: pin.id,
@@ -67,21 +100,13 @@ export function penForSnapshot(snapshot) {
     sha256: digest,
     width: bitmap.width,
     height: bitmap.height,
-    data: bitmap.channels === 4
-      ? bitmap.data
-      : (() => {
-        const out = new Uint8Array(bitmap.width * bitmap.height * 4);
-        for (let i = 0, p = 0; i < bitmap.data.length; i += 3, p += 4) {
-          out[p] = bitmap.data[i];
-          out[p + 1] = bitmap.data[i + 1];
-          out[p + 2] = bitmap.data[i + 2];
-          out[p + 3] = 255;
-        }
-        return out;
-      })(),
+    data: rgbaOf(bitmap),
+    pngBytes: bytes,
     tipAnchor: Object.freeze({ ...pin.tipAnchor }),
     rest: Object.freeze({ ...pin.rest }),
     liftOffset: Object.freeze({ ...pin.liftOffset }),
+    scale: pin.scale,
+    shadow,
   });
   PEN_CACHE.set(snapshot, pen);
   return pen;
