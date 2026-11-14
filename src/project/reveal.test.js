@@ -225,7 +225,7 @@ test('schema 3 opens with every object on draw; archived schema 1 migrates; inva
     writeFileSync(join(dir, PROJECT_FILE), `${JSON.stringify(raw, null, 2)}\n`);
     const opened = session.open(dir);
     assert.equal(opened.ok, true, JSON.stringify(opened.errors));
-    assert.equal(opened.project.schemaVersion, 4);
+    assert.equal(opened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
     assert.ok(opened.project.scenes[0].objectCues.every((c) => c.reveal.mode === 'draw'));
 
     const before = opened.project.scenes[0].objectCues;
@@ -243,7 +243,7 @@ test('schema 3 opens with every object on draw; archived schema 1 migrates; inva
     JSON.parse(readFileSync(join(ARCHIVED_V1, PROJECT_FILE), 'utf8')),
   );
   assert.equal(archived.ok, true);
-  assert.equal(archived.document.schemaVersion, 4);
+  assert.equal(archived.document.schemaVersion, PROJECT_SCHEMA_VERSION);
 });
 
 test('preview and export parity with a wipe reveal', () => {

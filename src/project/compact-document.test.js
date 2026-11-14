@@ -123,7 +123,7 @@ test('a filled project over 4 MiB when pretty-printed saves, reopens, and freeze
       reopened.project.scenes.map((s) => s.scene.paths.length),
       [scene.paths.length],
     );
-    assert.equal(reopened.project.schemaVersion, 4);
+    assert.equal(reopened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
 
     // A file already saved pretty-printed, over the ceiling, still opens and
     // the next save rewrites it compact.
@@ -166,7 +166,7 @@ test('a filled project over 4 MiB when pretty-printed saves, reopens, and freeze
 test('a document that exceeds 4 MiB even when compact is refused and the ceilings stay 4 MiB', () => {
   assert.equal(PROJECT_LIMITS.documentBytes, 4 * 1024 * 1024);
   assert.equal(SNAPSHOT_LIMITS.documentBytes, 4 * 1024 * 1024);
-  assert.equal(PROJECT_SCHEMA_VERSION, 4);
+  assert.equal(PROJECT_SCHEMA_VERSION, 5);
   assert.equal(SNAPSHOT_SCHEMA_VERSION, 3);
 
   const base = fixtureScene();
@@ -203,7 +203,7 @@ test('a previously saved pretty-printed project still opens', () => {
   const archived = loadProject(ARCHIVED_V1);
   assert.equal(archived.ok, true, JSON.stringify(archived.ok ? null : archived.errors));
   if (!archived.ok) return;
-  assert.equal(archived.project.schemaVersion, 4);
+  assert.equal(archived.project.schemaVersion, PROJECT_SCHEMA_VERSION);
   assert.deepEqual(archived.project.scenes.map((s) => s.scene.id), ['scn_intro', 'scn_middle', 'scn_end']);
 
   const scene = fixtureScene();

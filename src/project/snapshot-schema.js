@@ -4,6 +4,7 @@
 // A snapshot is external input on load: nothing here trusts its shape.
 // Validation is pure and collects every problem it can find.
 
+import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
 export const SNAPSHOT_SCHEMA_VERSION = 3;
@@ -349,6 +350,17 @@ function validateNarration(narration, fail) {
   }
   if (!Number.isInteger(narration.durationSamples) || /** @type {number} */ (narration.durationSamples) <= 0) {
     fail('narration.invalid', '/narration/durationSamples', 'durationSamples must be a positive integer.');
+  }
+  // Snapshot schema 3 predates word timings. Older cuts omit the fields.
+  // A new freeze copies them so the cut records the words (decision 0038).
+  if (!Object.prototype.hasOwnProperty.call(narration, 'words')
+    && !Object.prototype.hasOwnProperty.call(narration, 'wordsSource')) {
+    return;
+  }
+  const durationTicks = Number.isInteger(narration.durationTicks) ? /** @type {number} */ (narration.durationTicks) : 0;
+  const sha256 = typeof narration.sha256 === 'string' ? narration.sha256 : '';
+  for (const error of narrationWordErrors(narration.words, narration.wordsSource, durationTicks, sha256)) {
+    fail(error.code, error.path, error.message);
   }
 }
 

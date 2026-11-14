@@ -27,6 +27,7 @@ import { narrationOverrun } from './cues.js';
  *   ok: true,
  *   project: Project,
  *   overrun: ReturnType<typeof narrationOverrun>,
+ *   clearedWords: boolean,
  * } | { ok: false, errors: ProjectError[] }}
  */
 export function importNarration(project, sourcePath) {
@@ -68,6 +69,8 @@ export function importNarration(project, sourcePath) {
   }
 
   const base = sanitizeWavName(basename(sourcePath));
+  const previous = project.narration;
+  const clearedWords = previous !== null && (previous.words !== null || previous.wordsSource !== null);
   /** @type {NarrationRef} */
   const narration = {
     file: `${NARRATION_DIR}/${base}`,
@@ -77,6 +80,8 @@ export function importNarration(project, sourcePath) {
     bitsPerSample: header.info.bitsPerSample,
     durationTicks: header.info.durationTicks,
     durationSamples: header.info.durationSamples,
+    words: null,
+    wordsSource: null,
   };
 
   const next = deepFreeze({
@@ -88,6 +93,7 @@ export function importNarration(project, sourcePath) {
     ok: true,
     project: next,
     overrun: narrationOverrun(next),
+    clearedWords,
   };
 }
 

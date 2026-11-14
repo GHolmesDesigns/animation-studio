@@ -1,0 +1,22 @@
+{
+  "narrationSha256": "cfc6b206e99b298a229480f020e61d2b22a791e08a840fdd40ef62d8bd78b155",
+  "engine": "fixture-aligner",
+  "model": "hand-timed",
+  "words": [
+    {
+      "text": "alpha",
+      "startSeconds": 0,
+      "endSeconds": 0.5
+    },
+    {
+      "text": "beta",
+      "startSeconds": 0.501,
+      "endSeconds": 1
+    },
+    {
+      "text": "gamma",
+      "startSeconds": 1,
+      "endSeconds": 2
+    }
+  ]
+}

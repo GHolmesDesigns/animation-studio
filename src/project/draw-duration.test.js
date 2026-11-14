@@ -342,7 +342,7 @@ test('preview frame N and export frame N of a fitted scene share one raw frame h
   }
 });
 
-test('saveProject writes a schema 4 document that validates after a round trip', () => {
+test('saveProject writes a current-schema document that validates after a round trip', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fit-schema-'));
   try {
     const created = createProject('prj_fit', 'Fit', [{ scene: fixtureScene() }]);
