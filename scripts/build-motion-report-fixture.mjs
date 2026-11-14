@@ -3,6 +3,10 @@
 // an approved still, scene starts, and a prepared scene whose timeline has a
 // 300 px tip jump with a lift shorter than 2 frames.
 //
+// Two distinct objects appear in the video: Character from frame 10, Prop from
+// frame 40. Sync targets expect Prop at frame 20, so the report Fails Prop by
+// 20 frames (C050).
+//
 // Usage: node scripts/build-motion-report-fixture.mjs [output-folder]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -21,13 +25,20 @@ const FRAME_COUNT = 90; // 3.0 s
 const STALL_START = 25;
 const STALL_END = 55; // 30 frames = 1.0 s
 const DRAW_END = 70;
+const CHAR_START = 10;
+// Prop appears after the stall so the 1.0 s stall row stays intact, and 20
+// frames after its sync target (frame 35 → video 55).
+const PROP_TARGET = 35;
+const PROP_START = PROP_TARGET + 20;
 
 mkdirSync(join(out, 'stills'), { recursive: true });
 mkdirSync(join(out, 'scene', 'layers'), { recursive: true });
 
+const CHAR = { x0: 40, x1: 100, y0: 40, y1: 140 };
+const PROP = { x0: 180, x1: 260, y0: 40, y1: 140 };
+
 /**
- * Progressive ink bar + optional stall. Coverage rises with bar width except
- * during the stall window where width is held.
+ * Progressive ink bar (stall fixture) plus the two object rectangles.
  * @param {number} frame
  */
 function frameRgb(frame) {
@@ -36,23 +47,61 @@ function frameRgb(frame) {
   if (frame < STALL_START) {
     progress = frame / STALL_START;
   } else if (frame < STALL_END) {
-    progress = 1; // held during stall (maps to mid coverage)
+    progress = 1;
   } else if (frame < DRAW_END) {
     progress = 1 + (frame - STALL_END) / (DRAW_END - STALL_END);
   } else {
     progress = 2;
   }
-  // Map progress 0..2 onto bar width 0..240 so 5%/95% land clearly.
   const width = Math.min(240, Math.round((progress / 2) * 240));
   for (let y = 40; y < 140; y += 1) {
     for (let x = 40; x < 40 + width; x += 1) {
+      // Keep the stall bar in a band that does not own Character/Prop pixels.
+      if (x >= CHAR.x0 && x < CHAR.x1) continue;
+      if (x >= PROP.x0 && x < PROP.x1) continue;
       const i = (y * W + x) * 3;
       rgb[i] = 20;
       rgb[i + 1] = 20;
       rgb[i + 2] = 20;
     }
   }
+  if (frame >= CHAR_START) fillRect(rgb, CHAR, 20);
+  if (frame >= PROP_START) fillRect(rgb, PROP, 20);
   return rgb;
+}
+
+/**
+ * @param {Buffer} rgb
+ * @param {{ x0: number, x1: number, y0: number, y1: number }} box
+ * @param {number} value
+ */
+function fillRect(rgb, box, value) {
+  for (let y = box.y0; y < box.y1; y += 1) {
+    for (let x = box.x0; x < box.x1; x += 1) {
+      const i = (y * W + x) * 3;
+      rgb[i] = value;
+      rgb[i + 1] = value;
+      rgb[i + 2] = value;
+    }
+  }
+}
+
+/**
+ * Opaque layer PNG covering only its bounds, dark ink inside.
+ * @param {{ x0: number, x1: number, y0: number, y1: number }} box
+ */
+function layerPng(box) {
+  const lw = box.x1 - box.x0;
+  const lh = box.y1 - box.y0;
+  const rgba = new Uint8Array(lw * lh * 4);
+  for (let i = 0; i < lw * lh; i += 1) {
+    const q = i * 4;
+    rgba[q] = 20;
+    rgba[q + 1] = 20;
+    rgba[q + 2] = 20;
+    rgba[q + 3] = 255;
+  }
+  return { png: encodePng(rgba, lw, lh), width: lw, height: lh };
 }
 
 const ffmpeg = resolveBinary('ffmpeg');
@@ -98,14 +147,30 @@ writeFileSync(join(out, 'stills', 'scene.png'), encodePng(
   H,
 ));
 
+// Scene reference matches the finished frame (both objects).
+writeFileSync(join(out, 'scene', 'reference.png'), encodePng(
+  (() => {
+    const rgba = new Uint8Array(W * H * 4);
+    for (let i = 0, p = 0, q = 0; i < W * H; i += 1, p += 3, q += 4) {
+      rgba[q] = stillRgb[p];
+      rgba[q + 1] = stillRgb[p + 1];
+      rgba[q + 2] = stillRgb[p + 2];
+      rgba[q + 3] = 255;
+    }
+    return rgba;
+  })(),
+  W,
+  H,
+));
+
+const charLayer = layerPng(CHAR);
+const propLayer = layerPng(PROP);
+writeFileSync(join(out, 'scene', 'layers', 'character.png'), charLayer.png);
+writeFileSync(join(out, 'scene', 'layers', 'prop.png'), propLayer.png);
+
 writeFileSync(join(out, 'scenes.json'), `${JSON.stringify({
   scenes: [{ id: 'scene', startFrame: 0, characterLayerIds: ['lyr_character'] }],
 }, null, 2)}\n`);
-
-// Prepared scene: two ink strokes 300 px apart with a 0-frame lift (authored timing).
-const layerPng = encodePng(new Uint8Array(W * H * 4).fill(255), W, H);
-writeFileSync(join(out, 'scene', 'layers', 'art.png'), layerPng);
-writeFileSync(join(out, 'scene', 'reference.png'), layerPng);
 
 const handoff = {
   schemaVersion: 1,
@@ -115,8 +180,22 @@ const handoff = {
   colorRoles: { 'ink.primary': '#141414' },
   reference: { file: 'reference.png' },
   layers: [
-    { id: 'lyr_character', name: 'Character', file: 'layers/art.png' },
-    { id: 'lyr_prop', name: 'Prop', file: 'layers/art.png' },
+    {
+      id: 'lyr_character',
+      name: 'Character',
+      file: 'layers/character.png',
+      bounds: {
+        x: CHAR.x0, y: CHAR.y0, width: CHAR.x1 - CHAR.x0, height: CHAR.y1 - CHAR.y0,
+      },
+    },
+    {
+      id: 'lyr_prop',
+      name: 'Prop',
+      file: 'layers/prop.png',
+      bounds: {
+        x: PROP.x0, y: PROP.y0, width: PROP.x1 - PROP.x0, height: PROP.y1 - PROP.y0,
+      },
+    },
   ],
   paths: [
     {
@@ -133,7 +212,6 @@ const handoff = {
       type: 'polyline',
       pass: 'ink',
       colorRole: 'ink.primary',
-      // Exactly 300 px to the right of the end of pth_a (19 → 319).
       points: [[319, 90], [319, 100]],
     },
   ],
@@ -144,9 +222,14 @@ writeFileSync(join(out, 'scene', 'handoff.json'), `${JSON.stringify(handoff, nul
 writeFileSync(join(out, 'expected-flags.json'), `${JSON.stringify({
   stallDurationFrames: STALL_END - STALL_START,
   jumpPx: 300,
+  characterVideoStart: CHAR_START,
+  propVideoStart: PROP_START,
+  propTargetStart: PROP_TARGET,
+  propGapFrames: PROP_START - PROP_TARGET,
 }, null, 2)}\n`);
 
 console.log(`Wrote motion-report fixture to ${out}`);
 console.log(`  cut: ${mp4} (${FRAME_COUNT} frames @ ${W}x${H})`);
 console.log(`  stall frames ${STALL_START}–${STALL_END - 1} (1.0 s)`);
+console.log(`  Character from frame ${CHAR_START}, Prop from frame ${PROP_START} (20 late vs target ${PROP_TARGET})`);
 console.log('  scene handoff includes a 300 px tip jump between character and prop');

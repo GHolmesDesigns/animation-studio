@@ -16,12 +16,24 @@
     {
       "id": "lyr_character",
       "name": "Character",
-      "file": "layers/art.png"
+      "file": "layers/character.png",
+      "bounds": {
+        "x": 40,
+        "y": 40,
+        "width": 60,
+        "height": 100
+      }
     },
     {
       "id": "lyr_prop",
       "name": "Prop",
-      "file": "layers/art.png"
+      "file": "layers/prop.png",
+      "bounds": {
+        "x": 180,
+        "y": 40,
+        "width": 80,
+        "height": 100
+      }
     }
   ],
   "paths": [

@@ -44,6 +44,7 @@ function stringify(value, floatDigits) {
  * One-page Markdown summary.
  * @param {{
  *   videoPath: string,
+ *   blankRuns?: Array<{ startFrame: number, endFrame: number }> | null,
  *   scenes: Array<{
  *     id: string,
  *     gates: Array<{ label: string, result: string, value: unknown, unit: string, note?: string }>,
@@ -57,6 +58,17 @@ function stringify(value, floatDigits) {
  *       handFrames: number,
  *       medianHandHeightShare: number | null,
  *     }>,
+ *     objectStarts?: Array<{
+ *       name: string,
+ *       videoStartFrame: number | null,
+ *       targetStartFrame: number | null,
+ *       timelineStartFrame: number | null,
+ *       gapFrames: number | null,
+ *       result: string,
+ *       note?: string,
+ *       gated: boolean,
+ *       tooSmall?: boolean,
+ *     }> | null,
  *   }>,
  * }} report
  */
@@ -66,10 +78,17 @@ export function formatMarkdown(report) {
   lines.push('');
   lines.push(`Video: \`${report.videoPath}\``);
   lines.push('');
+  if (report.blankRuns && report.blankRuns.length > 0) {
+    lines.push(`Blank runs: ${report.blankRuns.map((b) => `${b.startFrame}–${b.endFrame}`).join(', ')}`);
+    lines.push('');
+  }
   lines.push('| Scene | Drawing share | Hold (s) | Stall (s) | Hand on screen | Speed source | Result |');
   lines.push('| --- | ---: | ---: | ---: | ---: | --- | --- |');
   for (const scene of report.scenes) {
-    const overall = scene.gates.some((g) => g.result === 'fail') ? 'Fail' : 'Pass';
+    const objectFail = (scene.objectStarts ?? []).some(
+      (row) => row.result === 'fail' && row.gated !== false,
+    );
+    const overall = scene.gates.some((g) => g.result === 'fail') || objectFail ? 'Fail' : 'Pass';
     lines.push([
       scene.id,
       pct(scene.drawingShare),
@@ -101,6 +120,23 @@ export function formatMarkdown(report) {
           ? '—'
           : pct(object.medianHandHeightShare);
         lines.push(`| ${object.name} | ${object.handFrames} | ${height} |`);
+      }
+    }
+    const starts = scene.objectStarts ?? [];
+    if (starts.length > 0) {
+      lines.push('');
+      lines.push('| Object | Video start | Approved | Timeline | Gap | Result |');
+      lines.push('| --- | ---: | ---: | ---: | ---: | --- |');
+      for (const row of starts) {
+        const note = row.note ? ` (${row.note})` : '';
+        lines.push([
+          row.name,
+          row.videoStartFrame ?? '—',
+          row.targetStartFrame ?? '—',
+          row.timelineStartFrame ?? '—',
+          row.gapFrames ?? '—',
+          `${cap(row.result)}${note}`,
+        ].join(' | ').replace(/^/, '| ').concat(' |'));
       }
     }
     lines.push('');

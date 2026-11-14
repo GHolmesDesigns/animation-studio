@@ -17,6 +17,12 @@ import { analyzeProjectScene, analyzeSceneTimeline } from './timeline-metrics.js
 import { FPS, HAND_MASK_MARGIN_PX } from './targets.js';
 import { analyzeFrame, handHeightByObject, summarizeSceneVideo } from './video-metrics.js';
 import { SceneSession } from '../scene/session.js';
+import { loadSceneObjectAssets } from './load-object-assets.js';
+import {
+  blanksFromSamples, measureObjectStartsFromVideo, pushBlankSample,
+} from './measure-object-video.js';
+import { latestObjectStartFrame, scoreObjectStarts } from './object-starts.js';
+import { syncTargetsForScene } from './sync-targets.js';
 
 /** Analysis width for ink/hand metrics. Full resolution kept for SSIM and sheets. */
 const ANALYSIS_WIDTH = 640;
@@ -170,12 +176,33 @@ export async function runMotionReport(input) {
   /** Optional project timeline metrics keyed by scene id. */
   /** @type {Map<string, ReturnType<typeof analyzeProjectScene>>} */
   const timelineByScene = new Map();
+  /** @type {Map<string, Exclude<ReturnType<typeof loadSceneObjectAssets>, { ok: false }>>} */
+  const objectAssetsByScene = new Map();
+  /** @type {string | null} */
+  let projectRoot = null;
   if (input.projectPath) {
-    const loaded = loadProject(resolve(input.projectPath));
+    const projectPath = resolve(input.projectPath);
+    const loaded = loadProject(projectPath);
     if (!loaded.ok) {
+      // A folder with project.json is a project; surface its errors (including
+      // missing layer PNGs) instead of re-trying it as a prepared scene.
+      if (existsSync(join(projectPath, 'project.json'))) {
+        const first = loaded.errors?.[0];
+        return {
+          ok: false,
+          errors: first ? [{
+            code: first.code === 'layer.file-missing' ? 'layer.png-missing' : (first.code ?? 'project.unreadable'),
+            message: first.message
+              ?? 'The project folder could not be opened.',
+          }] : [{
+            code: 'project.unreadable',
+            message: 'The project folder could not be opened.',
+          }],
+        };
+      }
       // Also try a single prepared-scene folder.
       const session = new SceneSession();
-      const opened = session.open(resolve(input.projectPath));
+      const opened = session.open(projectPath);
       if (!opened.ok) {
         return {
           ok: false,
@@ -188,24 +215,34 @@ export async function runMotionReport(input) {
         };
       }
       const only = windows.scenes[0];
+      const sceneId = only?.id ?? opened.scene.id;
       timelineByScene.set(
-        only?.id ?? opened.scene.id,
+        sceneId,
         analyzeSceneTimeline(
           opened.scene,
           null,
           only?.characterLayerIds ?? [],
         ),
       );
+      projectRoot = projectPath;
+      const assets = loadSceneObjectAssets(opened.scene, projectRoot);
+      if (!assets.ok) return assets;
+      objectAssetsByScene.set(sceneId, assets);
     } else {
+      projectRoot = loaded.project.directory ?? projectPath;
       for (const entry of loaded.project.scenes) {
         const match = windows.scenes.find((s) => s.id === entry.scene.id
           || entry.scene.id.endsWith(s.id)
           || s.id.endsWith(entry.scene.id));
         const characterLayerIds = match?.characterLayerIds ?? [];
+        const sceneId = match?.id ?? entry.scene.id;
         timelineByScene.set(
-          match?.id ?? entry.scene.id,
+          sceneId,
           analyzeProjectScene(entry, characterLayerIds),
         );
+        const assets = loadSceneObjectAssets(entry.scene, projectRoot);
+        if (!assets.ok) return assets;
+        objectAssetsByScene.set(sceneId, assets);
       }
     }
   }
@@ -225,6 +262,8 @@ export async function runMotionReport(input) {
   /** @type {Array<{ rgb: Buffer, width: number, height: number, frame: number }>} */
   const contactFrames = [];
   const contactStride = Math.max(1, Math.round(probed.fps));
+  /** @type {number[]} */
+  const blankDarkPerFrame = [];
 
   const analysisHeight = Math.max(1, Math.round((probed.height * ANALYSIS_WIDTH) / probed.width));
   const analysisMargin = Math.max(
@@ -246,6 +285,7 @@ export async function runMotionReport(input) {
           frame: frameIndex,
         });
       }
+      pushBlankSample(rgb, probed.width, probed.height, blankDarkPerFrame);
       const scene = windows.scenes.find(
         (s) => frameIndex >= s.startFrame && frameIndex < s.endFrame,
       );
@@ -262,6 +302,56 @@ export async function runMotionReport(input) {
     },
   );
   if (!decoded.ok) return decoded;
+
+  const blankRuns = blanksFromSamples(blankDarkPerFrame);
+
+  /** @type {Map<string, import('./object-starts.js').ObjectStartRow[]>} */
+  const objectStartRowsByScene = new Map();
+  const reportedBlanks = blankRuns;
+  /** @type {Array<{
+   *   id: string,
+   *   narrationStartFrame: number,
+   *   narrationEndFrame: number,
+   *   measureStartFrame: number,
+   *   measureEndFrame: number,
+   *   blankStartFrame: number | null,
+   *   blankEndFrame: number | null,
+   * }> | null} */
+  let measureWindows = null;
+
+  if (objectAssetsByScene.size > 0) {
+    const measured = await measureObjectStartsFromVideo({
+      ffmpeg: tools.ffmpeg,
+      videoPath,
+      videoWidth: probed.width,
+      videoHeight: probed.height,
+      frameCount: decoded.frameCount,
+      scenes: windows.scenes,
+      blanks: blankRuns,
+      assetsByScene: objectAssetsByScene,
+      streamRgbFrames,
+    });
+    if (!measured.ok) return measured;
+    measureWindows = measured.windows;
+    for (const scene of windows.scenes) {
+      const videoStarts = measured.byScene.get(scene.id) ?? [];
+      const timeline = timelineByScene.get(scene.id);
+      const timelineObjects = timeline && Array.isArray(/** @type {any} */ (timeline).objects)
+        ? /** @type {Array<{ layerId: string, name: string, startFrame: number }>} */ (
+          /** @type {any} */ (timeline).objects
+        )
+        : null;
+      objectStartRowsByScene.set(
+        scene.id,
+        scoreObjectStarts(
+          videoStarts,
+          syncTargetsForScene(scene.id),
+          timelineObjects,
+          { sceneNarrationStart: scene.startFrame },
+        ),
+      );
+    }
+  }
 
   if (decoded.frameCount !== probed.frameCount) {
     // Prefer the streamed count when probe nb_frames was estimated.
@@ -348,6 +438,9 @@ export async function runMotionReport(input) {
       handByObject,
     });
 
+    const objectStarts = objectStartRowsByScene.get(scene.id) ?? null;
+    const measureWindow = measureWindows?.find((w) => w.id === scene.id) ?? null;
+
     sceneReports.push({
       id: scene.id,
       startFrame: scene.startFrame,
@@ -376,6 +469,8 @@ export async function runMotionReport(input) {
       },
       timeline,
       gates,
+      objectStarts,
+      measureWindow,
       drawingShare: video.drawingShare,
       holdSeconds: video.holdSeconds,
       longestStallSeconds: video.longestStallSeconds,
@@ -385,7 +480,8 @@ export async function runMotionReport(input) {
     });
   }
 
-  // Collect flagged absolute frames to re-extract (stall midpoints + jump frames).
+  // Collect flagged absolute frames to re-extract (stall midpoints + jump frames
+  // + the latest object start when object rows are present).
   /** @type {Array<{ absFrame: number, label: string }>} */
   const flagRequests = [];
   for (const scene of windows.scenes) {
@@ -401,6 +497,13 @@ export async function runMotionReport(input) {
       flagRequests.push({
         absFrame: scene.startFrame + j.endFrame,
         label: `${scene.id}-jump-${j.fromPathId}`,
+      });
+    }
+    const latestObject = latestObjectStartFrame(report.objectStarts ?? []);
+    if (latestObject !== null) {
+      flagRequests.push({
+        absFrame: latestObject,
+        label: `${scene.id}-latest-object`,
       });
     }
   }
@@ -462,6 +565,7 @@ export async function runMotionReport(input) {
       frameCount: decoded.frameCount,
       sha256: sha256File(videoPath),
     },
+    blankRuns: reportedBlanks,
     scenes: sceneReports.map((s) => ({
       id: s.id,
       startFrame: s.startFrame,
@@ -470,6 +574,8 @@ export async function runMotionReport(input) {
       timeline: s.timeline,
       gates: s.gates,
       handByObject: s.handByObject,
+      measureWindow: /** @type {any} */ (s).measureWindow,
+      objectStarts: /** @type {any} */ (s).objectStarts,
     })),
     flaggedEvents,
     flaggedFrames: flaggedImages.map((f) => ({
@@ -480,6 +586,7 @@ export async function runMotionReport(input) {
 
   const markdown = formatMarkdown({
     videoPath: basename(videoPath),
+    blankRuns: reportedBlanks,
     scenes: sceneReports.map((s) => ({
       id: s.id,
       gates: s.gates,
@@ -489,6 +596,7 @@ export async function runMotionReport(input) {
       handOnScreenShare: s.handOnScreenShare,
       speedSource: s.speedSource,
       handByObject: s.handByObject,
+      objectStarts: /** @type {any} */ (s).objectStarts,
     })),
   });
 

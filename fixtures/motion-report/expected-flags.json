@@ -1,4 +1,8 @@
 {
   "stallDurationFrames": 30,
-  "jumpPx": 300
+  "jumpPx": 300,
+  "characterVideoStart": 10,
+  "propVideoStart": 55,
+  "propTargetStart": 35,
+  "propGapFrames": 20
 }
