@@ -71,6 +71,26 @@ export const MIGRATIONS = Object.freeze({
       })),
     })),
   }),
+  /**
+   * Schema 5 stores word timings on the narration clip (decision 0038).
+   * Older clips have no words. Replacing the narration later clears them.
+   * @param {ProjectDocument} doc
+   */
+  5: (doc) => ({
+    ...doc,
+    schemaVersion: 5,
+    narration: doc.narration === null ? null : {
+      file: doc.narration.file,
+      sha256: doc.narration.sha256,
+      sampleRate: doc.narration.sampleRate,
+      channels: doc.narration.channels,
+      bitsPerSample: doc.narration.bitsPerSample,
+      durationTicks: doc.narration.durationTicks,
+      durationSamples: doc.narration.durationSamples,
+      words: null,
+      wordsSource: null,
+    },
+  }),
 });
 
 /**

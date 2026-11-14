@@ -7,6 +7,7 @@ import {
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
 import { importNarration, narrationOverrun } from './narration.js';
+import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
 import { freezeRenderSnapshot, loadRenderSnapshot, preflightFreeze } from './snapshot.js';
 
@@ -121,6 +122,26 @@ export class ProjectSession {
       return { ok: /** @type {const} */ (false), errors };
     }
     const result = importNarration(this.#project, sourcePath);
+    if (result.ok) {
+      this.#project = result.project;
+      this.#lastFailure = null;
+    } else {
+      this.#lastFailure = { errors: result.errors };
+    }
+    return result;
+  }
+
+  /**
+   * Attach word timings to the open narration. A refusal leaves the project as it was.
+   * @param {string} sourcePath
+   */
+  importNarrationWords(sourcePath) {
+    if (this.#project === null) {
+      const errors = [{ code: 'project.none', path: '', message: 'No project is open to receive word timings.' }];
+      this.#lastFailure = { errors };
+      return { ok: /** @type {const} */ (false), errors };
+    }
+    const result = importNarrationWords(this.#project, sourcePath);
     if (result.ok) {
       this.#project = result.project;
       this.#lastFailure = null;

@@ -1,13 +1,14 @@
 // @ts-check
-// Schema for the pilot project document (decision records 0008, 0024, 0031).
+// Schema for the pilot project document (decision records 0008, 0024, 0031, 0038).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
 // project in one pass, and it never touches the file system.
 
+import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 4;
+export const PROJECT_SCHEMA_VERSION = 5;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -48,7 +49,11 @@ const TICKS_PER_FRAME = 20;
  *   bitsPerSample: number,
  *   durationTicks: number,
  *   durationSamples: number,
+ *   words: ReadonlyArray<NarrationWord> | null,
+ *   wordsSource: NarrationWordsSource | null,
  * }} NarrationRef
+ * @typedef {{ text: string, startTicks: number, endTicks: number }} NarrationWord
+ * @typedef {{ engine: string, model: string, narrationSha256: string }} NarrationWordsSource
  * @typedef {{
  *   status: 'approved',
  *   sceneId: string,
@@ -148,7 +153,7 @@ export function validateProjectDocument(document) {
   // Schema 2 fields are required only on the current document shape. Older
   // versions are accepted here and filled by migrateProjectDocument.
   if (document.schemaVersion >= 2) {
-    validateNarration(document.narration, fail);
+    validateNarration(document.narration, document.schemaVersion, fail);
   }
 
   if (!Array.isArray(document.scenes) || document.scenes.length === 0) {
@@ -205,9 +210,10 @@ export function validateProjectDocument(document) {
 
 /**
  * @param {unknown} narration
+ * @param {number} schemaVersion
  * @param {(code: string, path: string, message: string) => void} fail
  */
-function validateNarration(narration, fail) {
+function validateNarration(narration, schemaVersion, fail) {
   if (narration === null) return;
   if (!isObject(narration)) {
     fail('field.invalid', '/narration', 'narration must be null or an object.');
@@ -236,6 +242,18 @@ function validateNarration(narration, fail) {
   }
   if (!Number.isInteger(narration.durationSamples) || /** @type {number} */ (narration.durationSamples) <= 0) {
     fail('narration.invalid', '/narration/durationSamples', 'durationSamples must be a positive integer.');
+  }
+  if (schemaVersion >= 5) {
+    if (!Object.prototype.hasOwnProperty.call(narration, 'words')
+      || !Object.prototype.hasOwnProperty.call(narration, 'wordsSource')) {
+      fail('field.missing', '/narration/words', 'narration.words and narration.wordsSource are required (null when the clip has no timings).');
+      return;
+    }
+    const durationTicks = Number.isInteger(narration.durationTicks) ? /** @type {number} */ (narration.durationTicks) : 0;
+    const sha256 = typeof narration.sha256 === 'string' ? narration.sha256 : '';
+    for (const error of narrationWordErrors(narration.words, narration.wordsSource, durationTicks, sha256)) {
+      fail(error.code, error.path, error.message);
+    }
   }
 }
 

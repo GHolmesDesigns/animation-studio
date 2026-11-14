@@ -17,6 +17,7 @@ export {
   isNonPenReveal, cloneObjectCue, withTimelineReveals, penSuppressedAt,
 } from './reveal.js';
 export { importNarration } from './narration.js';
+export { importNarrationWords, secondsToTicks } from './narration-words.js';
 export { ProjectPreview, openProjectPreview } from './preview.js';
 export { migrateSnapshotDocument, SNAPSHOT_MIGRATIONS } from './snapshot-migrate.js';
 export { createProject, loadProject, saveProject, reviseProjectScene, remasterScene } from './io.js';

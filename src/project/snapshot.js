@@ -296,6 +296,16 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
         bitsPerSample: project.narration.bitsPerSample,
         durationTicks: project.narration.durationTicks,
         durationSamples: project.narration.durationSamples,
+        words: project.narration.words === null ? null : project.narration.words.map((word) => ({
+          text: word.text,
+          startTicks: word.startTicks,
+          endTicks: word.endTicks,
+        })),
+        wordsSource: project.narration.wordsSource === null ? null : {
+          engine: project.narration.wordsSource.engine,
+          model: project.narration.wordsSource.model,
+          narrationSha256: project.narration.wordsSource.narrationSha256,
+        },
       };
     }
 
