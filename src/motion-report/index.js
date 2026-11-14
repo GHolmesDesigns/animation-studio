@@ -20,3 +20,18 @@ export { stableStringify, formatMarkdown } from './format.js';
 export { buildContactSheet, rgbToPng } from './contact-sheet.js';
 export { runMotionReport, validateMotionReportInput } from './run-report.js';
 export { resolveTools, probeVideo, streamRgbFrames } from './decode-video.js';
+export {
+  buildObjectPixelSets, colorDist, lumaRgb, pixelRevealed,
+} from './object-pixels.js';
+export {
+  countDarkPixels, detectBlankRuns, measureWindowsFromBlanks,
+} from './blank-runs.js';
+export {
+  frameObjectShares, latestObjectStartFrame, objectHandMask,
+  onsetFramesFromCurve, scoreObjectStarts, summarizeObjectCurves,
+  sustainRevealCurve,
+} from './object-starts.js';
+export { syncTargetsForScene, SYNC_TARGETS_BY_SCENE, SYNC_GATE_FRAMES } from './sync-targets.js';
+export {
+  OBJECT_EDGE_BAND_PX, OBJECT_MIN_MEASURED_PIXELS, OBJECT_START_GATE_FRAMES,
+} from './targets.js';

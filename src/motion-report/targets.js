@@ -32,6 +32,52 @@ export const HAND_MASK_MARGIN_PX = 24;
 /** Near-white luma threshold (0–255): darker pixels count as ink when unmasked. */
 export const INK_LUMA_MAX = 245;
 
+/**
+ * Object-start analysis size (matches the Wave 4 probe's 480×270 downscale from
+ * 1920×1080). Edge band and minimum pixel count are calibrated at this size.
+ */
+export const OBJECT_ANALYSIS_WIDTH = 480;
+
+/** Chebyshev band around every other layer's candidates (analysis pixels). */
+export const OBJECT_EDGE_BAND_PX = 4;
+
+/**
+ * Objects with fewer owned measured pixels are reported as too small and are
+ * not gated. Calibrated so C048 video starts stay within 3 frames of timeline.
+ */
+export const OBJECT_MIN_MEASURED_PIXELS = 100;
+
+/** Hand-mask dilation at object-analysis resolution. */
+export const OBJECT_HAND_MARGIN_PX = 6;
+
+/** Layer ink must match the still within this Manhattan RGB distance. */
+export const OBJECT_COLOR_MATCH_MAX = 40;
+
+/** Still pixel must be this many channels below white (765 − r − g − b). */
+export const OBJECT_MIN_DARKNESS = 90;
+
+/** Still luma at or above this is treated as paper. */
+export const OBJECT_PAPER_LUMA_MIN = 245;
+
+/** Cumulative reveal share that counts as the object's video start. */
+export const OBJECT_START_SHARE = 0.05;
+
+/** Pass when |video start − approved start| ≤ this many frames (0.5 s at 30 fps). */
+export const OBJECT_START_GATE_FRAMES = 15;
+
+/** Blank-page detection grid (probe size). */
+export const BLANK_ANALYSIS_WIDTH = 240;
+export const BLANK_ANALYSIS_HEIGHT = 135;
+
+/** Gray/luma below this counts as dark ink for blank detection. */
+export const BLANK_INK_LUMA_MAX = 200;
+
+/** A frame with fewer dark pixels than this is blank (at blank analysis size). */
+export const BLANK_MAX_INK_PIXELS = 15;
+
+/** Ignore speck blank flashes shorter than this. */
+export const BLANK_MIN_RUN_FRAMES = 5;
+
 /** Jump gate: tip travel in canvas pixels. */
 export const JUMP_PX_MIN = 150;
 
