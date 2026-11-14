@@ -15,6 +15,7 @@ import {
   scoreSceneGates, stableStringify, summarizeCoverage, validateMotionReportInput,
   GATES, analyzeSceneTimeline, analyzeProjectScene, handHeightByObject,
 } from './index.js';
+import { DRAW_COVERAGE_END, FPS, STALL_COVERAGE_PP_PER_FRAME } from './targets.js';
 import { resolveTimeline, TICKS_PER_FRAME } from '../scene/timeline.js';
 import { timelineFromAuthored } from '../project/timing.js';
 
@@ -70,6 +71,77 @@ test('coverage curve, stall detection, hand masking and hand height on generated
   const summary = summarizeCoverage(curve);
   assert.ok(summary.longestStallFrames >= 5, `stall frames ${summary.longestStallFrames}`);
   assert.ok(summary.drawingShare > 0 && summary.drawingShare < 1);
+});
+
+/**
+ * Previous window start (5%). Used only to show a curve that clears 5% on its
+ * first ink frame keeps the same window the 5% bound produced.
+ * @param {ReadonlyArray<number>} coverage
+ * @param {number} startAt
+ */
+function summarizeCoverageAt(coverage, startAt) {
+  const n = coverage.length;
+  let drawStart = 0;
+  while (drawStart < n && coverage[drawStart] < startAt) drawStart += 1;
+  let drawEnd = drawStart;
+  while (drawEnd < n && coverage[drawEnd] < DRAW_COVERAGE_END) drawEnd += 1;
+  if (drawEnd >= n) drawEnd = n - 1;
+  const drawingFrames = Math.max(0, drawEnd - drawStart);
+  const holdFrames = Math.max(0, n - 1 - drawEnd);
+  let longest = 0;
+  let run = 0;
+  const stallRise = STALL_COVERAGE_PP_PER_FRAME / 100;
+  for (let i = drawStart + 1; i <= drawEnd; i += 1) {
+    const rise = coverage[i] - coverage[i - 1];
+    if (rise < stallRise) {
+      run += 1;
+      if (run > longest) longest = run;
+    } else {
+      run = 0;
+    }
+  }
+  return {
+    drawStartFrame: drawStart,
+    drawEndFrame: drawEnd,
+    drawingShare: n > 0 ? drawingFrames / n : 0,
+    holdFrames,
+    holdSeconds: holdFrames / FPS,
+    longestStallFrames: longest,
+  };
+}
+
+test('a first object between 1% and 5% coverage for 20 frames starts the drawing window at 1%', () => {
+  const plateau = Array.from({ length: 20 }, () => 0.02);
+  const curve = [...plateau, 0.08, 0.2, 0.45, 0.7, 0.9, 0.97];
+  const summary = summarizeCoverage(curve);
+  const firstAtOne = curve.findIndex((value) => value >= 0.01);
+  const firstAtFive = curve.findIndex((value) => value >= 0.05);
+  assert.equal(firstAtOne, 0);
+  assert.equal(firstAtFive, 20);
+  assert.equal(summary.drawStartFrame, firstAtOne);
+  assert.notEqual(summary.drawStartFrame, firstAtFive);
+});
+
+test('coverage that stays under 1% does not start the drawing window', () => {
+  const noise = Array.from({ length: 15 }, () => 0.004);
+  const curve = [...noise, 0.01, 0.08, 0.4, 0.7, 0.96];
+  const summary = summarizeCoverage(curve);
+  assert.equal(summary.drawStartFrame, noise.length);
+  assert.ok(curve.slice(0, noise.length).every((value) => value < 0.01));
+});
+
+test('a first drawing frame that clears 5% keeps the same window, share, hold and stall', () => {
+  const curve = [0, 0.003, 0.006, 0.12, 0.12, 0.12, 0.12, 0.12, 0.4, 0.7, 0.96, 0.99];
+  const now = summarizeCoverage(curve);
+  const before = summarizeCoverageAt(curve, 0.05);
+  assert.equal(now.drawStartFrame, 3);
+  assert.equal(before.drawStartFrame, 3);
+  assert.equal(now.drawEndFrame, before.drawEndFrame);
+  assert.equal(now.drawingShare, before.drawingShare);
+  assert.equal(now.holdFrames, before.holdFrames);
+  assert.equal(now.holdSeconds, before.holdSeconds);
+  assert.equal(now.longestStallFrames, before.longestStallFrames);
+  assert.ok(now.longestStallFrames > 0);
 });
 
 test('SSIM of identical stills is 1; a blank vs ink fails the gate', () => {

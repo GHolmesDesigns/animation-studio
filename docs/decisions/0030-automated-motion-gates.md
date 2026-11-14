@@ -50,3 +50,12 @@ Card C048: a scene-level median does not say which object is holding the hand lo
 
 1. **Per object.** When a project is supplied, each scene lists every object's hand frames and median hand height. A frame belongs to the object the pen is drawing or traveling toward, from the project timeline. Frames with no skin-coloured blob are not counted. The JSON stays deterministic.
 2. **A Fail names the object.** When the scene median is outside 45–65%, the hand-height row names the object on the failing side of the band that holds the hand for the most frames. The band is unchanged.
+
+## Addendum — The drawing window starts at 1% coverage (C049)
+
+Date: 2026-11-14
+
+Card C049: the window started when coverage reached 5% of the fullest frame without a hand. Since C047 every scene draws the head first, and that line work stays under 5% of the finished picture, which includes the wiped background. The report was skipping the opening strokes, so they did not count toward drawing share, hold, stall, hand on screen, hand height, or hand speed. This amends §1.
+
+1. **Window.** The drawing window runs from the first frame at or above 1% coverage (`DRAW_COVERAGE_START` = 0.01) through the first frame at or above 95% coverage. A frame under 1% is encoder noise or a blank page and does not start the window. Every video row uses that same window.
+2. **Baseline.** On the approved Week 1 excerpt the window already starts at frame 0 in scenes 003, 004, and 005, at either 5% or 1%. The 2026-11-14 re-run matches the C034 report on every video gate. Scene 005 hand-centroid p90 remains 13,248 px/s, above the 12,600 cap, which is the value that report already recorded (the table's ~14k). This addendum does not retune a gate. The 95% end and the stall rise rate stay as they are.
