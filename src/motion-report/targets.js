@@ -18,8 +18,12 @@ export const FPS = 30;
 /** Stall: coverage rise below this many percentage points per frame. */
 export const STALL_COVERAGE_PP_PER_FRAME = 0.2;
 
-/** Drawing window bounds on the ink-coverage curve. */
-export const DRAW_COVERAGE_START = 0.05;
+/**
+ * Drawing window on the ink-coverage curve: the first frame at or above 1%
+ * of the fullest hand-free frame, through the first frame at or above 95%.
+ * Frames under 1% are encoder noise or a blank page. Gate thresholds are separate.
+ */
+export const DRAW_COVERAGE_START = 0.01;
 export const DRAW_COVERAGE_END = 0.95;
 
 /** Hand skin mask dilation radius in pixels at analysis resolution. */
