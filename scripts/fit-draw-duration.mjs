@@ -105,6 +105,19 @@ if (!hasObject && result.pauses && result.pauses.length > 0) {
     console.log(`Pause before ${pause.layerId}: ${pause.pauseSeconds.toFixed(2)} s (${pause.pauseTicks} ticks)`);
   }
 }
+if (!hasObject && result.coStarts) {
+  for (const group of result.coStarts) {
+    const members = group.objects
+      .map((object) => `${object.layerId} (${object.mode}) starts at ${object.startTicks} ticks, ${object.delayTicks} after the word`)
+      .join('; ');
+    console.log(`Same-word start: word ${group.wordIndex} "${group.word}" at ${group.startTicks} ticks: ${members}`);
+  }
+}
+if (!hasObject && result.durationFits) {
+  for (const fit of result.durationFits) {
+    console.log(`Shortened ${fit.layerId} (${fit.mode}) from ${fit.fromDurationTicks} to ${fit.toDurationTicks} ticks: word ${fit.wordIndex} at ${fit.startTicks} ticks ran ${fit.overrunTicks} ticks past the ${fit.windowTicks}-tick window`);
+  }
+}
 if (values['dry-run']) {
   console.log('Dry run: the project folder was not saved.');
 } else {

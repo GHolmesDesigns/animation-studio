@@ -99,3 +99,15 @@ Card C053 brings PRD TL-04 forward from Stage 6 into the pilot, for drawn object
 Date: 2026-11-15
 
 Card C054 amends §1 above. A wipe, fade, or pop object can store an anchor. The paced fit starts that reveal at the word and does not give it a turn in the pen's sequence. Decision 0031 records how the pen composites while the reveal overlaps a stroke or a lift. A scene with no anchors is unchanged.
+
+## Addendum — Objects tied to one word start together (C058)
+
+Date: 2026-11-15
+
+Card C058 implements decision 0041 option 2A for drawn objects. The C053 fit gave each anchored object its own run and refused the scene (`anchor.too-short`) when an earlier run could not finish before the next anchor, even when that anchor was on the same word.
+
+1. **One run per word frame.** Drawn objects that are neighbours in path order and tied to words that start on the same tick share one run. The run starts on that word. The pen draws its objects back to back in path order under the same pace ceiling, lift floors, fill cap, and zero-time rules as any other run. No object in the run has to finish before another object's anchor on the same word.
+2. **One pen.** Strokes of different objects never overlap. The first object starts on the word. A later object in the run starts when the pen reaches it, after the earlier objects and the lift between them, so its first stroke can fall after the word. That delay is reported and is what a word-start score compares with the word (C057). The decision does not add a second pen; two pens stay out of scope (decision 0031, C054 addendum).
+3. **What stays sequential.** A different word still ends the run: the objects before it must finish by that anchor, or the fit is refused with `anchor.too-short`. Ties that are not neighbours in path order (for example the first and third object on one word, the second on a later word) still fail with `anchor.order`. Unanchored objects at the scene start still have to finish before the first anchor, as before.
+4. **Report.** A paced fit of a scene with anchors returns `coStarts`: one entry per word frame that holds two or more anchored objects, drawn or revealed, in path order. Each object lists the scene-relative tick it first appears and its delay after the word.
+5. **No schema change.** Anchors and cues are stored as in C053. A scene with no anchors produces the same authored ticks as the C048 paced fit; `fixtures/anchored-fit/no-anchor-timing.json` pins that output.

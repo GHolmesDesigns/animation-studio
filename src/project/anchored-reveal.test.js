@@ -402,7 +402,7 @@ test('the final frame matches with and without anchors, and no anchors keep the 
   }
 });
 
-test('an anchored reveal that would run past the window is refused and the project stays unchanged', () => {
+test('an anchored reveal that would run past the window is shortened to end on it, and an anchor before the cue is refused', () => {
   const dir = mkdtempSync(join(tmpdir(), 'anchored-past-'));
   try {
     const session = sessionWithWords(dir, [
@@ -417,13 +417,14 @@ test('an anchored reveal that would run past the window is refused and the proje
     assert.equal(wiped.ok, true, JSON.stringify(wiped.errors));
     const tied = session.setObjectAnchor('scn_intro', 'lyr_cards', 1);
     assert.equal(tied.ok, true, JSON.stringify(tied.errors));
-    const before = picture(/** @type {import('./io.js').Project} */ (session.project));
+    // Decision 0041 option 3A: 9.6 s + 15 frames overruns the 10 s window by
+    // 0.1 s, so the wipe plays for the 12 frames that fit instead of failing.
     const fitted = session.fitSceneDrawWindow('scn_intro', 300 * TICKS_PER_FRAME);
-    assert.equal(fitted.ok, false);
-    assert.equal(fitted.errors[0].code, 'anchor.past-window');
-    assert.match(fitted.errors[0].message, /runs to/);
-    assert.match(fitted.errors[0].message, /past this scene's/);
-    assert.deepEqual(picture(/** @type {import('./io.js').Project} */ (session.project)), before);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const wipe = session.project?.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_cards');
+    assert.equal(wipe?.cueTicks, 5760);
+    assert.equal(wipe?.reveal.durationTicks, 12 * TICKS_PER_FRAME);
+    assert.equal(wipe?.cueTicks + wipe?.reveal.durationTicks, 300 * TICKS_PER_FRAME);
 
     const laptop = session.setObjectReveal('scn_intro', 'lyr_laptop', {
       mode: 'fade',
