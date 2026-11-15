@@ -8,6 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { TICKS_PER_SECOND } from '../scene/timeline.js';
+import { withoutObjectAnchors } from './object-anchor.js';
 
 /** Words-file ceiling. The project document has its own 4 MiB ceiling on save. */
 const WORDS_FILE_BYTES = 2 * 1024 * 1024;
@@ -133,6 +134,7 @@ export function narrationWordErrors(words, wordsSource, durationTicks, narration
  *   wordCount: number,
  *   first: NarrationWord | null,
  *   last: NarrationWord | null,
+ *   clearedAnchors: import('./object-anchor.js').ClearedAnchor[],
  * } | { ok: false, errors: ProjectError[] }}
  */
 export function importNarrationWords(project, sourcePath) {
@@ -247,8 +249,9 @@ export function importNarrationWords(project, sourcePath) {
     words,
     wordsSource,
   };
+  const stripped = withoutObjectAnchors(project);
   const next = deepFreeze({
-    ...project,
+    ...stripped.project,
     narration,
   });
   return {
@@ -257,6 +260,7 @@ export function importNarrationWords(project, sourcePath) {
     wordCount: words.length,
     first: words[0] ?? null,
     last: words.length > 0 ? words[words.length - 1] : null,
+    clearedAnchors: stripped.clearedAnchors,
   };
 }
 

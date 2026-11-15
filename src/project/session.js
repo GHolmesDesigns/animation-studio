@@ -1,7 +1,7 @@
 // @ts-check
 import { join } from 'node:path';
 import {
-  fitSceneDrawWindow, setObjectCue, setObjectDrawDuration, setObjectReveal,
+  fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
   setSceneCue, setSceneHold,
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
@@ -198,6 +198,17 @@ export class ProjectSession {
    */
   setObjectReveal(sceneId, layerId, reveal) {
     return this.#editProject((project) => setObjectReveal(project, sceneId, layerId, reveal));
+  }
+
+  /**
+   * Tie a drawn object to a narration word, or clear the tie when `wordIndex` is null.
+   * Stroke ticks stay put until a fit.
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {number | null} wordIndex
+   */
+  setObjectAnchor(sceneId, layerId, wordIndex) {
+    return this.#editProject((project) => setObjectAnchor(project, sceneId, layerId, wordIndex));
   }
 
   /**

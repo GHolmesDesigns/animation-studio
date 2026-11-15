@@ -465,6 +465,7 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
       cueTicks: prior.cueTicks,
       drawDurationTicks: prior.drawDurationTicks ?? null,
       reveal: prior.reveal ? { ...prior.reveal } : cloneObjectCue(c).reveal,
+      anchor: prior.anchor ? { wordIndex: prior.anchor.wordIndex } : null,
     };
   });
   const applied = applyCues(scene, objectCues, previous.holdTicks);

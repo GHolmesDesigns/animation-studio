@@ -91,6 +91,26 @@ export const MIGRATIONS = Object.freeze({
       wordsSource: null,
     },
   }),
+  /**
+   * Schema 6 stores a word anchor on each object cue (decision 0024, C053).
+   * null means the paced fit still packs from the scene start. Stroke ticks
+   * already on the document stay put.
+   * @param {ProjectDocument} doc
+   */
+  6: (doc) => ({
+    ...doc,
+    schemaVersion: 6,
+    scenes: doc.scenes.map((scene) => ({
+      ...scene,
+      objectCues: scene.objectCues.map((cue) => ({
+        layerId: cue.layerId,
+        cueTicks: cue.cueTicks,
+        drawDurationTicks: cue.drawDurationTicks ?? null,
+        reveal: cue.reveal ?? defaultObjectReveal(),
+        anchor: null,
+      })),
+    })),
+  }),
 });
 
 /**

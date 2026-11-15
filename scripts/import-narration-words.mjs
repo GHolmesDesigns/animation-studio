@@ -31,6 +31,9 @@ const last = imported.last;
 console.log(`Imported ${imported.wordCount} words.`);
 console.log(first ? `First: "${first.text}" ${first.startTicks}-${first.endTicks} ticks` : 'First: none');
 console.log(last ? `Last: "${last.text}" ${last.startTicks}-${last.endTicks} ticks` : 'Last: none');
+for (const cleared of imported.clearedAnchors) {
+  console.log(`Cleared anchor on ${cleared.sceneId} ${cleared.layerId} (word ${cleared.wordIndex}).`);
+}
 
 const saved = session.save(folder);
 if (!saved.ok) fail('Could not save the project:', saved.errors);

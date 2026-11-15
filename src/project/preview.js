@@ -192,6 +192,7 @@ export class ProjectPreview {
         cueTicks: c.cueTicks,
         drawDurationTicks: c.drawDurationTicks ?? null,
         reveal: c.reveal ? { ...c.reveal } : undefined,
+        anchor: c.anchor ? { wordIndex: c.anchor.wordIndex } : null,
         absoluteFrame: absoluteObjectFrame(this.entry.cueTicks, c.cueTicks),
       })),
     };

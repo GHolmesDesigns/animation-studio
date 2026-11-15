@@ -80,3 +80,16 @@ A paced fit ends the last stroke between frames and then sets the scene duration
 Date: 2026-11-13
 
 Card C048 amends §3 of the C036 addendum. A hop of more than 8 px and at most 150 px lifts for its travel time at the pace ceiling, with a 1-frame floor. A move over 150 px still lifts for at least 2 frames. Starts within 8 px still chain. Decision 0031 records the same rule for every paced fit. Objects with `drawDurationTicks: null` stay on the decision 0005 schedule.
+
+## Addendum — Start a drawn object on a narration word (C053)
+
+Date: 2026-11-15
+
+Card C053 brings PRD TL-04 forward from Stage 6 into the pilot, for drawn objects and one narration track. The paced fit was packing every object from the scene start, so a drawn object could not begin when its word is spoken.
+
+1. **Stored anchor.** Schema 6 adds `anchor` on each object cue: `null`, or `{ wordIndex }` into `narration.words`. Schema 5 and older documents migrate with `anchor: null`. The archived schema 5 fixture stays at schema 5 on disk. Wipe, fade, and pop objects cannot take an anchor.
+2. **Set an anchor.** `ProjectSession.setObjectAnchor(sceneId, layerId, wordIndex | null)` stores or clears the tie and does not move strokes. `scripts/anchor-object.mjs` sets one anchor from a word index or `text#occurrence`, and `--list-words` prints each word's index, text, and frame. A missing narration word list, an unknown index, a word that starts before the scene cue, or a word past the gap before the next scene cue is refused. The timing stays as it was.
+3. **Anchored paced fit.** Objects keep cue order. An anchored object's first stroke starts at that word's `startTicks`. Unanchored objects between two anchors draw in order after the previous object, under the same pace ceiling, lift floors, fill cap, and zero-time rules. A run that would finish before the next anchor slows the way the 30% band slows strokes, up to the scene drawing budget and the gap. Time still left before the anchor is a pause. The fit lists every pause longer than 1.5 s, by the object that follows it. The 30–65% drawing band and the 2 s hold still apply to the scene as a whole.
+4. **Refusals.** The fit is refused, and the timing is left unchanged, when the anchored object or the objects before the next anchor cannot finish by that anchor at the pace ceiling (the message names each object, the seconds it needs, and the seconds available); when the word starts before the scene cue or after the scene window; when the anchor would start an object before an earlier object in cue order (the message names both); or when the project has no words.
+5. **New words.** Importing word timings clears every anchor and reports which objects lost one. Replacing the narration clears them as well, because the words they named are gone.
+6. **No anchors, no change.** A scene with no anchors produces the same authored ticks as the C048 paced fit.

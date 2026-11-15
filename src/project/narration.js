@@ -11,6 +11,7 @@ import { basename } from 'node:path';
 import { readWavHeader } from '../scene/wav.js';
 import { NARRATION_DIR, PROJECT_LIMITS } from './project-schema.js';
 import { narrationOverrun } from './cues.js';
+import { withoutObjectAnchors } from './object-anchor.js';
 
 /**
  * @typedef {import('./project-schema.js').NarrationRef} NarrationRef
@@ -28,6 +29,7 @@ import { narrationOverrun } from './cues.js';
  *   project: Project,
  *   overrun: ReturnType<typeof narrationOverrun>,
  *   clearedWords: boolean,
+ *   clearedAnchors: import('./object-anchor.js').ClearedAnchor[],
  * } | { ok: false, errors: ProjectError[] }}
  */
 export function importNarration(project, sourcePath) {
@@ -84,8 +86,9 @@ export function importNarration(project, sourcePath) {
     wordsSource: null,
   };
 
+  const stripped = withoutObjectAnchors(project);
   const next = deepFreeze({
-    ...project,
+    ...stripped.project,
     narration,
     narrationBytes: bytes,
   });
@@ -94,6 +97,7 @@ export function importNarration(project, sourcePath) {
     project: next,
     overrun: narrationOverrun(next),
     clearedWords,
+    clearedAnchors: stripped.clearedAnchors,
   };
 }
 

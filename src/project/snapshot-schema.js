@@ -406,6 +406,12 @@ function validateCues(scene, at, fail) {
         fail('reveal.invalid', `${cueAt}/reveal`, checked.message);
       }
     }
+    if (Object.prototype.hasOwnProperty.call(cue, 'anchor') && cue.anchor !== null) {
+      if (!isObject(cue.anchor) || Object.keys(cue.anchor).some((key) => key !== 'wordIndex')
+        || !Number.isInteger(cue.anchor.wordIndex) || /** @type {number} */ (cue.anchor.wordIndex) < 0) {
+        fail('anchor.invalid', `${cueAt}/anchor`, 'anchor must be null or { wordIndex } with a non-negative integer.');
+      }
+    }
   });
 }
 
