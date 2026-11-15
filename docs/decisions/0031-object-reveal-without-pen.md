@@ -45,3 +45,15 @@ Card C048: every gap over 8 px took at least 2 frames, so the short hops between
 1. **Short hops.** A move of more than `PACED_CHAIN_DISTANCE_PX` (8 px) and at most `PACED_SHORT_HOP_PX` (150 px) lifts for its travel time at the pace ceiling, and at least 1 frame. A move over 150 px still lifts for at least `PACED_MIN_LIFT_FRAMES` (2), which is what the jump gate requires, or longer when the pace ceiling needs it. A start within 8 px still chains with no lift.
 2. **Every paced fit.** The same floors apply wherever the paced fit lifts between contours. The gap after a wipe, fade, or pop, before the next drawn object, stays at least `PACED_MIN_LIFT_TICKS`. Objects with `drawDurationTicks: null` are unchanged.
 3. **Unchanged.** The 65% refusal, the 2 s hold, the 25% fill cap, path order, and the jump threshold stay as they are.
+
+## Addendum — Anchored reveal while the pen draws (C054)
+
+Date: 2026-11-15
+
+Card C054: a background object tied to a narration word has to appear at that word while the pen is still drawing the character. This amends §3 and §5, and it amends decision 0024 (C053 §1), which said wipe, fade, and pop objects cannot take an anchor. It brings PRD AN-06 forward for this hand-less overlap only.
+
+1. **Anchored reveal.** An anchor on a wipe, fade, or pop object starts that reveal at the word's `startTicks`. The reveal lasts its own `durationTicks`. It does not take a turn in the pen's sequence, and it is not part of the pen's 65% minimum. The pen's strokes, lifts, and the 30–65% band are what they would be without that object in the sequence.
+2. **Overlap.** The reveal may run while the pen draws another object. While a pen stroke or lift is active, `renderFrame` composites the pen and hand exactly as it would with no reveal running. The pen stays hidden during a reveal only when no pen stroke or lift is active, which is the §3 behaviour for a reveal that still takes a turn.
+3. **Unanchored reveals.** A wipe, fade, or pop with no anchor keeps today's place in the sequence. Wipes with no anchor still share one interval. A scene with no anchors produces the same ticks and frames as the C048 paced fit.
+4. **Refusal.** An anchored reveal whose span would start before the scene cue, or run past the scene window, is refused. The message gives the reason. The timing stays as it was.
+5. **Unchanged.** Occlusion stays decision 0020 §3. The final frame is identical with or without the anchors. Two pens, a second hand, and slide, scale, or eased reveals stay out of scope.

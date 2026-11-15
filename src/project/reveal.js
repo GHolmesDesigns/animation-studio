@@ -4,7 +4,8 @@
 // Draw remains the default. Reveal settings live on object cues; the resolved
 // timeline carries only non-draw spans so preview and export share one path.
 
-import { TICKS_PER_FRAME } from '../scene/timeline.js';
+import { penStrokes } from '../scene/pen.js';
+import { PACED_MIN_LIFT_TICKS, PEN_LIFT_TICKS, TICKS_PER_FRAME } from '../scene/timeline.js';
 
 /** Default reveal length: 15 frames = 0.5 s at 30 fps (decision 0031). */
 export const DEFAULT_REVEAL_DURATION_FRAMES = 15;
@@ -27,6 +28,7 @@ export const DEFAULT_REVEAL_DURATION_TICKS = DEFAULT_REVEAL_DURATION_FRAMES * TI
  *   direction: WipeDirection | null,
  *   startTicks: number,
  *   durationTicks: number,
+ *   anchored?: boolean,
  * }} TimelineReveal
  */
 
@@ -103,7 +105,12 @@ export function isNonPenReveal(reveal) {
 
 /**
  * Build timeline reveal spans from object cues (non-draw only).
- * @param {ReadonlyArray<{ layerId: string, cueTicks: number, reveal?: ObjectReveal }>} objectCues
+ * @param {ReadonlyArray<{
+ *   layerId: string,
+ *   cueTicks: number,
+ *   reveal?: ObjectReveal,
+ *   anchor?: { wordIndex: number } | null,
+ * }>} objectCues
  * @returns {ReadonlyArray<TimelineReveal>}
  */
 export function timelineRevealsFromCues(objectCues) {
@@ -112,13 +119,16 @@ export function timelineRevealsFromCues(objectCues) {
   for (const cue of objectCues) {
     const reveal = cue.reveal ?? defaultObjectReveal();
     if (!isNonPenReveal(reveal)) continue;
-    reveals.push({
+    /** @type {TimelineReveal} */
+    const span = {
       layerId: cue.layerId,
       mode: /** @type {'wipe' | 'fade' | 'pop'} */ (reveal.mode),
       direction: reveal.mode === 'wipe' ? reveal.direction : null,
       startTicks: cue.cueTicks,
       durationTicks: reveal.durationTicks,
-    });
+    };
+    if (cue.anchor != null) span.anchored = true;
+    reveals.push(span);
   }
   return Object.freeze(reveals);
 }
@@ -127,7 +137,12 @@ export function timelineRevealsFromCues(objectCues) {
  * Attach reveal spans to a timeline. Draw-only cues yield an empty list.
  * @template {import('../scene/timeline.js').Timeline} T
  * @param {T} timeline
- * @param {ReadonlyArray<{ layerId: string, cueTicks: number, reveal?: ObjectReveal }>} objectCues
+ * @param {ReadonlyArray<{
+ *   layerId: string,
+ *   cueTicks: number,
+ *   reveal?: ObjectReveal,
+ *   anchor?: { wordIndex: number } | null,
+ * }>} objectCues
  * @returns {T & { reveals: ReadonlyArray<TimelineReveal> }}
  */
 export function withTimelineReveals(timeline, objectCues) {
@@ -138,19 +153,91 @@ export function withTimelineReveals(timeline, objectCues) {
 }
 
 /**
+ * Reveals whose span covers `ticks`.
+ * @param {{ reveals?: ReadonlyArray<TimelineReveal>, strokes?: ReadonlyArray<import('../scene/timeline.js').Stroke> } | null | undefined} timeline
+ * @param {number} ticks
+ * @returns {TimelineReveal[]}
+ */
+function activeRevealsAt(timeline, ticks) {
+  const reveals = timeline?.reveals;
+  if (!reveals || reveals.length === 0) return [];
+  return reveals.filter((reveal) => (
+    ticks >= reveal.startTicks && ticks < reveal.startTicks + reveal.durationTicks
+  ));
+}
+
+/**
+ * True when a pen stroke is drawing at `ticks`.
+ * @param {import('../scene/timeline.js').Timeline} timeline
+ * @param {number} ticks
+ */
+function penOnStroke(timeline, ticks) {
+  return penStrokes(timeline).some((stroke) => (
+    ticks >= stroke.startTicks && ticks < stroke.endTicks
+  ));
+}
+
+/**
+ * A sequenced reveal owns the pen gap when it starts as the gap starts and
+ * leaves at most the arrival lift before the next pen stroke. An anchored
+ * reveal sitting in a longer pause does not.
+ * @param {import('../scene/timeline.js').Timeline} timeline
+ * @param {number} gapStart
+ * @param {number} gapEnd
+ */
+function revealOwnsPenGap(timeline, gapStart, gapEnd) {
+  const inside = (timeline.reveals ?? []).filter((reveal) => (
+    reveal.startTicks >= gapStart
+    && reveal.startTicks + reveal.durationTicks <= gapEnd
+  ));
+  if (inside.length === 0) return false;
+  const coverStart = Math.min(...inside.map((reveal) => reveal.startTicks));
+  const coverEnd = Math.max(...inside.map((reveal) => (
+    reveal.startTicks + reveal.durationTicks
+  )));
+  return coverStart === gapStart && gapEnd - coverEnd <= PACED_MIN_LIFT_TICKS;
+}
+
+/**
+ * An anchored reveal is overlapping a pen lift that would exist without it.
+ * @param {import('../scene/timeline.js').Timeline} timeline
+ * @param {number} ticks
+ */
+function anchoredLiftActive(timeline, ticks) {
+  const strokes = penStrokes(timeline);
+  if (strokes.length === 0) return false;
+  for (let i = 0; i < strokes.length - 1; i += 1) {
+    const previous = strokes[i];
+    const next = strokes[i + 1];
+    if (ticks < previous.endTicks || ticks >= next.startTicks) continue;
+    return !revealOwnsPenGap(timeline, previous.endTicks, next.startTicks);
+  }
+  const first = strokes[0];
+  if (ticks < first.startTicks) {
+    const windowStart = Math.max(0, first.startTicks - PEN_LIFT_TICKS);
+    if (ticks < windowStart || first.startTicks === 0) return false;
+    return !revealOwnsPenGap(timeline, 0, first.startTicks);
+  }
+  return false;
+}
+
+/**
  * Whether the pen must stay hidden at these ticks.
- * @param {{ reveals?: ReadonlyArray<TimelineReveal> } | null | undefined} timeline
+ * A reveal with no anchor hides the pen for its whole span (decision 0031 §3).
+ * An anchored reveal hides the pen only while no pen stroke or lift is active.
+ * @param {import('../scene/timeline.js').Timeline | { reveals?: ReadonlyArray<TimelineReveal> } | null | undefined} timeline
  * @param {number} ticks
  */
 export function penSuppressedAt(timeline, ticks) {
-  const reveals = timeline?.reveals;
-  if (!reveals || reveals.length === 0) return false;
-  for (const reveal of reveals) {
-    if (ticks >= reveal.startTicks && ticks < reveal.startTicks + reveal.durationTicks) {
-      return true;
-    }
+  const active = activeRevealsAt(timeline, ticks);
+  if (active.length === 0) return false;
+  if (!active.some((reveal) => reveal.anchored === true)) return true;
+  const timed = /** @type {import('../scene/timeline.js').Timeline} */ (timeline);
+  if (penOnStroke(timed, ticks)) return false;
+  if (active.every((reveal) => reveal.anchored === true) && anchoredLiftActive(timed, ticks)) {
+    return false;
   }
-  return false;
+  return true;
 }
 
 /**
