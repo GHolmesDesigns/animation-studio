@@ -93,3 +93,9 @@ Card C053 brings PRD TL-04 forward from Stage 6 into the pilot, for drawn object
 4. **Refusals.** The fit is refused, and the timing is left unchanged, when the anchored object or the objects before the next anchor cannot finish by that anchor at the pace ceiling (the message names each object, the seconds it needs, and the seconds available); when the word starts before the scene cue or after the scene window; when the anchor would start an object before an earlier object in cue order (the message names both); or when the project has no words.
 5. **New words.** Importing word timings clears every anchor and reports which objects lost one. Replacing the narration clears them as well, because the words they named are gone.
 6. **No anchors, no change.** A scene with no anchors produces the same authored ticks as the C048 paced fit.
+
+## Addendum — A reveal can take the same anchor (C054)
+
+Date: 2026-11-15
+
+Card C054 amends §1 above. A wipe, fade, or pop object can store an anchor. The paced fit starts that reveal at the word and does not give it a turn in the pen's sequence. Decision 0031 records how the pen composites while the reveal overlaps a stroke or a lift. A scene with no anchors is unchanged.

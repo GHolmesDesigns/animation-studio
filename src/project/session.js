@@ -201,8 +201,8 @@ export class ProjectSession {
   }
 
   /**
-   * Tie a drawn object to a narration word, or clear the tie when `wordIndex` is null.
-   * Stroke ticks stay put until a fit.
+   * Tie an object to a narration word, or clear the tie when `wordIndex` is null.
+   * Stroke ticks stay put until a fit. Wipe, fade, and pop objects can take the tie.
    * @param {string} sceneId
    * @param {string} layerId
    * @param {number | null} wordIndex

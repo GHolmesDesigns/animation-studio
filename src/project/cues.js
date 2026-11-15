@@ -640,8 +640,9 @@ export function setObjectReveal(project, sceneId, layerId, reveal) {
 }
 
 /**
- * Tie a drawn object to a narration word, or clear that tie when `wordIndex`
- * is null. Stroke ticks stay as they are; the paced fit is what moves them.
+ * Tie an object to a narration word, or clear that tie when `wordIndex` is
+ * null. Drawn objects and wipe, fade, and pop objects can take the tie.
+ * Stroke ticks stay as they are; the paced fit is what moves them.
  * @param {Project} project
  * @param {string} sceneId
  * @param {string} layerId
@@ -694,16 +695,6 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
     }
     const existing = entry.objectCues.find((cue) => cue.layerId === layerId);
     const reveal = existing?.reveal ?? defaultObjectReveal();
-    if (isNonPenReveal(reveal)) {
-      return {
-        ok: false,
-        errors: [{
-          code: 'anchor.not-drawn',
-          path: '/objectCues',
-          message: `Object "${layerId}" uses a ${reveal.mode} reveal. Only a drawn object can be tied to a word. The timing was left unchanged.`,
-        }],
-      };
-    }
     const word = words[wordIndex];
     if (word.startTicks < entry.cueTicks) {
       return {
@@ -725,6 +716,17 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
             code: 'anchor.after-window',
             path: '/objectCues',
             message: `The anchor for "${layerId}" is word ${wordIndex} ("${word.text}"), which starts after this scene's window. The timing was left unchanged.`,
+          }],
+        };
+      }
+      if (isNonPenReveal(reveal) && word.startTicks + reveal.durationTicks > entry.cueTicks + window) {
+        const end = word.startTicks + reveal.durationTicks - entry.cueTicks;
+        return {
+          ok: false,
+          errors: [{
+            code: 'anchor.past-window',
+            path: '/objectCues',
+            message: `The ${reveal.mode} on "${layerId}" is anchored to word ${wordIndex} ("${word.text}") and runs to ${secondsText(end)} s, past this scene's ${secondsText(window)} s window. The timing was left unchanged.`,
           }],
         };
       }
@@ -918,8 +920,15 @@ const STALL_PAUSE_TICKS = Math.round(1.5 * TICKS_PER_SECOND);
  * @returns {{ ok: true, project: Project, windowTicks: number, mode: 'paced', drawingTicks: number } | { ok: false, errors: CueError[] }}
  */
 function fitSceneDrawWindowPaced(project, index, entry, window) {
+  /** @type {AnchoredRevealPlacement[]} */
+  let anchoredPlacements = [];
+  if (window > 0 && hasAnchoredReveal(entry)) {
+    const resolved = resolveAnchoredReveals(project, entry, window);
+    if (!resolved.ok) return resolved;
+    anchoredPlacements = resolved.placements;
+  }
   if (hasDrawnAnchor(entry)) {
-    return fitAnchoredPaced(project, index, entry, window);
+    return fitAnchoredPaced(project, index, entry, window, anchoredPlacements);
   }
   if (window <= 0) {
     return {
@@ -933,7 +942,7 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     };
   }
 
-  const slots = orderedPacedSlots(entry);
+  const slots = orderedPacedSlots(entry, anchoredLayerIds(anchoredPlacements));
   const wallSlots = collapseWipeSlots(slots);
   const drawStrokes = slots.flatMap((slot) => (slot.kind === 'draw' ? slot.strokes : []));
   const drawInputs = pacedShareInputs(drawStrokes, entry.scene);
@@ -1062,6 +1071,7 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     prevKind = 'draw';
   }
 
+  placeAnchoredReveals(anchoredPlacements, placed, relative);
   const layerIds = [...placed.keys()];
   const objectCues = mergePlacedCues(entry.objectCues, layerIds, placed);
 
@@ -1153,9 +1163,10 @@ function pacedTooDense(drawInputs, wallSlots, availableTicks, minimumTicks, reas
 
 /**
  * @param {ProjectScene} entry
+ * @param {ReadonlySet<string> | null} [skipLayerIds]
  * @returns {PacedSlot[]}
  */
-function orderedPacedSlots(entry) {
+function orderedPacedSlots(entry, skipLayerIds = null) {
   const ordered = orderedSceneStrokes(entry);
   /** @type {Map<string, import('../scene/timeline.js').Stroke[]>} */
   const grouped = new Map();
@@ -1168,6 +1179,7 @@ function orderedPacedSlots(entry) {
   /** @type {ReturnType<typeof orderedPacedSlots>} */
   const slots = [];
   for (const layerId of grouped.keys()) {
+    if (skipLayerIds && skipLayerIds.has(layerId)) continue;
     const cue = cueOf.get(layerId);
     const reveal = cue?.reveal ?? defaultObjectReveal();
     const strokes = grouped.get(layerId) ?? [];
@@ -1250,6 +1262,140 @@ function hasDrawnAnchor(entry) {
 }
 
 /**
+ * @param {ProjectScene} entry
+ */
+function hasAnchoredReveal(entry) {
+  return entry.objectCues.some((cue) => (
+    cue.anchor != null && isNonPenReveal(cue.reveal ?? defaultObjectReveal())
+  ));
+}
+
+/**
+ * An anchored wipe, fade, or pop, placed on its word and kept out of the pen sequence.
+ * @typedef {{
+ *   layerId: string,
+ *   startTicks: number,
+ *   durationTicks: number,
+ *   strokes: SceneStroke[],
+ * }} AnchoredRevealPlacement
+ */
+
+/**
+ * @param {ReadonlyArray<AnchoredRevealPlacement>} placements
+ * @returns {ReadonlySet<string> | null}
+ */
+function anchoredLayerIds(placements) {
+  if (placements.length === 0) return null;
+  return new Set(placements.map((placement) => placement.layerId));
+}
+
+/**
+ * Anchored reveals start at their word and last their own duration. They are
+ * refused when that span starts before the scene cue or runs past the window.
+ * @param {Project} project
+ * @param {ProjectScene} entry
+ * @param {number} window
+ * @returns {{ ok: true, placements: AnchoredRevealPlacement[] } | { ok: false, errors: CueError[] }}
+ */
+function resolveAnchoredReveals(project, entry, window) {
+  const cues = entry.objectCues.filter((cue) => (
+    cue.anchor != null && isNonPenReveal(cue.reveal ?? defaultObjectReveal())
+  ));
+  if (cues.length === 0) return { ok: true, placements: [] };
+  const words = project.narration?.words ?? null;
+  if (!words || words.length === 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'anchor.no-words',
+        path: '/narration/words',
+        message: 'This project has no narration words. The timing was left unchanged.',
+      }],
+    };
+  }
+  /** @type {Map<string, SceneStroke[]>} */
+  const strokesByLayer = new Map();
+  for (const stroke of orderedSceneStrokes(entry)) {
+    const list = strokesByLayer.get(stroke.layerId);
+    if (list) list.push(stroke);
+    else strokesByLayer.set(stroke.layerId, [stroke]);
+  }
+  /** @type {AnchoredRevealPlacement[]} */
+  const placements = [];
+  /** @type {CueError[]} */
+  const errors = [];
+  for (const cue of cues) {
+    const wordIndex = /** @type {number} */ (cue.anchor?.wordIndex);
+    const word = words[wordIndex];
+    const reveal = cue.reveal ?? defaultObjectReveal();
+    if (!word) {
+      errors.push({
+        code: 'anchor.unknown-word',
+        path: '/objectCues',
+        message: `The anchor on "${cue.layerId}" points at word ${wordIndex}, which this narration does not have. The timing was left unchanged.`,
+      });
+      continue;
+    }
+    const relative = word.startTicks - entry.cueTicks;
+    if (relative < 0) {
+      errors.push({
+        code: 'anchor.before-cue',
+        path: '/objectCues',
+        message: `The anchor for "${cue.layerId}" is word ${wordIndex} ("${word.text}"), which starts before this scene's cue. The timing was left unchanged.`,
+      });
+      continue;
+    }
+    if (relative > window) {
+      errors.push({
+        code: 'anchor.after-window',
+        path: '/objectCues',
+        message: `The anchor for "${cue.layerId}" is word ${wordIndex} ("${word.text}"), which starts after this scene's window. The timing was left unchanged.`,
+      });
+      continue;
+    }
+    if (relative + reveal.durationTicks > window) {
+      errors.push({
+        code: 'anchor.past-window',
+        path: '/objectCues',
+        message: `The ${reveal.mode} on "${cue.layerId}" is anchored to word ${wordIndex} ("${word.text}") and runs to ${secondsText(relative + reveal.durationTicks)} s, past this scene's ${secondsText(window)} s window. The timing was left unchanged.`,
+      });
+      continue;
+    }
+    placements.push({
+      layerId: cue.layerId,
+      startTicks: relative,
+      durationTicks: reveal.durationTicks,
+      strokes: strokesByLayer.get(cue.layerId) ?? [],
+    });
+  }
+  if (errors.length > 0) return { ok: false, errors };
+  return { ok: true, placements };
+}
+
+/**
+ * @param {ReadonlyArray<AnchoredRevealPlacement>} placements
+ * @param {Map<string, { cueTicks: number, drawDurationTicks: number }>} placed
+ * @param {Map<string, Map<string, { startTicks: number, endTicks: number }>>} relative
+ */
+function placeAnchoredReveals(placements, placed, relative) {
+  for (const placement of placements) {
+    placed.set(placement.layerId, {
+      cueTicks: placement.startTicks,
+      drawDurationTicks: placement.durationTicks,
+    });
+    /** @type {Map<string, { startTicks: number, endTicks: number }>} */
+    const spans = new Map();
+    for (const stroke of placement.strokes) {
+      spans.set(stroke.pathId, {
+        startTicks: placement.durationTicks,
+        endTicks: placement.durationTicks,
+      });
+    }
+    relative.set(placement.layerId, spans);
+  }
+}
+
+/**
  * @param {import('./draw-duration.js').StrokeShareInput} input
  */
 function isContourInput(input) {
@@ -1266,6 +1412,7 @@ function isContourInput(input) {
  * @param {number} index
  * @param {ProjectScene} entry
  * @param {number} window
+ * @param {ReadonlyArray<AnchoredRevealPlacement>} [anchoredPlacements]
  * @returns {{
  *   ok: true,
  *   project: Project,
@@ -1275,7 +1422,7 @@ function isContourInput(input) {
  *   pauses: AnchorPause[],
  * } | { ok: false, errors: CueError[] }}
  */
-function fitAnchoredPaced(project, index, entry, window) {
+function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []) {
   if (window <= 0) {
     return {
       ok: false,
@@ -1291,7 +1438,7 @@ function fitAnchoredPaced(project, index, entry, window) {
   const resolved = resolveDrawnAnchors(project, entry, window);
   if (!resolved.ok) return resolved;
 
-  const slots = orderedPacedSlots(entry);
+  const slots = orderedPacedSlots(entry, anchoredLayerIds(anchoredPlacements));
   const wallSlots = collapseWipeSlots(slots);
   const runs = splitAnchorRuns(wallSlots, resolved.anchors);
   const layouts = runs.map((run) => runLayout(run.slots, entry.scene));
@@ -1390,6 +1537,7 @@ function fitAnchoredPaced(project, index, entry, window) {
     }
   }
 
+  placeAnchoredReveals(anchoredPlacements, placed, relative);
   const layerIds = [...placed.keys()];
   const objectCues = mergePlacedCues(entry.objectCues, layerIds, placed);
   const applied = applyCuesWithRelativeSpans(entry.scene, objectCues, entry.holdTicks, relative);
