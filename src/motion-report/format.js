@@ -1,5 +1,7 @@
 // @ts-check
 
+import { OBJECT_START_GATE_FRAMES } from './targets.js';
+
 /**
  * Stable JSON: sorted object keys, finite numbers rounded to fixed decimals.
  * Same inputs → byte-identical output.
@@ -60,10 +62,13 @@ function stringify(value, floatDigits) {
  *     }>,
  *     objectStarts?: Array<{
  *       name: string,
+ *       selectedWord: { index: number, text: string } | null,
+ *       wordStartFrame: number | null,
  *       videoStartFrame: number | null,
- *       targetStartFrame: number | null,
  *       timelineStartFrame: number | null,
- *       gapFrames: number | null,
+ *       wordDriftFrames: number | null,
+ *       approvedStartFrame: number | null,
+ *       approvedDriftFrames: number | null,
  *       result: string,
  *       note?: string,
  *       gated: boolean,
@@ -125,23 +130,51 @@ export function formatMarkdown(report) {
     const starts = scene.objectStarts ?? [];
     if (starts.length > 0) {
       lines.push('');
-      lines.push('| Object | Video start | Approved | Timeline | Gap | Result |');
-      lines.push('| --- | ---: | ---: | ---: | ---: | --- |');
+      lines.push(
+        `Object starts: Pass when the video start is within ${OBJECT_START_GATE_FRAMES} frames of the selected word's start (decision 0041). `
+        + 'The approved-start columns are reference only and never set the result. Drift is video minus target, so + is late.',
+      );
+      lines.push('');
+      lines.push('| Object | Selected word | Target: word start | Video start | Word drift | Result | Approved start (reference) | Approved drift (reference) | Timeline |');
+      lines.push('| --- | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |');
       for (const row of starts) {
-        const note = row.note ? ` (${row.note})` : '';
+        const note = row.note ? ` (${cell(row.note)})` : '';
+        const word = row.selectedWord
+          ? `${cell(row.selectedWord.text)} (word ${row.selectedWord.index})`
+          : '—';
         lines.push([
-          row.name,
+          cell(row.name),
+          word,
+          row.wordStartFrame ?? '—',
           row.videoStartFrame ?? '—',
-          row.targetStartFrame ?? '—',
-          row.timelineStartFrame ?? '—',
-          row.gapFrames ?? '—',
+          signed(row.wordDriftFrames),
           `${cap(row.result)}${note}`,
+          row.approvedStartFrame ?? '—',
+          signed(row.approvedDriftFrames),
+          row.timelineStartFrame ?? '—',
         ].join(' | ').replace(/^/, '| ').concat(' |'));
       }
     }
     lines.push('');
   }
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * A signed frame drift for a table cell: +23, -8, 0, or a dash when unknown.
+ * @param {number | null | undefined} frames
+ */
+function signed(frames) {
+  if (frames === null || frames === undefined) return '—';
+  return frames > 0 ? `+${frames}` : String(frames);
+}
+
+/**
+ * Keep a name, word or note inside one Markdown table cell.
+ * @param {string} text
+ */
+function cell(text) {
+  return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
 /** @param {string} s */

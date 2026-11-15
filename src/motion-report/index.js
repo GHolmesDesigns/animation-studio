@@ -31,7 +31,10 @@ export {
   onsetFramesFromCurve, scoreObjectStarts, summarizeObjectCurves,
   sustainRevealCurve,
 } from './object-starts.js';
-export { syncTargetsForScene, SYNC_TARGETS_BY_SCENE, SYNC_GATE_FRAMES } from './sync-targets.js';
+export {
+  syncTargetsForScene, SYNC_POLICY, SYNC_TARGETS_BY_SCENE, SYNC_GATE_FRAMES,
+} from './sync-targets.js';
+export { wordAnchorsFromCues } from './word-anchors.js';
 export {
   OBJECT_EDGE_BAND_PX, OBJECT_MIN_MEASURED_PIXELS, OBJECT_START_GATE_FRAMES,
 } from './targets.js';

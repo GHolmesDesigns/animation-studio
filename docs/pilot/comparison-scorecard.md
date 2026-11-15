@@ -19,6 +19,7 @@ Use `Pass`, `Fail`, or `Pending` for every evidence row.
 - `Pass` requires the reviewer named above and a reference to an output, time entry, or observation.
 - `Fail` records the visible deviation or unacceptable behavior and any correction minutes.
 - `Pending` means the input, observation, or approval is missing. It contributes no pass and keeps the overall result `Pending`.
+- Wave 4 object-start rows are scored by the motion report, not by the reviewer. `Pass` means the object's actual start is within 15 frames of the start of its selected narration word (decision 0041). Drift from the approved cut's start is printed beside it for reference and never changes the row. A gated object with no selected word, or more than one, is `Fail`. See `sync-targets.md`.
 - The current workflow and pilot workflow are scored independently on the exact approved revision. The completed MP4 is the quality baseline and is not recreated solely for timing. The pilot passes only if every required quality row passes and the agreed revision-time target is met.
 
 ## Output and baseline links

@@ -22,7 +22,8 @@ import {
   blanksFromSamples, measureObjectStartsFromVideo, pushBlankSample,
 } from './measure-object-video.js';
 import { latestObjectStartFrame, scoreObjectStarts } from './object-starts.js';
-import { syncTargetsForScene } from './sync-targets.js';
+import { SYNC_POLICY, syncTargetsForScene } from './sync-targets.js';
+import { wordAnchorsFromCues } from './word-anchors.js';
 
 /** Analysis width for ink/hand metrics. Full resolution kept for SSIM and sheets. */
 const ANALYSIS_WIDTH = 640;
@@ -178,6 +179,13 @@ export async function runMotionReport(input) {
   const timelineByScene = new Map();
   /** @type {Map<string, Exclude<ReturnType<typeof loadSceneObjectAssets>, { ok: false }>>} */
   const objectAssetsByScene = new Map();
+  /**
+   * Selected-word anchors per scene, read from the project's object cues
+   * (decision 0041). A scene with no entry here has no project to read them from.
+   * @type {Map<string, import('./word-anchors.js').WordAnchor[]>}
+   */
+  const wordAnchorsByScene = new Map();
+  let wordAnchorsUnavailable = 'no project document was read, so there are no word anchors';
   /** @type {string | null} */
   let projectRoot = null;
   if (input.projectPath) {
@@ -225,11 +233,16 @@ export async function runMotionReport(input) {
         ),
       );
       projectRoot = projectPath;
+      wordAnchorsUnavailable = 'a single prepared-scene folder has no narration words or word anchors';
       const assets = loadSceneObjectAssets(opened.scene, projectRoot);
       if (!assets.ok) return assets;
       objectAssetsByScene.set(sceneId, assets);
     } else {
       projectRoot = loaded.project.directory ?? projectPath;
+      const narrationWords = loaded.project.narration?.words ?? null;
+      if (!narrationWords || narrationWords.length === 0) {
+        wordAnchorsUnavailable = 'the project has no narration words, so no object can be anchored';
+      }
       for (const entry of loaded.project.scenes) {
         const match = windows.scenes.find((s) => s.id === entry.scene.id
           || entry.scene.id.endsWith(s.id)
@@ -240,6 +253,12 @@ export async function runMotionReport(input) {
           sceneId,
           analyzeProjectScene(entry, characterLayerIds),
         );
+        if (narrationWords && narrationWords.length > 0) {
+          wordAnchorsByScene.set(
+            sceneId,
+            wordAnchorsFromCues(entry.objectCues ?? [], narrationWords),
+          );
+        }
         const assets = loadSceneObjectAssets(entry.scene, projectRoot);
         if (!assets.ok) return assets;
         objectAssetsByScene.set(sceneId, assets);
@@ -347,7 +366,11 @@ export async function runMotionReport(input) {
           videoStarts,
           syncTargetsForScene(scene.id),
           timelineObjects,
-          { sceneNarrationStart: scene.startFrame },
+          {
+            sceneNarrationStart: scene.startFrame,
+            wordAnchors: wordAnchorsByScene.get(scene.id) ?? null,
+            wordAnchorsUnavailable,
+          },
         ),
       );
     }
@@ -566,6 +589,9 @@ export async function runMotionReport(input) {
       sha256: sha256File(videoPath),
     },
     blankRuns: reportedBlanks,
+    // Only reports that scored object starts say how: the gate target and the
+    // reference-only comparison (decision 0041).
+    ...(objectStartRowsByScene.size > 0 ? { objectStartPolicy: SYNC_POLICY } : {}),
     scenes: sceneReports.map((s) => ({
       id: s.id,
       startFrame: s.startFrame,

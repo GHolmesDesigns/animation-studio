@@ -4,8 +4,14 @@
 // 300 px tip jump with a lift shorter than 2 frames.
 //
 // Two distinct objects appear in the video: Character from frame 10, Prop from
-// frame 40. Sync targets expect Prop at frame 20, so the report Fails Prop by
-// 20 frames (C050).
+// frame 55. The fixture scene's approved starts (sync-targets.js) are Character
+// 10 and Prop 35, so Prop starts 20 frames after its approved start. That is
+// reference data only (decision 0041, C057): the gate compares each start with
+// the narration word the object is tied to. The word-anchor tests in
+// src/motion-report/motion-report.test.js build that project, with words at
+// frames 10 ("Character"), 39 ("early") and 40 ("Prop"). Tied to "Prop" the
+// object is 15 frames from its word and passes; tied to "early" it is 16 frames
+// away and fails. Both runs show the same 20-frame approved-start drift.
 //
 // Usage: node scripts/build-motion-report-fixture.mjs [output-folder]
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -27,9 +33,12 @@ const STALL_END = 55; // 30 frames = 1.0 s
 const DRAW_END = 70;
 const CHAR_START = 10;
 // Prop appears after the stall so the 1.0 s stall row stays intact, and 20
-// frames after its sync target (frame 35 → video 55).
-const PROP_TARGET = 35;
-const PROP_START = PROP_TARGET + 20;
+// frames after its approved start (frame 35 -> video 55). The words the tests
+// tie it to are 15 and 16 frames before it: frames 40 and 39.
+const PROP_APPROVED_START = 35;
+const PROP_START = PROP_APPROVED_START + 20;
+const PROP_WORD_FRAME = 40;
+const PROP_EARLY_WORD_FRAME = 39;
 
 mkdirSync(join(out, 'stills'), { recursive: true });
 mkdirSync(join(out, 'scene', 'layers'), { recursive: true });
@@ -224,12 +233,17 @@ writeFileSync(join(out, 'expected-flags.json'), `${JSON.stringify({
   jumpPx: 300,
   characterVideoStart: CHAR_START,
   propVideoStart: PROP_START,
-  propTargetStart: PROP_TARGET,
-  propGapFrames: PROP_START - PROP_TARGET,
+  propApprovedStart: PROP_APPROVED_START,
+  propApprovedDriftFrames: PROP_START - PROP_APPROVED_START,
+  characterWordFrame: CHAR_START,
+  propWordFrame: PROP_WORD_FRAME,
+  propWordDriftFrames: PROP_START - PROP_WORD_FRAME,
+  propEarlyWordFrame: PROP_EARLY_WORD_FRAME,
+  propEarlyWordDriftFrames: PROP_START - PROP_EARLY_WORD_FRAME,
 }, null, 2)}\n`);
 
 console.log(`Wrote motion-report fixture to ${out}`);
 console.log(`  cut: ${mp4} (${FRAME_COUNT} frames @ ${W}x${H})`);
 console.log(`  stall frames ${STALL_START}–${STALL_END - 1} (1.0 s)`);
-console.log(`  Character from frame ${CHAR_START}, Prop from frame ${PROP_START} (20 late vs target ${PROP_TARGET})`);
+console.log(`  Character from frame ${CHAR_START}, Prop from frame ${PROP_START} (${PROP_START - PROP_APPROVED_START} after its approved start ${PROP_APPROVED_START}; ${PROP_START - PROP_WORD_FRAME} after the word at ${PROP_WORD_FRAME})`);
 console.log('  scene handoff includes a 300 px tip jump between character and prop');

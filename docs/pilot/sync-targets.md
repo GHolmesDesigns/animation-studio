@@ -1,19 +1,57 @@
 # Sync targets (Wave 4)
 
-Issue: [C050 - Score when each object starts against the approved cut](https://github.com/GHolmesDesigns/animation-studio/issues/106)
+Issues: [C050 - Score when each object starts against the approved cut](https://github.com/GHolmesDesigns/animation-studio/issues/106) · [C057 - Score actual starts against word anchors](https://github.com/GHolmesDesigns/animation-studio/issues/120)
 
-These rows are the pass/fail authority for object-start sync. The owner approves this table once in the C050 pull request. Later cards (especially C055) treat a Fail here as the acceptance evidence they must clear.
+Policy: [decision 0041](../decisions/0041-c056-wave4-sync-conflict-policy.md), option 1B (accepted 2026-11-15). The object-start gate compares an object's actual start with the start of its **selected narration word**. The approved starts in this file are **reference data**: the report shows each object's drift from them beside the gate and never scores against them.
 
-Machine-readable copy: `src/motion-report/sync-targets.js`.
+Later cards (especially C055) treat a Fail on the word comparison as the acceptance evidence they must clear.
+
+Machine-readable copy: `src/motion-report/sync-targets.js` (approved starts and the `SYNC_POLICY` the report prints).
+
+## Two comparisons
+
+Every object row carries both, in separate fields and separate columns. They are never mixed, and a Pass on one says nothing about the other.
+
+| | Word drift (gated) | Approved drift (reference only) |
+| --- | --- | --- |
+| Compares | video start − start of the object's selected word | video start − approved start (table below) |
+| Decides Pass or Fail | **Yes**, within 15 frames | **No** |
+| JSON fields | `selectedWord`, `wordStartFrame` (the target frame), `wordDriftFrames` | `approvedStartFrame`, `approvedDriftFrames` |
+| Markdown columns | Selected word, Target: word start, Word drift | Approved start (reference), Approved drift (reference) |
+
+Drift is video minus target, so a positive number is a late start. An object can Pass the word gate while its approved drift is far outside 15 frames; the row still reads Pass and still shows the approved drift.
 
 ## Gate
 
 | Setting | Value |
 | --- | --- |
-| Pass when \|video start − approved start\| ≤ | **15 frames** (0.5 s at 30 fps) |
+| Pass when \|video start − selected word start\| ≤ | **15 frames** (0.5 s at 30 fps) |
 | Edge band around other layers | **4 px** at 480×270 analysis |
 | Minimum measured pixels | **100** (below this: too small to measure, not gated) |
 | Onset | 5% of peak reveal share, walking back from the 50% frame on a 5-frame sustained curve |
+
+The tolerance is unchanged from C050. Decision 0041 changes only what it is measured against.
+
+## Selected word
+
+The selected word is the narration word the object's cue is anchored to on the project (C053, `anchor { wordIndex }`). The report reads it from the project passed with `--project` and looks the index up in the project's `narration.words`. The target frame is that word's start on the narration clock, which is the cut's clock, and it is the frame `node scripts/anchor-object.mjs <project> --list-words` prints. Word anchors are not stored in `sync-targets.js` and the report never picks a word itself.
+
+## Row results
+
+Only gated objects are scored. A gated object with no usable selected word is a **Fail with a diagnostic**; the approved start is not used in its place.
+
+| `reason` | Result | Meaning |
+| --- | --- | --- |
+| `within-gate` | Pass | Video start is within 15 frames of the word start. |
+| `late` / `early` | Fail | Video start is more than 15 frames after / before the word start. The note gives the frame count and the word. |
+| `word-anchor.missing` | Fail | The object has no word anchor, the project has no narration words, or the anchor does not reach a word with a start frame. |
+| `word-anchor.ambiguous` | Fail | The object is tied to more than one different word. The note names them. |
+| `video-start.missing` | Fail | The object has a word but no start could be measured in the video. |
+| `not-gated` | N/A | Listed as not gated below. Approved drift is still shown. |
+| `too-small` | N/A | Under the minimum measured pixels. |
+| `no-sync-target` | N/A | The object is not in the table for its scene. |
+
+The report JSON also carries an `objectStartPolicy` block (decision, gate frames, and which field is gated), so a saved report says which comparison it used.
 
 ## Blank page clears (approved excerpt)
 
@@ -26,9 +64,9 @@ Measured by `scripts/motion-report.mjs` on the Week 1 baseline excerpt. Object s
 | 702–719 |
 | 971–985 |
 
-## Approved object starts
+## Approved object starts (reference)
 
-Absolute frames on the approved excerpt (narration time), measured by the same command on 2026-11-14. The 5% reveal frame is the start.
+Absolute frames on the approved excerpt (narration time), measured by the same command on 2026-11-14. The 5% reveal frame is the start. These values are unchanged by decision 0041. The report shows drift from them as "Approved drift (reference)"; it does not score against them. `src/motion-report/word-anchor-starts.test.js` checks that `sync-targets.js` matches these tables.
 
 ### Scene 003
 
@@ -76,3 +114,5 @@ Absolute frames on the approved excerpt (narration time), measured by the same c
 ```text
 node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder> --project <project-folder>
 ```
+
+`--project` is the project the cut was exported from. Object-start rows are produced only when it is given, because the selected words are read from its object anchors.
