@@ -1,6 +1,6 @@
 # 0041. Resolve the Wave 4 sync conflict policy
 
-Status: proposed
+Status: accepted
 
 Date: 2026-11-15
 
@@ -29,27 +29,28 @@ No C055 re-export or object-start report exists. These are candidate anchor gaps
 
 ## Decision
 
-The owner must select one option in each section in the pull request. Until then, this decision remains proposed and the C055 result remains Fail.
+The owner approved **1B, 2A, and 3A** on 2026-11-15.
 
 ### Approved-start gate versus word start
 
 - **A — Keep the existing gate authoritative.** Keep the 15-frame gate against approved visual starts. The twelve rows above remain Fail when anchored to their nearest words.
-- **B — Make the word start authoritative.** Compare actual starts with the selected word start and report drift from approved visual starts separately. This changes the gate target and needs a follow-up implementation card for the report and acceptance rules.
+- **B — Make the word start authoritative (approved).** Compare actual starts with the selected word start using the existing 15-frame tolerance. Report actual-start drift from approved visual starts separately. Implemented by [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120).
 
 ### Objects tied to one word
 
-- **A — Allow a shared start.** Tied objects may begin together on the same word frame, with deterministic path ordering. A follow-up implementation card is required to support and verify the schedule.
+- **A — Allow a shared start (approved).** Tied objects may begin together on the same word frame, with deterministic path ordering. Implemented by [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121).
 - **B — Keep sequential object completion.** Preserve the current order constraint; if the next word anchor leaves no time to complete the preceding object, keep the row Fail and report the conflict.
 
 ### Scene-window boundary
 
-- **A — Fit inside the window when motion gates allow.** Shorten the anchored object's draw duration only as much as needed, then require the existing motion and SSIM gates to pass. A follow-up implementation card is required if current fit tools cannot do this.
+- **A — Fit inside the window when motion gates allow (approved).** Shorten the anchored object's draw duration only as much as needed, then require the existing motion and SSIM gates to pass. Implemented by [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121).
 - **B — Keep the current duration.** If the exact word anchor makes the reveal overrun the scene, leave the row Fail. Do not shift the scene cue or word anchor.
 
-The owner records the selected option for each section in the pull-request review. Any required implementation or threshold change gets its own linked card before the policy is marked accepted.
+The implementation work is tracked separately: [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120) covers word-anchor scoring and approved-start drift reporting; [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121) covers same-word co-starts and scene-window fitting.
 
 ## Consequences
 
 - This decision does not change the C055 Fail result, C050's approved-start data, or the Wave 3 Pass.
-- No policy is accepted until the owner selects all three options and the required follow-up cards are linked.
+- The accepted policy preserves the numeric 15-frame threshold but changes its comparison target to the selected word start.
+- The decision does not make C055 pass; re-scoring and any new motion evidence remain follow-up work.
 - C055 must not be re-run under a different rule before that approval is recorded.
