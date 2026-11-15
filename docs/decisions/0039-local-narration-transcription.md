@@ -27,3 +27,9 @@ Before writing the adapter, the filter was run on the pilot narration with `form
 - A developer with FFmpeg's whisper filter and a local model file can produce a timings file for C051. CI does not need the filter or the model.
 - The checked model file is `ggml-base.en.bin` from the whisper.cpp Hugging Face repository. Its SHA-256 on this machine is `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002`.
 - Replacing the engine, adding forced alignment, or calling a cloud speech provider needs a new decision.
+
+## Addendum (C052): the frame check is dropped for this WAV
+
+Date: 2026-11-15
+
+The owner kept the transcript of `Narration handoff - 003.wav` and dropped the requirement that pilot frame 396 fall within "built" and frame 690 within "them". On this file those frames sit in the music bed. "built" is at 14.600–14.810 s and "them" in "both of them" is at 22.120–22.290 s. The three approved cue phrases are in the transcript. The WAV matches the source video from time 0; those frame numbers were measured from the excerpt in-point. TL-04's 100 ms object-start gate is unchanged for later cards that bind objects to words.
