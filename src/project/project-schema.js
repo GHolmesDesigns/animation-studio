@@ -1,5 +1,6 @@
 // @ts-check
 // Schema for the pilot project document (decision records 0008, 0024, 0031, 0038).
+// Schema 6 adds an optional word anchor on each object cue.
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
@@ -8,7 +9,7 @@
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 5;
+export const PROJECT_SCHEMA_VERSION = 6;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -35,11 +36,13 @@ const TICKS_PER_FRAME = 20;
  *   strokes: ReadonlyArray<AuthoredStrokeTiming>, durationTicks: number,
  * }} AuthoredTiming
  * @typedef {import('./reveal.js').ObjectReveal} ObjectReveal
+ * @typedef {null | { wordIndex: number }} ObjectAnchor
  * @typedef {{
  *   layerId: string,
  *   cueTicks: number,
  *   drawDurationTicks: number | null,
  *   reveal: ObjectReveal,
+ *   anchor: ObjectAnchor,
  * }} ObjectCue
  * @typedef {{
  *   file: string,
@@ -201,7 +204,10 @@ export function validateProjectDocument(document) {
     validateTiming(scene.timing, `${at}/timing`, fail);
     validateApproval(scene.approval, `${at}/approval`, typeof scene.id === 'string' ? scene.id : String(i), fail);
     if (document.schemaVersion >= 2) {
-      validateSceneCues(scene, at, document.schemaVersion, fail);
+      const narrationWords = document.schemaVersion >= 6 && isObject(document.narration)
+        ? document.narration.words
+        : null;
+      validateSceneCues(scene, at, document.schemaVersion, narrationWords, fail);
     }
   });
 
@@ -261,9 +267,10 @@ function validateNarration(narration, schemaVersion, fail) {
  * @param {Record<string, unknown>} scene
  * @param {string} at
  * @param {number} schemaVersion
+ * @param {unknown} narrationWords
  * @param {(code: string, path: string, message: string) => void} fail
  */
-function validateSceneCues(scene, at, schemaVersion, fail) {
+function validateSceneCues(scene, at, schemaVersion, narrationWords, fail) {
   if (!Number.isInteger(scene.cueTicks) || /** @type {number} */ (scene.cueTicks) < 0
     || /** @type {number} */ (scene.cueTicks) % TICKS_PER_FRAME !== 0) {
     fail('cue.invalid', `${at}/cueTicks`, 'cueTicks must be a non-negative multiple of one frame.');
@@ -314,7 +321,41 @@ function validateSceneCues(scene, at, schemaVersion, fail) {
         }
       }
     }
+    if (schemaVersion >= 6) {
+      validateObjectAnchor(cue, cueAt, narrationWords, fail);
+    }
   });
+}
+
+/**
+ * Schema 6 stores a word anchor on each object cue (decision 0024, C053).
+ * @param {Record<string, unknown>} cue
+ * @param {string} cueAt
+ * @param {unknown} narrationWords
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validateObjectAnchor(cue, cueAt, narrationWords, fail) {
+  if (!Object.prototype.hasOwnProperty.call(cue, 'anchor')) {
+    fail('field.missing', `${cueAt}/anchor`, 'anchor is required (null, or { wordIndex }).');
+    return;
+  }
+  if (cue.anchor === null) return;
+  if (!isObject(cue.anchor) || Object.keys(cue.anchor).some((key) => key !== 'wordIndex')) {
+    fail('anchor.invalid', `${cueAt}/anchor`, 'anchor must be null or { wordIndex }.');
+    return;
+  }
+  if (!Number.isInteger(cue.anchor.wordIndex) || /** @type {number} */ (cue.anchor.wordIndex) < 0) {
+    fail('anchor.invalid', `${cueAt}/anchor/wordIndex`, 'wordIndex must be a non-negative integer.');
+    return;
+  }
+  const wordIndex = /** @type {number} */ (cue.anchor.wordIndex);
+  if (!Array.isArray(narrationWords)) {
+    fail('anchor.no-words', `${cueAt}/anchor`, 'An anchor needs narration words on this project.');
+    return;
+  }
+  if (wordIndex >= narrationWords.length) {
+    fail('anchor.unknown-word', `${cueAt}/anchor/wordIndex`, `wordIndex ${wordIndex} is outside this narration's words.`);
+  }
 }
 
 /**

@@ -211,10 +211,17 @@ export function fadeCoverage(elapsed, duration) {
 
 /**
  * Clone an object cue preserving reveal (defaulting when absent).
- * @param {{ layerId: string, cueTicks: number, drawDurationTicks?: number | null, reveal?: ObjectReveal }} cue
+ * @param {{
+ *   layerId: string,
+ *   cueTicks: number,
+ *   drawDurationTicks?: number | null,
+ *   reveal?: ObjectReveal,
+ *   anchor?: { wordIndex: number } | null,
+ * }} cue
  */
 export function cloneObjectCue(cue) {
   const reveal = cue.reveal ? { ...cue.reveal } : defaultObjectReveal();
+  const wordIndex = cue.anchor?.wordIndex;
   return {
     layerId: cue.layerId,
     cueTicks: cue.cueTicks,
@@ -224,5 +231,6 @@ export function cloneObjectCue(cue) {
       direction: reveal.direction,
       durationTicks: reveal.durationTicks,
     },
+    anchor: Number.isInteger(wordIndex) ? { wordIndex: /** @type {number} */ (wordIndex) } : null,
   };
 }

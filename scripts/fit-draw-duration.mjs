@@ -100,6 +100,11 @@ if (!result.ok) {
 }
 
 console.log(report(session.project, sceneId, 'after'));
+if (!hasObject && result.pauses && result.pauses.length > 0) {
+  for (const pause of result.pauses) {
+    console.log(`Pause before ${pause.layerId}: ${pause.pauseSeconds.toFixed(2)} s (${pause.pauseTicks} ticks)`);
+  }
+}
 if (values['dry-run']) {
   console.log('Dry run: the project folder was not saved.');
 } else {
