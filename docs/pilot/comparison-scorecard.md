@@ -337,45 +337,56 @@ Owner review 2026-11-11 failed all five visual rows on the C021 MP4s (decision 0
 
 ## Re-score after Wave 4 (C055) — **Fail; re-export stopped**
 
-Decision record: [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) (proposed; owner review pending).
+Decision records: [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) records this result (proposed; owner review pending). [`0041-c056-wave4-sync-conflict-policy.md`](../decisions/0041-c056-wave4-sync-conflict-policy.md) (accepted 2026-11-15) approves the policy for the conflicts below (1B, 2A, 3A) and assigns the work to [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120) and [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121). It does not change this result.
 
-The C052 transcript and C051 imports were prepared in the external evaluation folder. The C055 runner tried the nearest spoken-word anchors and paced fit on the first C048 project copy. It stopped before saving a revised project or exporting either cut:
+The C052 transcript and C051 imports were prepared in the external evaluation folder. The C055 runner set the nearest spoken-word anchors on the first C048 project copy, then ran the paced fit scene by scene. It stopped at scene 003, before saving a revised project or exporting either cut. The revised-cut copy was never reached. The run recorded:
 
-- In scene 003, the nearest word for `02-head` and `04-torso` is the same word, `The` at frame 143. The paced fit refuses to preserve the numbered draw order: the head needs 1.01 s and no time is available before the torso's frame-143 anchor (`anchor.too-short`).
-- In scene 004, the nearest word for `20-whiteboard` is `worked.` at frame 676. C053 refuses the anchor because the existing wipe would end at 9.84 s, past the scene's 9.80 s window (`anchor.past-window`). A paced fit before anchoring did not resolve this boundary.
-- The nearest spoken word for the first three scene 005 rows is `The` at frame 754. Those candidate starts are 32–34 frames late. No scene 005 anchor is dropped for the revised cut because each selected word starts at or after frame 735.
+- **Scene 003 (the stop).** The nearest word for `02-head`, `04-torso`, `10-chair-desk` and `07-laptop` is the same word, `The` at frame 143. The paced fit returned one error, for the first pair it checked: `02-head` needs 1.01 s and 0.00 s is available before the `04-torso` anchor (`anchor.too-short`). It did not report on the other two objects at that frame.
+- **Scene 004 (anchor refused, not a fit result).** The nearest word for `20-whiteboard` is `worked.` at frame 676. Setting that anchor was refused because the existing wipe would end at 9.84 s, past the first cut's 9.80 s scene window (`anchor.past-window`). The anchor was not saved. A paced fit before anchoring did not resolve this boundary.
+- **Not evaluated.** The paced fit for scenes 004 and 005 never ran. Scene 004 ties `01-head`, `02-arm-mug` and `03-torso` to `So` at frame 418, and scene 005 ties seven objects to `The` at frame 754. It is not known whether the fit accepts those ties, so the conflicts above are the ones found before the stop, not a full count.
+- **Scene 005, revised cut.** No anchor is dropped, because each selected word starts at or after frame 735.
 
-No re-exported cuts or C055 motion/object-start reports were produced. The Wave 3 and SSIM results below remain the C049/C040 evidence; they are not a C055 re-score. Report-hash determinism is unverified. The Wave 4 sync result is **Fail / blocked on a new timing decision**. Do not change thresholds, move an anchor to a farther word, or change a reveal mode to clear this result.
+**Rows outside the 15-frame gate.** `docs/pilot/sync-targets.md` sets the gate at 15 frames (0.5 s at 30 fps) between an object's start and its approved start. Twelve of the 24 gated rows have a nearest-word gap above 15 frames, so they cannot Pass against the approved start even if every anchor is met to the frame:
+
+| Scene | Objects outside 15 frames | Nearest-word gaps (frames) |
+| --- | --- | --- |
+| 003 | `02-head`, `04-torso`, `10-chair-desk`, `07-laptop` | +39, +28, +26, +21 |
+| 004 | `01-head` | +23 |
+| 005 | `01-head`, `02-arms-mug`, `10-chair`, `03-torso`, `11-laptop`, `12-desk`, `13-desk-cards` | +34, +34, +32, +31, +28, +24, +22 |
+
+The other twelve rows are within 15 frames. These are candidate gaps, not measured post-anchor starts. Decision 0041 (option B, approved) compares each object's actual start with its selected word start at the same 15-frame tolerance and reports drift from the approved start separately; C057 implements it. Until that lands, these twelve rows would read Fail against the approved start.
+
+No re-exported cuts or C055 motion/object-start reports were produced. The Wave 3 and SSIM results in the “Wave 3 motion gates (C040)” and “Wave 3 motion result (C040)” sections above remain the C049/C040 evidence; they are not a C055 re-score. Report-hash determinism is unverified. The Wave 4 sync result is **Fail**. C055 re-runs after C057 and C058 land, under decision 0041. Within that re-run, do not change the 15-frame tolerance, move an anchor to a farther word, or change a reveal mode to clear this result; decision 0041 changes only what the tolerance is measured against.
 
 External run evidence: `Documents/Animation Studio/pilot-eval-c055/stop-report.json` SHA-256 `C6C643554EAF19BE24A0C37C2FA944A83D617922EA40ED63F1EA6D890129C181`; `anchor-table.json` SHA-256 `917C73E30D5F5615C4941DC815BAEA860320907784ED125A50629F568B671086`; `words.json` SHA-256 `670BD6EB54CD6853097B6CEF268E4E75FA5143998F03E48642CC3B991F164D4F`. The C052 model SHA-256 is `A03779C86DF3323075F5E796CB2CE5029F00EC8869EEE3FDFB897AFE36C6D002`.
 
-Candidate anchor table (non-speech `[MUSIC]` transcript markers are excluded; frame offsets are `word frame − approved start`; the owner must approve this table in the pull request):
+Candidate anchor table (non-speech `[MUSIC]` transcript markers are excluded; frame offsets are `word frame − approved start`; the owner must approve this table in the pull request). “First-cut anchor” is the result of setting the anchor on the first C048 copy; it does not mean the paced fit accepted it. “Revised-cut plan” is the card's rule for the revised cut, which was not run:
 
-| Scene | Object | Nearest spoken word | Word frame | Approved start | Gap (frames) | Revised cut |
-| --- | --- | --- | ---: | ---: | ---: | --- |
-| 003 | `02-head` | The | 143 | 104 | +39 | Anchor |
-| 003 | `04-torso` | The | 143 | 115 | +28 | Anchor |
-| 003 | `10-chair-desk` | The | 143 | 117 | +26 | Anchor |
-| 003 | `07-laptop` | The | 143 | 122 | +21 | Anchor |
-| 003 | `05-arms-hands` | work | 161 | 160 | +1 | Anchor |
-| 003 | `20-shelf-plant-mug` | tools, | 191 | 200 | −9 | Anchor |
-| 004 | `01-head` | So | 418 | 395 | +23 | Anchor |
-| 004 | `02-arm-mug` | So | 418 | 408 | +10 | Anchor |
-| 004 | `03-torso` | So | 418 | 410 | +8 | Anchor |
-| 004 | `04-legs` | built | 438 | 432 | +6 | Anchor |
-| 004 | `10-chair-desk-laptop` | out. | 461 | 457 | +4 | Anchor |
-| 004 | `31-window-plant-stack` | planned, | 516 | 524 | −8 | Anchor |
-| 004 | `30-calendar-plant-files` | an | 589 | 589 | 0 | Anchor |
-| 004 | `20-whiteboard` | worked. | 676 | 673 | +3 | Anchor refused: past window |
-| 005 | `01-head` | The | 754 | 720 | +34 | Anchor |
-| 005 | `02-arms-mug` | The | 754 | 720 | +34 | Anchor |
-| 005 | `10-chair` | The | 754 | 722 | +32 | Anchor |
-| 005 | `03-torso` | The | 754 | 723 | +31 | Anchor |
-| 005 | `11-laptop` | The | 754 | 726 | +28 | Anchor |
-| 005 | `12-desk` | The | 754 | 730 | +24 | Anchor |
-| 005 | `13-desk-cards` | The | 754 | 732 | +22 | Anchor |
-| 005 | `20-window-stacks` | problem | 772 | 766 | +6 | Anchor |
-| 005 | `30-calendar-plant-files` | could | 807 | 808 | −1 | Anchor |
-| 005 | `40-whiteboard` | and | 847 | 854 | −7 | Anchor |
+| Scene | Object | Nearest spoken word | Word frame | Approved start | Gap (frames) | First-cut anchor | Revised-cut plan |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- |
+| 003 | `02-head` | The | 143 | 104 | +39 | Set | Anchor |
+| 003 | `04-torso` | The | 143 | 115 | +28 | Set | Anchor |
+| 003 | `10-chair-desk` | The | 143 | 117 | +26 | Set | Anchor |
+| 003 | `07-laptop` | The | 143 | 122 | +21 | Set | Anchor |
+| 003 | `05-arms-hands` | work | 161 | 160 | +1 | Set | Anchor |
+| 003 | `20-shelf-plant-mug` | tools, | 191 | 200 | −9 | Set | Anchor |
+| 004 | `01-head` | So | 418 | 395 | +23 | Set | Anchor |
+| 004 | `02-arm-mug` | So | 418 | 408 | +10 | Set | Anchor |
+| 004 | `03-torso` | So | 418 | 410 | +8 | Set | Anchor |
+| 004 | `04-legs` | built | 438 | 432 | +6 | Set | Anchor |
+| 004 | `10-chair-desk-laptop` | out. | 461 | 457 | +4 | Set | Anchor |
+| 004 | `31-window-plant-stack` | planned, | 516 | 524 | −8 | Set | Anchor |
+| 004 | `30-calendar-plant-files` | an | 589 | 589 | 0 | Set | Anchor |
+| 004 | `20-whiteboard` | worked. | 676 | 673 | +3 | Refused (`anchor.past-window`) | Anchor |
+| 005 | `01-head` | The | 754 | 720 | +34 | Set | Anchor |
+| 005 | `02-arms-mug` | The | 754 | 720 | +34 | Set | Anchor |
+| 005 | `10-chair` | The | 754 | 722 | +32 | Set | Anchor |
+| 005 | `03-torso` | The | 754 | 723 | +31 | Set | Anchor |
+| 005 | `11-laptop` | The | 754 | 726 | +28 | Set | Anchor |
+| 005 | `12-desk` | The | 754 | 730 | +24 | Set | Anchor |
+| 005 | `13-desk-cards` | The | 754 | 732 | +22 | Set | Anchor |
+| 005 | `20-window-stacks` | problem | 772 | 766 | +6 | Set | Anchor |
+| 005 | `30-calendar-plant-files` | could | 807 | 808 | −1 | Set | Anchor |
+| 005 | `40-whiteboard` | and | 847 | 854 | −7 | Set | Anchor |
 
-Non-gated objects (`003` `06-screen-windows` and `30-whiteboard`) receive no anchor and keep numbered draw order. The owner selects the next step for the two C053 timing conflicts before this card can be re-run to exported cuts.
+Non-gated objects (`003` `06-screen-windows` and `30-whiteboard`) receive no anchor and keep numbered draw order. The next step for the conflicts is decided in decision 0041: C057 scores starts against the word anchors, and C058 handles tied objects and the scene-window overrun. This card re-runs to exported cuts after both land.
