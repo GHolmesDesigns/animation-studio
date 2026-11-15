@@ -364,7 +364,7 @@ Priority: **P0** essential for a usable product · **P1** required for full pari
 | AU-03 | Voice recording | Not found | UNV | In-browser recording with retake | P1 | M | Media APIs | Recording saved and placed in one action |
 | AU-04 | TTS history | Recently generated list | OBS | History with reuse and regenerate | P1 | L | Job store | Past clips reusable in any project |
 | TL-03 | Sync scene with voice | Toggle per slide | OBS | Fit scene to narration, or fit animation to narration | P0 | M | AU-01 | Scene length equals audio length ± 1 frame |
-| TL-04 | Word-level sync | Not present | — | Align objects to narration words using timestamps | P2 | H | AU-02, alignment | Object start lands within 100 ms of its cue word |
+| TL-04 | Word-level sync | Not present | — | Pilot: tie a drawn object to one word on the single narration track so its first stroke starts within 100 ms. Wipe, fade, pop, and further languages stay later | P1 | H | Stored word timings | Object start lands within 100 ms of its cue word |
 | AU-05 | Soundtrack | Upload or library; project level | OBS | Same; loop, trim, fade | P0 | M | Storage | Music spans the project with correct fades |
 | AU-06 | Music library | Built-in tracks | OBS/DOC | Licensed library with mood and tempo filters | P1 | M | Licensing | Every track has a documented commercial license |
 | AU-07 | Mixing | Not found | UNV | Per-track volume, trim, fade, auto-duck under voice | P1 | M | Audio engine | Ducking lowers music by a set amount during speech |
@@ -456,7 +456,7 @@ Requirements are grouped by subsystem. Each traces to matrix IDs.
 - **FR-TL-2** Track mode shows scene blocks, object clips, voice tracks, music track, effect track, markers, and a waveform. All edits snap to frames.
 - **FR-AU-1** Audio clips support trim, fade in, fade out, gain, and loop (music).
 - **FR-AU-2** TTS requests store text, voice, language, and settings. Where the provider returns word timings, they are stored with the clip.
-- **FR-AU-3** "Fit to narration" has two behaviors: extend scene hold to match audio, or scale object durations to match audio.
+- **FR-AU-3** "Fit to narration" has two behaviors: extend scene hold to match audio, or scale object durations to match audio. In the pilot, a drawn object can also be tied to one word of the single narration track (TL-04): the paced fit starts that object's first stroke within 100 ms of the word. Wipe, fade, pop, and further languages are not part of that tie.
 - **FR-AU-4** Auto-duck reduces music gain while voice is present, with configurable depth and ramp.
 - **FR-AU-5** A project can hold multiple narration languages. Each language has its own audio and optional text overrides; timing adapts per language.
 
@@ -1024,7 +1024,7 @@ Organization 1─1 Subscription *─1 Plan        Workspace 1─* UsageRecord
 
 ### Stage 5 — Audio and Rendering at Scale (3–4 months)
 
-- **Deliverables:** voice upload and recording, TTS, soundtrack, mixing and ducking, fit-to-narration, pro timeline with waveform, chunked parallel rendering, resolutions to 4K, additional formats, render queue UI, notifications, share links, stale-render flag.
+- **Deliverables:** voice upload and recording, TTS, soundtrack, mixing and ducking, fit-to-narration, word-level sync for drawn objects on one narration track, pro timeline with waveform, chunked parallel rendering, resolutions to 4K, additional formats, render queue UI, notifications, share links, stale-render flag.
 - **Dependencies:** Stage 3 engine; TTS provider.
 - **Milestones:** M5.1 narrated export; M5.2 pro timeline; M5.3 parallel render; M5.4 delivery.
 - **Risks:** audio drift; render cost → tick-based timing and per-job cost metering.
@@ -1033,7 +1033,7 @@ Organization 1─1 Subscription *─1 Plan        Workspace 1─* UsageRecord
 
 ### Stage 6 — Advanced Capabilities (4–6 months)
 
-- **Deliverables:** script-to-video with storyboard approval, word-level sync, video import, video-to-sketch transitions, animated assets and motion presets, multilingual narration and text, multi-aspect composition, batch rendering, stroke editor, pass separation, brand kits, version history, preflight.
+- **Deliverables:** script-to-video with storyboard approval, word-level sync for objects that are not drawn and for more than one narration language (drawn objects on one track are in the pilot), video import, video-to-sketch transitions, animated assets and motion presets, multilingual narration and text, multi-aspect composition, batch rendering, stroke editor, pass separation, brand kits, version history, preflight.
 - **Dependencies:** Stages 3–5.
 - **Milestones:** M6.1 script-to-video; M6.2 multi-aspect and batch; M6.3 stroke editor and passes; M6.4 video features; M6.5 multilingual.
 - **Risks:** scope breadth → each milestone is independently releasable.
