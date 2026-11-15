@@ -334,3 +334,48 @@ Owner review on 2026-11-10 failed source fidelity and overlapping artwork for th
 ## C021 prepared-art Fail (historical)
 
 Owner review 2026-11-11 failed all five visual rows on the C021 MP4s (decision 0019): fixture-scale rectangles then finished PNGs, no pen. Timing on that run stays on record as a measurement of cuts that did not draw the artwork. C029 replaces the live gate with production-contour evidence.
+
+## Re-score after Wave 4 (C055) — **Fail; re-export stopped**
+
+Decision record: [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) (proposed; owner review pending).
+
+The C052 transcript and C051 imports were prepared in the external evaluation folder. The C055 runner tried the nearest spoken-word anchors and paced fit on the first C048 project copy. It stopped before saving a revised project or exporting either cut:
+
+- In scene 003, the nearest word for `02-head` and `04-torso` is the same word, `The` at frame 143. The paced fit refuses to preserve the numbered draw order: the head needs 1.01 s and no time is available before the torso's frame-143 anchor (`anchor.too-short`).
+- In scene 004, the nearest word for `20-whiteboard` is `worked.` at frame 676. C053 refuses the anchor because the existing wipe would end at 9.84 s, past the scene's 9.80 s window (`anchor.past-window`). A paced fit before anchoring did not resolve this boundary.
+- The nearest spoken word for the first three scene 005 rows is `The` at frame 754. Those candidate starts are 32–34 frames late. No scene 005 anchor is dropped for the revised cut because each selected word starts at or after frame 735.
+
+No re-exported cuts or C055 motion/object-start reports were produced. The Wave 3 and SSIM results below remain the C049/C040 evidence; they are not a C055 re-score. Report-hash determinism is unverified. The Wave 4 sync result is **Fail / blocked on a new timing decision**. Do not change thresholds, move an anchor to a farther word, or change a reveal mode to clear this result.
+
+External run evidence: `Documents/Animation Studio/pilot-eval-c055/stop-report.json` SHA-256 `C6C643554EAF19BE24A0C37C2FA944A83D617922EA40ED63F1EA6D890129C181`; `anchor-table.json` SHA-256 `917C73E30D5F5615C4941DC815BAEA860320907784ED125A50629F568B671086`; `words.json` SHA-256 `670BD6EB54CD6853097B6CEF268E4E75FA5143998F03E48642CC3B991F164D4F`. The C052 model SHA-256 is `A03779C86DF3323075F5E796CB2CE5029F00EC8869EEE3FDFB897AFE36C6D002`.
+
+Candidate anchor table (non-speech `[MUSIC]` transcript markers are excluded; frame offsets are `word frame − approved start`; the owner must approve this table in the pull request):
+
+| Scene | Object | Nearest spoken word | Word frame | Approved start | Gap (frames) | Revised cut |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 003 | `02-head` | The | 143 | 104 | +39 | Anchor |
+| 003 | `04-torso` | The | 143 | 115 | +28 | Anchor |
+| 003 | `10-chair-desk` | The | 143 | 117 | +26 | Anchor |
+| 003 | `07-laptop` | The | 143 | 122 | +21 | Anchor |
+| 003 | `05-arms-hands` | work | 161 | 160 | +1 | Anchor |
+| 003 | `20-shelf-plant-mug` | tools, | 191 | 200 | −9 | Anchor |
+| 004 | `01-head` | So | 418 | 395 | +23 | Anchor |
+| 004 | `02-arm-mug` | So | 418 | 408 | +10 | Anchor |
+| 004 | `03-torso` | So | 418 | 410 | +8 | Anchor |
+| 004 | `04-legs` | built | 438 | 432 | +6 | Anchor |
+| 004 | `10-chair-desk-laptop` | out. | 461 | 457 | +4 | Anchor |
+| 004 | `31-window-plant-stack` | planned, | 516 | 524 | −8 | Anchor |
+| 004 | `30-calendar-plant-files` | an | 589 | 589 | 0 | Anchor |
+| 004 | `20-whiteboard` | worked. | 676 | 673 | +3 | Anchor refused: past window |
+| 005 | `01-head` | The | 754 | 720 | +34 | Anchor |
+| 005 | `02-arms-mug` | The | 754 | 720 | +34 | Anchor |
+| 005 | `10-chair` | The | 754 | 722 | +32 | Anchor |
+| 005 | `03-torso` | The | 754 | 723 | +31 | Anchor |
+| 005 | `11-laptop` | The | 754 | 726 | +28 | Anchor |
+| 005 | `12-desk` | The | 754 | 730 | +24 | Anchor |
+| 005 | `13-desk-cards` | The | 754 | 732 | +22 | Anchor |
+| 005 | `20-window-stacks` | problem | 772 | 766 | +6 | Anchor |
+| 005 | `30-calendar-plant-files` | could | 807 | 808 | −1 | Anchor |
+| 005 | `40-whiteboard` | and | 847 | 854 | −7 | Anchor |
+
+Non-gated objects (`003` `06-screen-windows` and `30-whiteboard`) receive no anchor and keep numbered draw order. The owner selects the next step for the two C053 timing conflicts before this card can be re-run to exported cuts.
