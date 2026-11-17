@@ -1,12 +1,12 @@
 # 0042. A later anchored object waits for the pen
 
-Status: proposed
+Status: accepted
 
-Date: 2026-11-16
+Date: 2026-11-17
 
 PRD sections affected: TL-04, AN-06
 
-The owner chose this rule in chat on 2026-11-15. This record writes it down so the work card can be built from it, and it stays proposed until the owner answers the open points below.
+The owner chose this rule in chat on 2026-11-15. This record writes it down so the work card can be built from it. The owner answered the four points below on 2026-11-17, each as the default stated here, so the record is accepted.
 
 It builds on [0041](0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target, tied objects may share a word start, reveals shorten to fit their scene window), [0031](0031-object-reveal-without-pen.md) (one pen, drawing one stroke at a time; a second pen is out of scope) and [0024](0024-object-draw-duration.md) (the paced fit, its pace ceiling, its lift floors and its refusals). It does not change the C055 Fail result in [PR #117](https://github.com/GHolmesDesigns/animation-studio/pull/117) or the Wave 3 Pass.
 
@@ -38,16 +38,18 @@ The owner chose that a later object waits for the pen.
 - Moving the anchor to a different word. It is ruled out for the C055 re-run.
 - Two pens, or two objects drawn at the same moment. Decision 0031 keeps them out of scope, and the owner did not pick them.
 
-## Open points for the owner
+## Owner answers (2026-11-17)
 
-1. **Does a late start still count against the 15-frame word gate?** Default in this record: **yes**. C057 scores each start against its word at 15 frames (0.5 s). A waited object that starts more than 15 frames after its word reads Fail, and the report says it was late because the pen was busy. This is what the owner was told ("may count as a miss"). The rule lets the fit run to the end instead of refusing; it does not make a late row pass. Scoring waited objects against a separate tolerance, or reporting the wait but not counting it, would each change what the gate measures. The C055 scorecard says the tolerance must not change to clear this result, so either needs the owner's explicit words.
-2. **What the report shows for a waited object.** Default: for each one, the word (its number and text), when the word starts, when the object actually starts, the wait (frames, seconds and project ticks), and the object that held the pen. The fit result carries this, the fit script prints it and marks waits over 15 frames, and C055's scorecard copies it beside the affected row. The motion report and the project file do not change, so there is no schema change. Confirm this, or say what else the report should show.
-3. **Nothing else moves.** No anchor moves, no scene cue or scene window moves, and no threshold changes: not the 15-frame tolerance, the 5,700 px/s pace ceiling, the lift floors, the 30–65% band, the 2 s hold, or the motion, path and SSIM gates. Confirm.
-4. **Is there a cap on waiting?** Default: no separate cap. The scene window, the pen-down band and the 2 s hold are the only limits. A cap (for example, refuse any wait longer than a number of seconds) would be a new number for the owner to pick.
+The owner accepted all four defaults below in chat: a late start counts as a miss, the report lists each wait as described, nothing else moves, and there is no cap on waiting.
+
+1. **Does a late start still count against the 15-frame word gate?** Answer: **yes**. C057 scores each start against its word at 15 frames (0.5 s). A waited object that starts more than 15 frames after its word reads Fail, and the report says it was late because the pen was busy. This is what the owner was told ("may count as a miss"). The rule lets the fit run to the end instead of refusing; it does not make a late row pass. Scoring waited objects against a separate tolerance, or reporting the wait but not counting it, would each change what the gate measures. The C055 scorecard says the tolerance must not change to clear this result, so either needs the owner's explicit words.
+2. **What the report shows for a waited object.** Answer: confirmed as written here. For each one, the word (its number and text), when the word starts, when the object actually starts, the wait (frames, seconds and project ticks), and the object that held the pen. The fit result carries this, the fit script prints it and marks waits over 15 frames, and C055's scorecard copies it beside the affected row. The motion report and the project file do not change, so there is no schema change.
+3. **Nothing else moves.** Answer: confirmed. No anchor moves, no scene cue or scene window moves, and no threshold changes: not the 15-frame tolerance, the 5,700 px/s pace ceiling, the lift floors, the 30–65% band, the 2 s hold, or the motion, path and SSIM gates.
+4. **Is there a cap on waiting?** Answer: **no separate cap**. The scene window, the pen-down band and the 2 s hold are the only limits. A cap (for example, refuse any wait longer than a number of seconds) would be a new number for the owner to pick.
 
 ## Consequences
 
 - This decision does not change the C055 Fail result, C050's approved-start data, any anchor table or the Wave 3 Pass.
-- The work is card [C059](https://github.com/GHolmesDesigns/animation-studio/issues/124). It builds on C057 and C058, so it starts after both merge and after the owner answers the points above. C055 is re-run after C059, under decisions 0041 and 0042.
-- A waited object appears later in the video than its word. Whether that row passes is decided by open point 1, not by this rule.
-- If the owner answers the open points differently from the defaults here, C059 follows the answers and this record is updated before it is accepted.
+- The work is card [C059](https://github.com/GHolmesDesigns/animation-studio/issues/124). It builds on C057 and C058, so it starts after both merge. C055 is re-run after C059, under decisions 0041 and 0042.
+- A waited object appears later in the video than its word. Whether that row passes is decided by the 15-frame word gate (answer 1), not by this rule: a wait longer than 15 frames reads Fail.
+- The owner's answers matched the defaults, so C059 follows this record as written.
