@@ -1,0 +1,722 @@
+{
+  "bandAboveFarHop": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [
+      {
+        "layerId": "lyr_first",
+        "pauseTicks": 1000,
+        "pauseSeconds": 1.6666666666666667
+      }
+    ],
+    "coStarts": [],
+    "durationFits": [],
+    "waits": [
+      {
+        "layerId": "lyr_second",
+        "wordIndex": 1,
+        "word": "second",
+        "wordStartTicks": 1300,
+        "startTicks": 2040,
+        "waitTicks": 740,
+        "waitSeconds": 1.2333333333333334,
+        "waitFrames": 37,
+        "heldBy": "lyr_first"
+      }
+    ],
+    "objectCues": [
+      {
+        "layerId": "lyr_first",
+        "cueTicks": 1000,
+        "drawDurationTicks": 1000,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_second",
+        "cueTicks": 2040,
+        "drawDurationTicks": 800,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_first_ink",
+          1000,
+          2000
+        ],
+        [
+          "pth_second_ink",
+          2040,
+          2640
+        ],
+        [
+          "pth_second_fill_00",
+          2640,
+          2647
+        ],
+        [
+          "pth_second_fill_01",
+          2647,
+          2656
+        ],
+        [
+          "pth_second_fill_02",
+          2656,
+          2666
+        ],
+        [
+          "pth_second_fill_03",
+          2666,
+          2674
+        ],
+        [
+          "pth_second_fill_04",
+          2674,
+          2681
+        ],
+        [
+          "pth_second_fill_05",
+          2681,
+          2690
+        ],
+        [
+          "pth_second_fill_06",
+          2690,
+          2700
+        ],
+        [
+          "pth_second_fill_07",
+          2700,
+          2708
+        ],
+        [
+          "pth_second_fill_08",
+          2708,
+          2715
+        ],
+        [
+          "pth_second_fill_09",
+          2715,
+          2723
+        ],
+        [
+          "pth_second_fill_10",
+          2723,
+          2733
+        ],
+        [
+          "pth_second_fill_11",
+          2733,
+          2741
+        ],
+        [
+          "pth_second_fill_12",
+          2741,
+          2748
+        ],
+        [
+          "pth_second_fill_13",
+          2748,
+          2756
+        ],
+        [
+          "pth_second_fill_14",
+          2756,
+          2766
+        ],
+        [
+          "pth_second_fill_15",
+          2766,
+          2774
+        ],
+        [
+          "pth_second_fill_16",
+          2774,
+          2781
+        ],
+        [
+          "pth_second_fill_17",
+          2781,
+          2789
+        ],
+        [
+          "pth_second_fill_18",
+          2789,
+          2799
+        ],
+        [
+          "pth_second_fill_19",
+          2799,
+          2807
+        ],
+        [
+          "pth_second_fill_20",
+          2807,
+          2814
+        ],
+        [
+          "pth_second_fill_21",
+          2814,
+          2822
+        ],
+        [
+          "pth_second_fill_22",
+          2822,
+          2832
+        ],
+        [
+          "pth_second_fill_23",
+          2832,
+          2840
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "bandAboveShortHop": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [
+      {
+        "layerId": "lyr_first",
+        "pauseTicks": 1000,
+        "pauseSeconds": 1.6666666666666667
+      }
+    ],
+    "coStarts": [],
+    "durationFits": [],
+    "waits": [
+      {
+        "layerId": "lyr_second",
+        "wordIndex": 1,
+        "word": "second",
+        "wordStartTicks": 1300,
+        "startTicks": 2020,
+        "waitTicks": 720,
+        "waitSeconds": 1.2,
+        "waitFrames": 36,
+        "heldBy": "lyr_first"
+      }
+    ],
+    "objectCues": [
+      {
+        "layerId": "lyr_first",
+        "cueTicks": 1000,
+        "drawDurationTicks": 1000,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_second",
+        "cueTicks": 2020,
+        "drawDurationTicks": 800,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_first_ink",
+          1000,
+          2000
+        ],
+        [
+          "pth_second_ink",
+          2020,
+          2620
+        ],
+        [
+          "pth_second_fill_00",
+          2620,
+          2627
+        ],
+        [
+          "pth_second_fill_01",
+          2627,
+          2636
+        ],
+        [
+          "pth_second_fill_02",
+          2636,
+          2646
+        ],
+        [
+          "pth_second_fill_03",
+          2646,
+          2654
+        ],
+        [
+          "pth_second_fill_04",
+          2654,
+          2661
+        ],
+        [
+          "pth_second_fill_05",
+          2661,
+          2670
+        ],
+        [
+          "pth_second_fill_06",
+          2670,
+          2680
+        ],
+        [
+          "pth_second_fill_07",
+          2680,
+          2688
+        ],
+        [
+          "pth_second_fill_08",
+          2688,
+          2695
+        ],
+        [
+          "pth_second_fill_09",
+          2695,
+          2703
+        ],
+        [
+          "pth_second_fill_10",
+          2703,
+          2713
+        ],
+        [
+          "pth_second_fill_11",
+          2713,
+          2721
+        ],
+        [
+          "pth_second_fill_12",
+          2721,
+          2728
+        ],
+        [
+          "pth_second_fill_13",
+          2728,
+          2736
+        ],
+        [
+          "pth_second_fill_14",
+          2736,
+          2746
+        ],
+        [
+          "pth_second_fill_15",
+          2746,
+          2754
+        ],
+        [
+          "pth_second_fill_16",
+          2754,
+          2761
+        ],
+        [
+          "pth_second_fill_17",
+          2761,
+          2769
+        ],
+        [
+          "pth_second_fill_18",
+          2769,
+          2779
+        ],
+        [
+          "pth_second_fill_19",
+          2779,
+          2787
+        ],
+        [
+          "pth_second_fill_20",
+          2787,
+          2794
+        ],
+        [
+          "pth_second_fill_21",
+          2794,
+          2802
+        ],
+        [
+          "pth_second_fill_22",
+          2802,
+          2812
+        ],
+        [
+          "pth_second_fill_23",
+          2812,
+          2820
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "noAnchorsBandAbove": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": null,
+    "coStarts": null,
+    "durationFits": null,
+    "waits": null,
+    "objectCues": [
+      {
+        "layerId": "lyr_first",
+        "cueTicks": 0,
+        "drawDurationTicks": 1000,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_second",
+        "cueTicks": 1040,
+        "drawDurationTicks": 760,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_first_ink",
+          0,
+          1000
+        ],
+        [
+          "pth_second_ink",
+          1040,
+          1640
+        ],
+        [
+          "pth_second_fill_00",
+          1640,
+          1646
+        ],
+        [
+          "pth_second_fill_01",
+          1646,
+          1653
+        ],
+        [
+          "pth_second_fill_02",
+          1653,
+          1661
+        ],
+        [
+          "pth_second_fill_03",
+          1661,
+          1667
+        ],
+        [
+          "pth_second_fill_04",
+          1667,
+          1673
+        ],
+        [
+          "pth_second_fill_05",
+          1673,
+          1680
+        ],
+        [
+          "pth_second_fill_06",
+          1680,
+          1688
+        ],
+        [
+          "pth_second_fill_07",
+          1688,
+          1694
+        ],
+        [
+          "pth_second_fill_08",
+          1694,
+          1700
+        ],
+        [
+          "pth_second_fill_09",
+          1700,
+          1707
+        ],
+        [
+          "pth_second_fill_10",
+          1707,
+          1715
+        ],
+        [
+          "pth_second_fill_11",
+          1715,
+          1721
+        ],
+        [
+          "pth_second_fill_12",
+          1721,
+          1727
+        ],
+        [
+          "pth_second_fill_13",
+          1727,
+          1734
+        ],
+        [
+          "pth_second_fill_14",
+          1734,
+          1742
+        ],
+        [
+          "pth_second_fill_15",
+          1742,
+          1748
+        ],
+        [
+          "pth_second_fill_16",
+          1748,
+          1753
+        ],
+        [
+          "pth_second_fill_17",
+          1753,
+          1760
+        ],
+        [
+          "pth_second_fill_18",
+          1760,
+          1768
+        ],
+        [
+          "pth_second_fill_19",
+          1768,
+          1774
+        ],
+        [
+          "pth_second_fill_20",
+          1774,
+          1779
+        ],
+        [
+          "pth_second_fill_21",
+          1779,
+          1786
+        ],
+        [
+          "pth_second_fill_22",
+          1786,
+          1794
+        ],
+        [
+          "pth_second_fill_23",
+          1794,
+          1800
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "noAnchorsPenMinimumAbove": {
+    "mode": "paced",
+    "windowTicks": 4000,
+    "drawingTicks": 1640,
+    "pauses": null,
+    "coStarts": null,
+    "durationFits": null,
+    "waits": null,
+    "objectCues": [
+      {
+        "layerId": "lyr_first",
+        "cueTicks": 0,
+        "drawDurationTicks": 1000,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_second",
+        "cueTicks": 1040,
+        "drawDurationTicks": 600,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 4000,
+      "strokes": [
+        [
+          "pth_first_ink",
+          0,
+          1000
+        ],
+        [
+          "pth_second_ink",
+          1040,
+          1640
+        ],
+        [
+          "pth_second_fill_00",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_01",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_02",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_03",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_04",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_05",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_06",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_07",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_08",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_09",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_10",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_11",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_12",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_13",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_14",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_15",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_16",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_17",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_18",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_19",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_20",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_21",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_22",
+          1640,
+          1640
+        ],
+        [
+          "pth_second_fill_23",
+          1640,
+          1640
+        ]
+      ]
+    },
+    "reveals": []
+  }
+}

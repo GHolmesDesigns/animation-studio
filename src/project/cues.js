@@ -1622,7 +1622,13 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
   if (!timed.ok) return timed;
   const { starts } = timed;
 
-  let extras = penBudget - layouts.reduce((sum, layout) => sum + layout.drawMin, 0);
+  // The pen minimum holds the lift between two runs; no run's own minimum does.
+  // A budget that is only that minimum has no spare time, so the lifts must not
+  // be counted as spare time and handed to fill sweeps (decision 0043). Fills then
+  // take no ticks, as in the unanchored fit. Above the minimum nothing changes.
+  let extras = penBudget > penFloor
+    ? penBudget - layouts.reduce((sum, layout) => sum + layout.drawMin, 0)
+    : 0;
   if (extras < 0) extras = 0;
   /** @type {number[]} */
   const drawDurations = layouts.map((layout) => layout.drawMin);

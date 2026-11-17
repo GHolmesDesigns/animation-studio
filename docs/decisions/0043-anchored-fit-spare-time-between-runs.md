@@ -91,3 +91,64 @@ The owner answered the three points in chat, each as the recommended answer, so 
 - No export, no motion report, no SSIM and no object-start report were run on any fitted scene. The jump and fill counts are timeline results from the fit-only runner.
 - The variants were run in scratch copies and are not in the repository. Their results above are fit and fixture comparisons, not a pull request's tests.
 - Variant B's gap (a band slightly above the pen minimum) was not measured on any scene.
+
+## Addendum — What C060 built, and every case whose ticks change (C060)
+
+Date: 2026-11-17
+
+Card C060 ([#127](https://github.com/GHolmesDesigns/animation-studio/issues/127)) builds this record with Variant B. The sentence above that says nothing is built yet no longer holds. The decision itself, and the three owner answers, are unchanged.
+
+### What was built
+
+One line in `fitAnchoredPaced` (`src/project/cues.js`). The spare time is `0` when the pen budget is not above the whole scene's pen minimum, and the old sum when it is:
+
+```js
+let extras = penBudget > penFloor
+  ? penBudget - layouts.reduce((sum, layout) => sum + layout.drawMin, 0)
+  : 0;
+```
+
+The pen budget never starts below the pen minimum (`penFloor`), so "not above" means "equal to". The builder found no better one-line form: the other one-line form, Variant A (`penBudget - max(penFloor, sum)`), moves five of the seven pinned cases, as measured when this record was written. The 5,700 px/s ceiling, lift floors, fill cap, zero-time rules, the 30–65% band, the 2 s hold, the 15-frame word gate, anchors, scene cues, scene windows, reveal durations and every wait are untouched. No schema change. `runSlowedToNextWord` is untouched.
+
+### Every case whose ticks change
+
+An anchored fit moves when it has two or more runs, a non-zero lift between a run's last contour and the next run's first contour, and a pen minimum at or above the 30% band. Nothing else moves. The shapes found:
+
+1. **C055 scene 003, both cuts** (pen minimum 4,840, band 2,376; the 40-tick lift between its two runs was counted as spare time). The 40 ticks came off fill sweeps in the last run: 7 on `05-arms-hands`, 29 on `06-screen-windows`, 4 on `30-whiteboard`. The word-tied starts, waits (`04-torso`, `05-arms-hands`), pauses, anchors, scene cue and window are equal. Two **unanchored** objects (neither is in C055's anchor table) drawn after those sweeps start earlier, because the sweeps before them no longer take ticks: `06-screen-windows` by 7 ticks (0.35 frame) and `30-whiteboard` by 36 ticks (1.8 frames). The scene's last stroke, on `30-whiteboard`, ends 40 ticks (2 frames) sooner, frame 386.8 to 384.8. The table in "What was measured" says "starts, waits and pauses unchanged"; that holds for every word-tied start, not for these two followers.
+2. **C055 scene 004, both cuts** (pen minimum 2,633; the 20-tick lift between its two runs). `04-legs` (tied to `built`, waiting for the pen) draws in 531 ticks instead of 551 and ends at tick 3,065 instead of 3,085. Every object's start, every wait, pause and anchor is equal. Scene 004's last stroke belongs to `20-whiteboard`, tied to `worked.`, so the scene still ends at the same frame (293.2 first cut, 295.2 revised).
+3. **An anchored fit whose pen is free at every word, with two runs and a pen minimum at or above the band.** No fill sweep is involved: the run that has time before the next word used to be slowed by the lift between the runs. A test scene (first word at tick 1,000, second at 3,500, window 5,000; first object 1,000 ticks, lift 40, second object 600) drew the first object in 1,040 ticks and now draws it in 1,000, at the ceiling and not past it. No C055 scene has this shape: ink durations are equal stroke for stroke in all six fitted scenes, and in scenes 003 and 004 the second run waits, which keeps the run before it from being slowed (decision 0024, C059 addendum, item 3). This is the shape that makes the note in decision 0024 (C059 addendum, item 7) necessary.
+
+### Fit-only result on the real scenes
+
+Same runner as the decision (`c059-part2-run-fit.mjs` extended with the zero-lift count, kept outside the repository), scratch copies of both C055 project folders, `origin/main` at `fd59641` against this branch. Nothing under `pilot-eval-*` was written.
+
+| Scene | One-tick fills | Fills over 5,700 px/s | Lift-less jumps | Zero-lift hops over 8 px | Ink peak, px/s | Last stroke ends, frame | Fitted-state fingerprint |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 003, first cut | 11 → 0 | 16 → 0 | 13 → 0 | 16 → 0 | 5,699.9 → 5,699.9 | 386.8 → 384.8 | `147e37c9c0f9accb` → `e7736007d00b2557` |
+| 003, revised cut | 11 → 0 | 16 → 0 | 13 → 0 | 16 → 0 | 5,699.9 → 5,699.9 | 386.8 → 384.8 | `147e37c9c0f9accb` → `e7736007d00b2557` |
+| 004, first cut | 6 → 0 | 11 → 0 | 5 → 0 | 11 → 0 | 5,698.9 → 5,698.9 | 293.2 → 293.2 | `068e56dcd46f17cc` → `bdcdc2371db36bdf` |
+| 004, revised cut | 6 → 0 | 11 → 0 | 5 → 0 | 11 → 0 | 5,698.9 → 5,698.9 | 295.2 → 295.2 | `2222280866870e9f` → `313e9910f6e0c831` |
+| 005, first cut | 0 | 0 | 0 | 0 | 5,680.5 | 172.2 | `d254671a142c3b1d`, identical |
+| 005, revised cut | 0 | 0 | 0 | 0 | 5,680.5 | 127.2 | `9e5d8d0ed40f731a`, identical |
+
+Every wait (start, word, wait ticks, held-by), pause and anchor count is equal between the two runs, and all six scenes are accepted on both. No ink stroke changed length: ink durations are equal stroke for stroke, and the ink peak is the same. Fills in scenes 003 and 004 now take zero ticks, so none is faster than the ceiling.
+
+### What did not move
+
+- The seven cases in `fixtures/anchored-fit/free-pen-timing.json` match byte for byte, and that file was not regenerated. All seven have a band above the pen minimum.
+- `fixtures/anchored-fit/no-anchor-timing.json` matches byte for byte.
+- `fixtures/anchored-fit/spare-time-timing.json` is new. It holds four cases generated on `origin/main` at `fd59641` with `cues.js` unchanged, from a scene with fill sweeps in the second run: two anchored fits with the band above the pen minimum (a 40-tick and a 20-tick lift between the runs; the fill sweeps take 200 ticks and the 30% band is spent) and the same scene with no anchors at two window sizes. All four match byte for byte after the change. Variant A would not have matched the first two.
+
+### Variant B's gap, now measured
+
+If the band is above the pen minimum by less than the lift between the runs, the lift is still counted as spare time and still reaches the fill sweeps. A test scene with a pen minimum of 1,640 ticks and a 30% band of 1,641 (window 5,467) gives its fill sweeps 41 ticks, 40 of them the lift, and leaves 7 of 24 fills at one tick, before and after C060. No C055 scene is in that range. The owner chose Variant B knowing this (answer 1), so it is a known limit and not part of C060. A scene that hits it shows up in the motion report's jump gate.
+
+### The zero-lift hop
+
+Unchanged and recorded as a known limit (answer 3). After the change none of the six fitted C055 scenes has a hop over 8 px with a zero-tick lift (16 in scene 003 and 11 in scene 004 before).
+
+### What was and was not verified
+
+Verified on this branch: the new tests fail on the `origin/main` source and pass on the branch; the seven pinned cases and the new fixture match; the fit-only runner gives the table above; `npm run qa` and `npm run check:version-bump` pass locally.
+
+Not verified, and left to the C055 re-run ([#111](https://github.com/GHolmesDesigns/animation-studio/issues/111)): the export, the motion report, the SSIM gate and the object-start report. The counts above come from the timeline function the motion report's jump check uses, not from the motion report itself. Decision 0031 says the final frame is unchanged when fills take no ticks; nothing was rendered here to show it.
