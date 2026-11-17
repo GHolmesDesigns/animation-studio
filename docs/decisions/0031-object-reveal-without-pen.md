@@ -57,3 +57,16 @@ Card C054: a background object tied to a narration word has to appear at that wo
 3. **Unanchored reveals.** A wipe, fade, or pop with no anchor keeps today's place in the sequence. Wipes with no anchor still share one interval. A scene with no anchors produces the same ticks and frames as the C048 paced fit.
 4. **Refusal.** An anchored reveal whose span would start before the scene cue, or run past the scene window, is refused. The message gives the reason. The timing stays as it was.
 5. **Unchanged.** Occlusion stays decision 0020 §3. The final frame is identical with or without the anchors. Two pens, a second hand, and slide, scale, or eased reveals stay out of scope.
+
+## Addendum — Fit an anchored reveal inside its scene window (C058)
+
+Date: 2026-11-15
+
+Card C058 implements decision 0041 option 3A. C054 refused an anchored wipe, fade, or pop whose stored duration ran past the scene window (`anchor.past-window`), so a word near the end of a scene could not take a 15-frame wipe that overran by a fraction of a second.
+
+1. **Shorten by the least a frame allows.** When an anchored reveal would end after the window, the paced fit shortens it to the longest whole-frame duration that ends inside the window, which is the smallest reduction a whole-frame duration permits. A reveal that ends exactly on the window boundary is not changed.
+2. **What is stored.** The shortened duration is written to the cue's `reveal.durationTicks` and `drawDurationTicks`, so preview, export, and a reopened project all play it. The reveal's mode and wipe direction do not change. The anchor, the scene cue, the word, and the window never move, and a second fit changes nothing.
+3. **The limiting constraint.** The reveal constraint is decision 0031 §1: a duration is a positive multiple of one frame. When the word leaves less than one frame before the window ends, no duration fits, and the fit and `setObjectAnchor` refuse with `anchor.past-window`. The message names that one-frame minimum and the time the word leaves. The timing is left unchanged.
+4. **Pen gates unchanged.** An anchored reveal is outside the pen's sequence (C054 §1), so its length does not change the pen's strokes, lifts, pace, 30–65% band, or hold. The tests check that the pen's strokes are identical with and without the overrun and that no jump gate trips.
+5. **Report.** The paced fit returns `durationFits`: for each shortened reveal, its word, scene-relative start, window, how far it overran, and its duration before and after.
+6. **Unchanged.** A reveal with no overrun keeps its start, duration, and geometry. Setting an anchor stores the tie only; the fit is what shortens the reveal. Drawn objects are not shortened: a drawn object already runs at the pace ceiling, and one that cannot finish by the window end still fails with `anchor.too-short`.

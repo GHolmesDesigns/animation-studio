@@ -34,6 +34,19 @@ import { authorTiming } from './timing.js';
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {'paced' | 'compressed'} FitMode
  * @typedef {{ layerId: string, pauseTicks: number, pauseSeconds: number }} AnchorPause
+ * @typedef {{ cueTicks: number, drawDurationTicks: number, revealDurationTicks?: number }} PlacedCue
+ * @typedef {{
+ *   layerId: string,
+ *   mode: 'draw' | 'wipe' | 'fade' | 'pop',
+ *   startTicks: number,
+ *   delayTicks: number,
+ * }} CoStartObject
+ * @typedef {{
+ *   wordIndex: number,
+ *   word: string,
+ *   startTicks: number,
+ *   objects: CoStartObject[],
+ * }} CoStart
  * @typedef {import('./reveal.js').ObjectReveal} ObjectReveal
  * @typedef {import('./reveal.js').WipeDirection} WipeDirection
  */
@@ -719,16 +732,17 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
           }],
         };
       }
-      if (isNonPenReveal(reveal) && word.startTicks + reveal.durationTicks > entry.cueTicks + window) {
-        const end = word.startTicks + reveal.durationTicks - entry.cueTicks;
-        return {
-          ok: false,
-          errors: [{
-            code: 'anchor.past-window',
-            path: '/objectCues',
-            message: `The ${reveal.mode} on "${layerId}" is anchored to word ${wordIndex} ("${word.text}") and runs to ${secondsText(end)} s, past this scene's ${secondsText(window)} s window. The timing was left unchanged.`,
-          }],
-        };
+      if (isNonPenReveal(reveal)) {
+        // Decision 0041 option 3A: a reveal that overruns the window is shortened
+        // by the paced fit, so the anchor is refused only when no whole-frame
+        // reveal can fit between the word and the window end.
+        const fit = fitRevealToWindow(reveal.durationTicks, word.startTicks - entry.cueTicks, window);
+        if (!fit.ok) {
+          return {
+            ok: false,
+            errors: [revealWindowError(layerId, reveal, wordIndex, word.text, window, fit)],
+          };
+        }
       }
     }
     anchor = { wordIndex };
@@ -772,6 +786,8 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
  *   mode: FitMode,
  *   drawingTicks?: number,
  *   pauses?: AnchorPause[],
+ *   coStarts?: CoStart[],
+ *   durationFits?: DurationFit[],
  * } | { ok: false, errors: CueError[] }}
  */
 export function fitSceneDrawWindow(project, sceneId, windowTicks, options = {}) {
@@ -876,7 +892,7 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
   }
 
   let cursor = 0;
-  /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
+  /** @type {Map<string, PlacedCue>} */
   const placed = new Map();
   for (const object of objects) {
     const reveal = revealByLayer.get(object.layerId) ?? defaultObjectReveal();
@@ -917,18 +933,29 @@ const STALL_PAUSE_TICKS = Math.round(1.5 * TICKS_PER_SECOND);
  * @param {number} index
  * @param {ProjectScene} entry
  * @param {number} window
- * @returns {{ ok: true, project: Project, windowTicks: number, mode: 'paced', drawingTicks: number } | { ok: false, errors: CueError[] }}
+ * @returns {{
+ *   ok: true,
+ *   project: Project,
+ *   windowTicks: number,
+ *   mode: 'paced',
+ *   drawingTicks: number,
+ *   coStarts?: CoStart[],
+ *   durationFits?: DurationFit[],
+ * } | { ok: false, errors: CueError[] }}
  */
 function fitSceneDrawWindowPaced(project, index, entry, window) {
   /** @type {AnchoredRevealPlacement[]} */
   let anchoredPlacements = [];
+  /** @type {DurationFit[]} */
+  let durationFits = [];
   if (window > 0 && hasAnchoredReveal(entry)) {
     const resolved = resolveAnchoredReveals(project, entry, window);
     if (!resolved.ok) return resolved;
     anchoredPlacements = resolved.placements;
+    durationFits = resolved.fits;
   }
   if (hasDrawnAnchor(entry)) {
-    return fitAnchoredPaced(project, index, entry, window, anchoredPlacements);
+    return fitAnchoredPaced(project, index, entry, window, anchoredPlacements, durationFits);
   }
   if (window <= 0) {
     return {
@@ -996,7 +1023,7 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     );
   }
 
-  /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
+  /** @type {Map<string, PlacedCue>} */
   const placed = new Map();
   /** @type {Map<string, Map<string, { startTicks: number, endTicks: number }>>} */
   const relative = new Map();
@@ -1088,12 +1115,18 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
       timeline: withTimelineReveals(padded.timeline, objectCues),
     }
     : s));
-  return {
-    ok: true,
+  const result = {
+    ok: /** @type {const} */ (true),
     project: freezeProject({ ...project, scenes }),
     windowTicks: window,
     mode: /** @type {const} */ ('paced'),
     drawingTicks: penBudget + revealArrivalLifts + otherRevealTicks,
+  };
+  if (anchoredPlacements.length === 0) return result;
+  return {
+    ...result,
+    coStarts: coStartsFor(project, entry, new Map(), anchoredPlacements, placed),
+    durationFits,
   };
 }
 
@@ -1253,6 +1286,48 @@ function secondsText(ticks) {
 }
 
 /**
+ * Shorten a reveal that would run past its scene window, by the least that a
+ * whole-frame duration allows (decision 0041 option 3A). A reveal that already
+ * ends inside the window, or exactly on its boundary, is returned unchanged.
+ * The reveal constraint is the stored rule that a duration is a positive
+ * multiple of one frame, so a word that leaves less than one frame before the
+ * window end cannot take the reveal at any duration.
+ * @param {number} durationTicks The reveal's stored duration.
+ * @param {number} startTicks Scene-relative start: the anchored word.
+ * @param {number} window Scene drawing window in ticks.
+ * @returns {{ ok: true, durationTicks: number, overrunTicks: number }
+ *   | { ok: false, availableTicks: number, overrunTicks: number }}
+ */
+function fitRevealToWindow(durationTicks, startTicks, window) {
+  const overrunTicks = startTicks + durationTicks - window;
+  if (overrunTicks <= 0) return { ok: true, durationTicks, overrunTicks: 0 };
+  const availableTicks = window - startTicks;
+  const fitted = Math.floor(availableTicks / TICKS_PER_FRAME) * TICKS_PER_FRAME;
+  if (fitted < TICKS_PER_FRAME) return { ok: false, availableTicks, overrunTicks };
+  return { ok: true, durationTicks: fitted, overrunTicks };
+}
+
+/**
+ * The refusal for an anchored reveal that no whole-frame duration can fit.
+ * Names the limiting constraint: the one-frame minimum.
+ * @param {string} layerId
+ * @param {{ mode: string, durationTicks: number }} reveal
+ * @param {number} wordIndex
+ * @param {string} wordText
+ * @param {number} window
+ * @param {{ availableTicks: number, overrunTicks: number }} fit
+ * @returns {CueError}
+ */
+function revealWindowError(layerId, reveal, wordIndex, wordText, window, fit) {
+  const runsTo = window - fit.availableTicks + reveal.durationTicks;
+  return {
+    code: 'anchor.past-window',
+    path: '/objectCues',
+    message: `The ${reveal.mode} on "${layerId}" is anchored to word ${wordIndex} ("${wordText}") and runs to ${secondsText(runsTo)} s, past this scene's ${secondsText(window)} s window. It cannot be shortened to fit: a reveal lasts at least one frame (${secondsText(TICKS_PER_FRAME)} s) and the word leaves ${secondsText(Math.max(0, fit.availableTicks))} s before the window ends. The timing was left unchanged.`,
+  };
+}
+
+/**
  * @param {ProjectScene} entry
  */
 function hasDrawnAnchor(entry) {
@@ -1272,12 +1347,28 @@ function hasAnchoredReveal(entry) {
 
 /**
  * An anchored wipe, fade, or pop, placed on its word and kept out of the pen sequence.
+ * `durationTicks` is the duration it plays for: the stored duration, or the
+ * shortened one when the stored duration would run past the scene window.
  * @typedef {{
  *   layerId: string,
+ *   mode: 'wipe' | 'fade' | 'pop',
+ *   wordIndex: number,
  *   startTicks: number,
  *   durationTicks: number,
  *   strokes: SceneStroke[],
  * }} AnchoredRevealPlacement
+ * A reveal whose stored duration was shortened to end inside the scene window.
+ * All ticks are scene-relative or durations; nothing here moves an anchor.
+ * @typedef {{
+ *   layerId: string,
+ *   mode: 'wipe' | 'fade' | 'pop',
+ *   wordIndex: number,
+ *   startTicks: number,
+ *   windowTicks: number,
+ *   overrunTicks: number,
+ *   fromDurationTicks: number,
+ *   toDurationTicks: number,
+ * }} DurationFit
  */
 
 /**
@@ -1290,18 +1381,25 @@ function anchoredLayerIds(placements) {
 }
 
 /**
- * Anchored reveals start at their word and last their own duration. They are
- * refused when that span starts before the scene cue or runs past the window.
+ * Anchored reveals start at their word and last their own duration. A reveal
+ * that would run past the window is shortened by the least a whole frame
+ * allows (decision 0041 option 3A). It is refused when its span starts before
+ * the scene cue, or when not even one frame fits between the word and the
+ * window end. No anchor, scene cue, or window boundary moves.
  * @param {Project} project
  * @param {ProjectScene} entry
  * @param {number} window
- * @returns {{ ok: true, placements: AnchoredRevealPlacement[] } | { ok: false, errors: CueError[] }}
+ * @returns {{
+ *   ok: true,
+ *   placements: AnchoredRevealPlacement[],
+ *   fits: DurationFit[],
+ * } | { ok: false, errors: CueError[] }}
  */
 function resolveAnchoredReveals(project, entry, window) {
   const cues = entry.objectCues.filter((cue) => (
     cue.anchor != null && isNonPenReveal(cue.reveal ?? defaultObjectReveal())
   ));
-  if (cues.length === 0) return { ok: true, placements: [] };
+  if (cues.length === 0) return { ok: true, placements: [], fits: [] };
   const words = project.narration?.words ?? null;
   if (!words || words.length === 0) {
     return {
@@ -1322,6 +1420,8 @@ function resolveAnchoredReveals(project, entry, window) {
   }
   /** @type {AnchoredRevealPlacement[]} */
   const placements = [];
+  /** @type {DurationFit[]} */
+  const fits = [];
   /** @type {CueError[]} */
   const errors = [];
   for (const cue of cues) {
@@ -1353,28 +1453,40 @@ function resolveAnchoredReveals(project, entry, window) {
       });
       continue;
     }
-    if (relative + reveal.durationTicks > window) {
-      errors.push({
-        code: 'anchor.past-window',
-        path: '/objectCues',
-        message: `The ${reveal.mode} on "${cue.layerId}" is anchored to word ${wordIndex} ("${word.text}") and runs to ${secondsText(relative + reveal.durationTicks)} s, past this scene's ${secondsText(window)} s window. The timing was left unchanged.`,
-      });
+    const fit = fitRevealToWindow(reveal.durationTicks, relative, window);
+    if (!fit.ok) {
+      errors.push(revealWindowError(cue.layerId, reveal, wordIndex, word.text, window, fit));
       continue;
+    }
+    const mode = /** @type {'wipe' | 'fade' | 'pop'} */ (reveal.mode);
+    if (fit.overrunTicks > 0) {
+      fits.push({
+        layerId: cue.layerId,
+        mode,
+        wordIndex,
+        startTicks: relative,
+        windowTicks: window,
+        overrunTicks: fit.overrunTicks,
+        fromDurationTicks: reveal.durationTicks,
+        toDurationTicks: fit.durationTicks,
+      });
     }
     placements.push({
       layerId: cue.layerId,
+      mode,
+      wordIndex,
       startTicks: relative,
-      durationTicks: reveal.durationTicks,
+      durationTicks: fit.durationTicks,
       strokes: strokesByLayer.get(cue.layerId) ?? [],
     });
   }
   if (errors.length > 0) return { ok: false, errors };
-  return { ok: true, placements };
+  return { ok: true, placements, fits };
 }
 
 /**
  * @param {ReadonlyArray<AnchoredRevealPlacement>} placements
- * @param {Map<string, { cueTicks: number, drawDurationTicks: number }>} placed
+ * @param {Map<string, PlacedCue>} placed
  * @param {Map<string, Map<string, { startTicks: number, endTicks: number }>>} relative
  */
 function placeAnchoredReveals(placements, placed, relative) {
@@ -1382,6 +1494,7 @@ function placeAnchoredReveals(placements, placed, relative) {
     placed.set(placement.layerId, {
       cueTicks: placement.startTicks,
       drawDurationTicks: placement.durationTicks,
+      revealDurationTicks: placement.durationTicks,
     });
     /** @type {Map<string, { startTicks: number, endTicks: number }>} */
     const spans = new Map();
@@ -1413,6 +1526,7 @@ function isContourInput(input) {
  * @param {ProjectScene} entry
  * @param {number} window
  * @param {ReadonlyArray<AnchoredRevealPlacement>} [anchoredPlacements]
+ * @param {ReadonlyArray<DurationFit>} [durationFits]
  * @returns {{
  *   ok: true,
  *   project: Project,
@@ -1420,9 +1534,11 @@ function isContourInput(input) {
  *   mode: 'paced',
  *   drawingTicks: number,
  *   pauses: AnchorPause[],
+ *   coStarts: CoStart[],
+ *   durationFits: DurationFit[],
  * } | { ok: false, errors: CueError[] }}
  */
-function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []) {
+function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = [], durationFits = []) {
   if (window <= 0) {
     return {
       ok: false,
@@ -1505,7 +1621,7 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
     }
   }
 
-  /** @type {Map<string, { cueTicks: number, drawDurationTicks: number }>} */
+  /** @type {Map<string, PlacedCue>} */
   const placed = new Map();
   /** @type {Map<string, Map<string, { startTicks: number, endTicks: number }>>} */
   const relative = new Map();
@@ -1563,7 +1679,76 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
     mode: /** @type {const} */ ('paced'),
     drawingTicks,
     pauses,
+    coStarts: coStartsFor(project, entry, resolved.anchors, anchoredPlacements, placed),
+    durationFits: [...durationFits],
   };
+}
+
+/**
+ * Objects tied to the same word frame, in the order the fit sequences them
+ * (path order). A group lists every anchored object on that word, drawn or
+ * revealed, with the scene-relative tick it first appears and how far that is
+ * after the word. A drawn object that follows another on the same word starts
+ * when the pen reaches it, so its delay is the earlier objects' drawing time.
+ * Nothing here moves an anchor; the delay is what a word-start score reads.
+ * @param {Project} project
+ * @param {ProjectScene} entry
+ * @param {Map<string, { wordIndex: number, startTicks: number }>} drawnAnchors
+ * @param {ReadonlyArray<AnchoredRevealPlacement>} revealPlacements
+ * @param {Map<string, PlacedCue>} placed
+ * @returns {CoStart[]}
+ */
+function coStartsFor(project, entry, drawnAnchors, revealPlacements, placed) {
+  const words = project.narration?.words ?? [];
+  /** @type {Map<string, number>} */
+  const rank = new Map();
+  orderedSceneStrokes(entry).forEach((stroke, position) => {
+    if (!rank.has(stroke.layerId)) rank.set(stroke.layerId, position);
+  });
+  /** @type {Map<number, Array<{ layerId: string, mode: CoStartObject['mode'], wordIndex: number, startTicks: number }>>} */
+  const byWord = new Map();
+  /**
+   * @param {number} wordStart
+   * @param {{ layerId: string, mode: CoStartObject['mode'], wordIndex: number, startTicks: number }} member
+   */
+  const add = (wordStart, member) => {
+    const list = byWord.get(wordStart);
+    if (list) list.push(member);
+    else byWord.set(wordStart, [member]);
+  };
+  for (const [layerId, anchor] of drawnAnchors) {
+    const place = placed.get(layerId);
+    if (!place) continue;
+    add(anchor.startTicks, { layerId, mode: 'draw', wordIndex: anchor.wordIndex, startTicks: place.cueTicks });
+  }
+  for (const placement of revealPlacements) {
+    add(placement.startTicks, {
+      layerId: placement.layerId,
+      mode: placement.mode,
+      wordIndex: placement.wordIndex,
+      startTicks: placement.startTicks,
+    });
+  }
+  /** @type {CoStart[]} */
+  const groups = [];
+  for (const [wordStart, members] of byWord) {
+    if (members.length < 2) continue;
+    members.sort((a, b) => (rank.get(a.layerId) ?? 0) - (rank.get(b.layerId) ?? 0)
+      || a.layerId.localeCompare(b.layerId));
+    const wordIndex = Math.min(...members.map((member) => member.wordIndex));
+    groups.push({
+      wordIndex,
+      word: words[wordIndex]?.text ?? '',
+      startTicks: wordStart,
+      objects: members.map((member) => ({
+        layerId: member.layerId,
+        mode: member.mode,
+        startTicks: member.startTicks,
+        delayTicks: member.startTicks - wordStart,
+      })),
+    });
+  }
+  return groups.sort((a, b) => a.startTicks - b.startTicks || a.wordIndex - b.wordIndex);
 }
 
 /**
@@ -1639,10 +1824,24 @@ function resolveDrawnAnchors(project, entry, window) {
 }
 
 /**
- * @typedef {{ start: number, anchorLayerId: string | null, slots: PacedWallSlot[] }} AnchorRun
+ * A run starts on a word and holds the objects the pen draws from there, in
+ * path order. `anchorLayerId` is the first object tied to that word; every
+ * drawn object tied to the same word frame is in `anchoredLayerIds`.
+ * @typedef {{
+ *   start: number,
+ *   anchorLayerId: string | null,
+ *   anchoredLayerIds: string[],
+ *   slots: PacedWallSlot[],
+ * }} AnchorRun
  */
 
 /**
+ * Split the wall sequence into runs at each anchored drawn object. Drawn
+ * objects tied to the same word frame share one run and its start (decision
+ * 0041 option 2A): the pen draws them back to back in path order, so the first
+ * starts on the word and none has to finish before another's anchor. An
+ * unanchored run at the scene start is not merged into an anchor that follows
+ * it, so objects that precede an anchor still have to finish before it.
  * @param {ReadonlyArray<PacedWallSlot>} wallSlots
  * @param {Map<string, { startTicks: number }>} anchors
  * @returns {AnchorRun[]}
@@ -1656,11 +1855,21 @@ function splitAnchorRuns(wallSlots, anchors) {
     const layerId = slot.kind === 'draw' ? slot.layerId : null;
     const anchor = layerId ? anchors.get(layerId) : undefined;
     if (anchor && slot.kind === 'draw') {
+      if (current && current.anchorLayerId !== null && current.start === anchor.startTicks) {
+        current.anchoredLayerIds.push(/** @type {string} */ (layerId));
+        current.slots.push(slot);
+        continue;
+      }
       if (current && current.slots.length > 0) runs.push(current);
-      current = { start: anchor.startTicks, anchorLayerId: layerId, slots: [slot] };
+      current = {
+        start: anchor.startTicks,
+        anchorLayerId: layerId,
+        anchoredLayerIds: [/** @type {string} */ (layerId)],
+        slots: [slot],
+      };
       continue;
     }
-    if (!current) current = { start: 0, anchorLayerId: null, slots: [] };
+    if (!current) current = { start: 0, anchorLayerId: null, anchoredLayerIds: [], slots: [] };
     current.slots.push(slot);
   }
   if (current && current.slots.length > 0) runs.push(current);
@@ -1788,7 +1997,7 @@ function anchorRunRefusals(runs, layouts, deadline) {
  * @param {ReadonlyArray<PacedWallSlot>} slots
  * @param {ReadonlyArray<{ startTicks: number, endTicks: number }>} spans
  * @param {number} start
- * @param {Map<string, { cueTicks: number, drawDurationTicks: number }>} placed
+ * @param {Map<string, PlacedCue>} placed
  * @param {Map<string, Map<string, { startTicks: number, endTicks: number }>>} relative
  */
 function placeRun(slots, spans, start, placed, relative) {
@@ -1859,7 +2068,7 @@ function placeRun(slots, spans, start, placed, relative) {
 /**
  * @param {ReadonlyArray<ObjectCue>} existing
  * @param {ReadonlyArray<string>} layerIds
- * @param {Map<string, { cueTicks: number, drawDurationTicks: number }>} placed
+ * @param {Map<string, PlacedCue>} placed
  */
 function mergePlacedCues(existing, layerIds, placed) {
   const seen = new Set(existing.map((c) => c.layerId));
@@ -1871,6 +2080,11 @@ function mergePlacedCues(existing, layerIds, placed) {
       ...cloned,
       cueTicks: place.cueTicks,
       drawDurationTicks: place.drawDurationTicks,
+      // A shortened anchored reveal is stored shortened, so preview, export,
+      // and a reopened project all play the duration the fit settled on.
+      reveal: place.revealDurationTicks === undefined
+        ? cloned.reveal
+        : { ...cloned.reveal, durationTicks: place.revealDurationTicks },
     };
   });
   for (const layerId of layerIds) {
