@@ -8,6 +8,8 @@ PRD sections affected: TL-04, AN-06
 
 Cites decisions 0029 and 0037. This result is separate from the C029 matched-revision Pass and the Wave 3 motion Pass.
 
+The re-run after C057 to C060 is recorded in [0044](0044-c055-wave4-sync-rerun-fail.md) (proposed), which supersedes this record as the current C055 result. This record stays as the history of the first run.
+
 Decision [0041](0041-c056-wave4-sync-conflict-policy.md) (accepted 2026-11-15) selects the conflict policy that follows from this stop and assigns the work to [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120) and [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121). It does not change the result recorded here.
 
 ## Context

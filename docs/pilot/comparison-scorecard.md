@@ -8,9 +8,9 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-14 (C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail**, both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -19,7 +19,7 @@ Use `Pass`, `Fail`, or `Pending` for every evidence row.
 - `Pass` requires the reviewer named above and a reference to an output, time entry, or observation.
 - `Fail` records the visible deviation or unacceptable behavior and any correction minutes.
 - `Pending` means the input, observation, or approval is missing. It contributes no pass and keeps the overall result `Pending`.
-- Wave 4 object-start rows are scored by the motion report, not by the reviewer. `Pass` means the object's actual start is within 15 frames of the start of its selected narration word (decision 0041). Drift from the approved cut's start is printed beside it for reference and never changes the row. A gated object with no selected word, or more than one, is `Fail`. See `sync-targets.md`.
+- Wave 4 object-start rows are scored by the motion report, not by the reviewer. `Pass` means the object's actual start is within 15 frames of the start of its selected narration word (decision 0041). Drift from the approved cut's start is printed beside it for reference and never changes the row. A gated object with no selected word, or more than one, is `Fail`. An object that waits for the pen (decision 0042) is scored the same way: a start more than 15 frames after its word is a `Fail`, and the wait does not widen the tolerance. See `sync-targets.md`.
 - The current workflow and pilot workflow are scored independently on the exact approved revision. The completed MP4 is the quality baseline and is not recreated solely for timing. The pilot passes only if every required quality row passes and the agreed revision-time target is met.
 
 ## Output and baseline links
@@ -43,6 +43,9 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | Pilot first-cut MP4 (C048 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c048/out/first-cut.mp4` (C047 project copied, scene 003 whiteboard and screen drawn by the pen and paced-fit, freeze `first_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `DB29C95BFE516A06CEABC5F5B586A2C70AF18385B70229263E6ED39F3378CB8B`; freeze snapshot document SHA-256 `054CE422316DEC0EECC91AF236B11E9C89B6318A2CA840C8CCBFBBC4E310C8C6` |
 | Pilot revised-cut MP4 (C048 re-export) | Local eval: `Documents/Animation Studio/pilot-eval-c048/out/revised-cut.mp4` (C047 revised project copied, scene 003 whiteboard and screen drawn by the pen and paced-fit, freeze `revised_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `82537D74070C50AA2090C80DA8300DBD7EB20FDD2D8B7F2C9B910D91832B1BAC`; freeze snapshot document SHA-256 `EBA750E0DBC3E44B2C59CEA209A98321948480ED76D6685B20B4FBE281C58D5E` |
 | C048 motion reports | `Documents/Animation Studio/pilot-eval-c048/reports/first-cut/` and `reports/revised-cut/` | **Present** — hashes in "Re-score after C048" below. |
+| Pilot first-cut MP4 (C055 re-run, Wave 4) | Local eval: `Documents/Animation Studio/pilot-eval-c055-rerun/out/first-cut.mp4` (C048 project with C052 words, anchored and paced-fit on `main` `3a048a0`, freeze `c055_first_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `FB68CD0E75429451F0C684B00E213458261C107ACA120B6E51B589118E58C4F5`; freeze snapshot document SHA-256 `F8B4AB220AE1F87A8AFD67377B7F3CD87DFE40E417A70E40887B0C0BB00A85B1` |
+| Pilot revised-cut MP4 (C055 re-run, Wave 4) | Local eval: `Documents/Animation Studio/pilot-eval-c055-rerun/out/revised-cut.mp4` (freeze `c055_revised_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `D8487C7E7CB35EEC7D8480E61DBE2713B14A89EC6329AB023B14D9875B4F104F`; freeze snapshot document SHA-256 `E35471CC0FDE6E6C1ECB61FD590A6E29CCFA0E1544A275BC9288D1D6D9796B62` |
+| C055 re-run motion reports | `Documents/Animation Studio/pilot-eval-c055-rerun/reports/first-cut/` and `reports/revised-cut/` (`motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png`, `flagged-frames.json`); second pass in `reports-run2/` | **Present** — hashes and the byte-identical check in "Re-score after Wave 4 (C055)" below. Wave 4 sync result: Fail. |
 | Current-workflow revised cut | Owner-run in the current The Spine workflow (outside repo) | **Present** — Garnie Holmes applied the C001 brief once; timed as a 5-minute sitting (2026-11-11). Cut stays outside the repository. |
 | Narration WAV (manifest handoff) | `Narration handoff - 003.wav` under the Week 1 root | **Verified** — SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` (5,810,850 bytes) |
 | Scene 003–005 production plans (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/` assembled handoffs + approved plans from real layer PNGs (propose → fill sweep → approve → assemble) | Observed — plans and artwork outside the repo; not hand-authored placeholders |
@@ -317,7 +320,7 @@ The motion gates are a separate result from the C029 Pass above (decision 0035).
 | Thresholds | Unchanged |
 | Overall Wave 3 motion result | **Pass** (decision 0037) |
 
-C046 cleared the jump Fail. C047 cleared the character-first Fail. C048 shortened hops of up to 150 px and drew scene 003's whiteboard and screen with the pen. C049 counts the opening strokes, and scene 003's median rises from 41.3% to 52.2%. Every motion row passes on both cuts. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result.
+C046 cleared the jump Fail. C047 cleared the character-first Fail. C048 shortened hops of up to 150 px and drew scene 003's whiteboard and screen with the pen. C049 counts the opening strokes, and scene 003's median rises from 41.3% to 52.2%. Every motion row passes on both cuts. The one-page report is the record the owner signs. Contact-sheet and flagged-strip notes do not set a result. This section is the evidence for the C048 cuts. The Wave 4 cuts of 2026-11-17 are scored separately, and ten of their Wave 3 rows fail (see "Re-score after Wave 4 (C055)" below); that does not change this result.
 
 ## Deferred full-production measurement
 
@@ -335,7 +338,156 @@ Owner review on 2026-11-10 failed source fidelity and overlapping artwork for th
 
 Owner review 2026-11-11 failed all five visual rows on the C021 MP4s (decision 0019): fixture-scale rectangles then finished PNGs, no pen. Timing on that run stays on record as a measurement of cuts that did not draw the artwork. C029 replaces the live gate with production-contour evidence.
 
-## Re-score after Wave 4 (C055) — **Fail; re-export stopped**
+## Re-score after Wave 4 (C055) — **Fail; re-run complete, both cuts exported (2026-11-17)**
+
+Decision records: [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records this result (proposed; owner review pending). [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record and stays as history. The rules this run followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
+
+**Result: Fail.** The card's stop rule applies twice. Seven of 24 gated first-cut start rows fail, and five of 14 gated revised-cut start rows outside scene 005 fail. Ten Wave 3 rows that passed in the C049 re-score now fail. Nothing was tuned to rescue them. Final-frame SSIM is at least 0.95 in every scene, and the motion reports repeat byte for byte. Running the motion report a second time on the same exports gave byte-identical files for both cuts.
+
+### What ran
+
+- **Code.** `main` at `3a048a0` (with C057 #122, C058 #123, C059 #126 and C060 #129 merged), plus this docs-only branch. Worktree `Documents/Animation Studio/animation-studio-c055`; the runner printed HEAD `ec916c499ca46b9e0dada1919876c366f9e12e81` with a clean tree. The stale clone the first run's script pointed at (`79d65be`, before C057 to C060) was not used.
+- **Runner.** `Documents/Animation Studio/pilot-eval-c055-rerun/run-c055-rerun.mjs`, a copy of the first run's `run-c055.mjs` with the repository and output folder changed, input checks, a fit log and a stop on the first refusal added. No threshold, anchor word, reveal mode or sync-target value is set in it. Everything it wrote is under `pilot-eval-c055-rerun/`; the first run's `pilot-eval-c055/` was only read.
+- **Inputs, unchanged.** The two C048 projects with the C052 word timings imported and no anchor set (26 object cues each, every `anchor` null; project.json SHA-256 first cut `A491D3AA7AEF494275BA86168619BD05CC139596AB8C4DE9B42B3893FAB7B94A`, revised cut `F2863C8FE4DAB7767559BA340D81DD9A1112EDE27BCEBAF3B4FC90853FF5FBE5`). `words.json` SHA-256 `670BD6EB54CD6853097B6CEF268E4E75FA5143998F03E48642CC3B991F164D4F` and the model `ggml-base.en.bin` SHA-256 `A03779C86DF3323075F5E796CB2CE5029F00EC8869EEE3FDFB897AFE36C6D002` equal the first run's. The project words equal `words.json`.
+- **Anchor table, unchanged.** The same 24 nearest-word picks as the first run, now marked **approved by the owner in chat** (every pick accepted; none changed). The re-run regenerated `anchor-table.json` and its SHA-256 is `917C73E30D5F5615C4941DC815BAEA860320907784ED125A50629F568B671086`, equal to the first run's. The revised cut drops no scene 005 anchor, because every scene 005 word starts at frame 753 or later, after frame 735.
+- **Fits.** Every scene fit was accepted on both cuts. No anchor was refused, and no export failed.
+
+| Cut | Scene | Window (frames) | Anchors set | Waits | Pauses | Fitted-state fingerprint |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| First | 003 | 396 | 6 | 2 | 1 | `e7736007d00b2557` |
+| First | 004 | 294 | 8 | 3 | 0 | `bdcdc2371db36bdf` |
+| First | 005 | 296 | 10 | 2 | 1 | `d254671a142c3b1d` |
+| Revised | 003 | 396 | 6 | 2 | 1 | `e7736007d00b2557` |
+| Revised | 004 | 339 | 8 | 3 | 0 | `313e9910f6e0c831` |
+| Revised | 005 | 251 | 10 | 2 | 0 | `9e5d8d0ed40f731a` |
+
+The six fingerprints equal the fit-only fingerprints in the C060 addendum of decision 0043, so the re-run fitted the same state the fit-only check measured. That check did not render anything. The fit log is `pilot-eval-c055-rerun/fit-log.json`.
+
+### Evidence and hashes
+
+Exports are 1920×1080, 30 fps, 986 frames each. Paths are under `Documents/Animation Studio/pilot-eval-c055-rerun/`. Hashes are SHA-256.
+
+| Artifact | First cut | Revised cut |
+| --- | --- | --- |
+| Export (`out/first-cut.mp4`, `out/revised-cut.mp4`) | `FB68CD0E75429451F0C684B00E213458261C107ACA120B6E51B589118E58C4F5` | `D8487C7E7CB35EEC7D8480E61DBE2713B14A89EC6329AB023B14D9875B4F104F` |
+| Fitted project document (`projects/<cut>/project.json`) | `2DD6329A101E249D1ECE934AF6DC698E0319EF66D763D765C312E590C8424620` | `A4E12659E8009AF5ED0E7BD9DC0B85D60CCD52FC0334DB09E97AE31BE06E1578` |
+| Freeze snapshot (`renders/c055_first_cut`, `renders/c055_revised_cut`) | `F8B4AB220AE1F87A8AFD67377B7F3CD87DFE40E417A70E40887B0C0BB00A85B1` | `E35471CC0FDE6E6C1ECB61FD590A6E29CCFA0E1544A275BC9288D1D6D9796B62` |
+| `reports/<cut>/motion-report.json` | `7DB45C65FCB4223E4A42F7B48D66AE86FF42A22D1AB7B39BB3BD78CDC1D3C971` | `CBF413B6D7E11CABB018AEFBB650E800369FF4D7B117C82D4CBB6DEA55F25C20` |
+| `reports/<cut>/motion-report.md` (the one-page report the owner signs) | `E2795876AEF64307D8D20D90DC4C26D782930118720087D8F009399D640BE65C` | `556A15E0A101F4310EE014451F016D94C267CAB27B1DB05242505228FD8FF8C8` |
+| `reports/<cut>/contact-sheet.png` | `BF0D3608967CF163D6A1B403A4F732670EB02D25FFCBD4774F0C78CDC650C03E` | `1327946F62A365B115593B8C63200D79E4EC7FEADDFE093A3EC9C7E0D8D9917B` |
+| `reports/<cut>/flagged-frames.png` | `636F9D076F0DC12C1DB81F74C421641D9D9276C8438245B44AFD66CF5CC08490` | `B0D5593AD722F122E44221106B2D5364E009D9F6687FD883FFC258CF11D3A817` |
+| `reports/<cut>/flagged-frames.json` | `CE55005018BB788CABB89C93E3FE5E2FCFE489556B0EDEA4E2A2E7705F245F1F` | `22245245D1888BCE36E88EFAECE6B5B5132AE7FF09C7F0E4AC39CB2AB1C8E6CF` |
+
+**Repeatability.** `rerun-reports.mjs` ran `scripts/motion-report.mjs` a second time on the same two exports with the same arguments, into `reports-run2/`, and compared every report file. All five files per cut are byte-identical (each SHA-256 in the table above is equal on both runs). The comparison is in `determinism.json` (`allIdentical: true`).
+
+### Wave 3 motion rows and final-frame SSIM
+
+Same gates and thresholds as `motion-targets.md` and the C049 re-score. Values are scenes 003 / 004 / 005 from `scripts/motion-report.mjs`. Bold marks a value outside its gate.
+
+| Motion row | Gate | First cut (003 / 004 / 005) | Revised cut (003 / 004 / 005) | Result |
+| --- | --- | --- | --- | --- |
+| Drawing share | 30–80% of the scene | 62.1% / **92.5%** / 37.5% | 62.1% / **80.8%** / 44.2% | **Fail** on scene 004 |
+| Hold on the finished picture (s) | ≥ 2.0 s | **0.33** / **0.13** / 4.17 | **0.33** / **1.57** / 4.17 | **Fail** on scene 003 and 004 |
+| Longest stall while drawing (s) | ≤ 1.5 s | 0.27 / **3.00** / 0.20 | 0.27 / **3.00** / 0.20 | **Fail** on scene 004 |
+| Pen or hand speed p50 (px/s) | ≤ 5,700 | 2,545 / 1,634 / 1,849 | 2,545 / 1,634 / 1,849 | **Pass** |
+| Pen or hand speed p90 (px/s) | ≤ 12,600 | 5,531 / 3,573 / 3,866 | 5,531 / 3,573 / 3,866 | **Pass** |
+| Jumps > 150 px with a lift < 2 frames | 0 | 0 / 0 / 0 | 0 / 0 / 0 | **Pass** |
+| Hand on screen while drawing | ≥ 55% | 97.6% / **49.8%** / 98.2% | 97.6% / **49.5%** / 98.2% | **Fail** on scene 004 |
+| Median hand height | 45–65% of frame height | 52.2% / 57.8% / 56.4% | 52.2% / 57.8% / 56.4% | **Pass** |
+| Final frame vs approved still (SSIM) | ≥ 0.95 | 0.9977 / 0.9983 / 0.9975 | 0.9977 / 0.9982 / 0.9975 | **Pass** |
+| Character's first part starts first | first in every scene | pass / pass / pass | pass / pass / pass | **Pass** |
+
+Ten rows that passed in the C049 re-score (decision 0037) now fail. Scene 003's rows are the same on both cuts, and scene 005 passes every row on both cuts:
+
+| Cut | Scene | Row | C049 | Now | Gate |
+| --- | --- | --- | ---: | ---: | --- |
+| First | 003 | Hold on the finished picture | 4.63 s | 0.33 s | ≥ 2.0 s |
+| First | 004 | Drawing share | 66.7% | 92.5% | 30–80% |
+| First | 004 | Hold on the finished picture | 3.23 s | 0.13 s | ≥ 2.0 s |
+| First | 004 | Longest stall | 0.33 s | 3.00 s | ≤ 1.5 s |
+| First | 004 | Hand on screen | 92.4% | 49.8% | ≥ 55% |
+| Revised | 003 | Hold on the finished picture | 4.63 s | 0.33 s | ≥ 2.0 s |
+| Revised | 004 | Drawing share | 57.8% | 80.8% | 30–80% |
+| Revised | 004 | Hold on the finished picture | 4.73 s | 1.57 s | ≥ 2.0 s |
+| Revised | 004 | Longest stall | 0.33 s | 3.00 s | ≤ 1.5 s |
+| Revised | 004 | Hand on screen | 92.4% | 49.5% | ≥ 55% |
+
+### Object starts against the selected word
+
+Each gated row compares the video start with the start of the selected word at 15 frames (decision 0041). A start more than 15 frames after the word is a miss (decision 0042); a wait does not widen the tolerance. The approved start and drift are reference columns and do not gate. Frames are absolute pilot frames. **Word frame** is the report's target, the word's start from the project's ticks rounded down (the anchor table's frames are the transcript seconds rounded, so they differ by 1 for `The` 142 / 143, `So` 417 / 418, `an` 588 / 589 and `The` 753 / 754). **Cue start** is where the fit starts the object on the timeline; **Actual start** is the video frame the object reaches 5% of its reveal, which is a few frames later. **Wait** and **Held by** come from the fit result (`waits[]`).
+
+First cut:
+
+| Scene | Object | Selected word (index) | Word frame | Cue start | Actual start | Gap to word | Wait (frames) | Held by | Approved start | Approved drift | Result |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| 003 | `10-chair-desk` | The (1) | 142 | 142 | 144 | +2 | – | – | 117 | +27 | Pass |
+| 003 | `07-laptop` | The (1) | 142 | 142 | 149 | +7 | – | – | 122 | +27 | Pass |
+| 003 | `02-head` | The (1) | 142 | 142 | 157 | +15 | – | – | 104 | +53 | Pass |
+| 003 | `04-torso` | The (1) | 142 | 174 | 177 | +35 | 31.30 | `02-head` | 115 | +62 | **Fail** (late) |
+| 003 | `20-shelf-plant-mug` | tools, (5) | 191 | 191 | 205 | +14 | – | – | 200 | +5 | Pass |
+| 003 | `05-arms-hands` | work (2) | 161 | 208 | 214 | +53 | 47.30 | `04-torso` | 160 | +54 | **Fail** (late) |
+| 003 | `06-screen-windows` | – | – | 295 | 296 | – | – | – | 42 | +254 | Not scored (not-gated) |
+| 003 | `30-whiteboard` | – | – | 361 | – | – | – | – | – | – | Not scored (too-small) |
+| 004 | `01-head` | So (17) | 417 | 417 | 419 | +2 | – | – | 395 | +24 | Pass |
+| 004 | `02-arm-mug` | So (17) | 417 | 432 | 437 | +20 | 15.15 | `01-head` | 408 | +29 | **Fail** (late) |
+| 004 | `10-chair-desk-laptop` | out. (22) | 461 | 461 | 463 | +2 | – | – | 457 | +6 | Pass |
+| 004 | `03-torso` | So (17) | 417 | 467 | 472 | +55 | 49.45 | `02-arm-mug` | 410 | +62 | **Fail** (late) |
+| 004 | `04-legs` | built (19) | 438 | 522 | 524 | +86 | 84.70 | `03-torso` | 432 | +92 | **Fail** (late) |
+| 004 | `31-window-plant-stack` | planned, (26) | 516 | 516 | 529 | +13 | – | – | 524 | +5 | Pass |
+| 004 | `30-calendar-plant-files` | an (30) | 588 | 588 | 590 | +2 | – | – | 589 | +1 | Pass |
+| 004 | `20-whiteboard` | worked. (39) | 676 | 676 | 685 | +9 | – | – | 673 | +12 | Pass |
+| 005 | `12-desk` | The (41) | 753 | 753 | 755 | +2 | – | – | 730 | +25 | Pass |
+| 005 | `01-head` | The (41) | 753 | 753 | 756 | +3 | – | – | 720 | +36 | Pass |
+| 005 | `10-chair` | The (41) | 753 | 753 | 756 | +3 | – | – | 722 | +34 | Pass |
+| 005 | `13-desk-cards` | The (41) | 753 | 753 | 757 | +4 | – | – | 732 | +25 | Pass |
+| 005 | `11-laptop` | The (41) | 753 | 753 | 760 | +7 | – | – | 726 | +34 | Pass |
+| 005 | `02-arms-mug` | The (41) | 753 | 761 | 773 | +20 | 8.35 | `01-head` | 720 | +53 | **Fail** (late) |
+| 005 | `20-window-stacks` | problem (42) | 772 | 772 | 783 | +11 | – | – | 766 | +17 | Pass |
+| 005 | `03-torso` | The (41) | 753 | 791 | 793 | +40 | 38.10 | `02-arms-mug` | 723 | +70 | **Fail** (late) |
+| 005 | `30-calendar-plant-files` | could (46) | 807 | 807 | 808 | +1 | – | – | 808 | 0 | Pass |
+| 005 | `40-whiteboard` | and (50) | 847 | 847 | 854 | +7 | – | – | 854 | 0 | Pass |
+
+Counts:
+
+| Cut | Gated rows scored | Pass | Fail | Notes |
+| --- | ---: | ---: | ---: | --- |
+| First cut | 24 | 17 | 7 | All 7 are `late`; none is `early`. |
+| Revised cut, scenes 003 and 004 | 14 | 9 | 5 | Same five rows as the first cut. |
+| Revised cut, scene 005 (reported, not scored) | 10 | 8 | 2 | The revision moves this scene on purpose. |
+
+The revised cut's rows are the first cut's rows with one difference: scene 004 `20-whiteboard` starts at frame 686 (+10, Pass) instead of 685 (+9). Scene 005 is identical in absolute frames because the narration did not move; its Wave 3 values differ only in drawing share (44.2% instead of 37.5%) and the window it is fitted in.
+
+Reading the table:
+
+- **Every miss is a wait for the pen.** The seven late rows are the seven objects the fit listed as waiting, at 8.35, 15.15, 31.3, 38.1, 47.3, 49.45 and 84.7 frames. No object that started on its word failed.
+- **A wait under 15 frames can still fail.** Scene 005 `02-arms-mug` waits 8.35 frames, but its video start is 12 frames after its cue, so it reads +20. Scene 004 `02-arm-mug` waits 15.15 frames and reads +20.
+- **`02-head` in scene 003 passes at the edge.** It starts on its word (cue frame 142) and its video start is +15, exactly at the gate.
+- **Approved drift is large and does not gate.** For example `04-legs` in scene 004 is +92 against its approved start.
+- **Not scored.** Scene 003 `06-screen-windows` (not gated; it starts at frame 296) and `30-whiteboard` (too small to measure).
+
+### Result
+
+| Criterion (card #111) | Result |
+| --- | --- |
+| Anchor table on the scorecard with every gated object, its word and frame, and its approved start | Done (the table below; approved by the owner in chat) |
+| First cut: every gated object within 15 frames of its word | **Fail**: 17 of 24 pass, 7 late |
+| Revised cut: every non-005 gated row | **Fail**: 9 of 14 pass, 5 late |
+| Every Wave 3 motion row still passes on both cuts | **Fail**: ten rows (scene 003 hold; scene 004 drawing share, hold, stall, hand on screen; both cuts) |
+| Final-frame SSIM at least 0.95 in every scene | **Pass**: 0.9975 to 0.9983 |
+| Re-running both reports gives byte-identical JSON | **Pass**: `motion-report.json` and the four other report files are byte-identical across two runs on both cuts |
+| Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (proposed) |
+| **Wave 4 sync result** | **Fail** |
+
+### Not verified
+
+- No one has watched either cut. The owner has not seen them, so nothing here is a visual result. The one-page reports (`motion-report.md` for each cut) are what the owner signs.
+- Everything above is local evidence from this run. Remote CI on the pull request is separate, and nothing here is owner-run evidence yet.
+- Reports were run twice on one export of each cut. The exports were not repeated, so export repeatability is not tested.
+- The causes named in decision 0044 come from the fit log and the report. The fit was not probed or changed to test them.
+
+### History: first run (2026-11-15), stopped before export
+
+Kept as recorded on 2026-11-15, before C057 to C060 existed. Its "not evaluated" items are answered by the re-run above, and its candidate anchor table is the table the re-run used unchanged (now approved by the owner in chat).
 
 Decision records: [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) records this result (proposed; owner review pending). [`0041-c056-wave4-sync-conflict-policy.md`](../decisions/0041-c056-wave4-sync-conflict-policy.md) (accepted 2026-11-15) approves the policy for the conflicts below (1B, 2A, 3A) and assigns the work to [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120) and [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121). It does not change this result.
 
