@@ -47,6 +47,22 @@ import { authorTiming } from './timing.js';
  *   startTicks: number,
  *   objects: CoStartObject[],
  * }} CoStart
+ * A drawn object that first appears after its word because the single pen was
+ * still busy (decision 0042). Ticks are scene-relative. `waitTicks` is how long
+ * after the word the object's first stroke starts, and `heldBy` is the object
+ * the pen was drawing, or lifting from, just before. The list covers a wait
+ * behind an earlier word and the delay of a later object on the same word (C058).
+ * @typedef {{
+ *   layerId: string,
+ *   wordIndex: number,
+ *   word: string,
+ *   wordStartTicks: number,
+ *   startTicks: number,
+ *   waitTicks: number,
+ *   waitSeconds: number,
+ *   waitFrames: number,
+ *   heldBy: string,
+ * }} PenWait
  * @typedef {import('./reveal.js').ObjectReveal} ObjectReveal
  * @typedef {import('./reveal.js').WipeDirection} WipeDirection
  */
@@ -788,6 +804,7 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
  *   pauses?: AnchorPause[],
  *   coStarts?: CoStart[],
  *   durationFits?: DurationFit[],
+ *   waits?: PenWait[],
  * } | { ok: false, errors: CueError[] }}
  */
 export function fitSceneDrawWindow(project, sceneId, windowTicks, options = {}) {
@@ -941,6 +958,7 @@ const STALL_PAUSE_TICKS = Math.round(1.5 * TICKS_PER_SECOND);
  *   drawingTicks: number,
  *   coStarts?: CoStart[],
  *   durationFits?: DurationFit[],
+ *   waits?: PenWait[],
  * } | { ok: false, errors: CueError[] }}
  */
 function fitSceneDrawWindowPaced(project, index, entry, window) {
@@ -1127,6 +1145,8 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     ...result,
     coStarts: coStartsFor(project, entry, new Map(), anchoredPlacements, placed),
     durationFits,
+    // Anchored reveals never take a turn at the pen, so nothing here can wait.
+    waits: [],
   };
 }
 
@@ -1518,9 +1538,11 @@ function isContourInput(input) {
 /**
  * Paced fit with at least one drawn object tied to a narration word.
  * Objects stay in cue order. An anchored object's first stroke starts at its
- * word. A run that ends before the next word slows the way the 30% band does,
- * and any gap that remains is a pause. No anchors never reach this function,
- * so an unanchored scene keeps today's ticks.
+ * word, unless the single pen is still drawing earlier objects then: it starts
+ * when the pen is free instead (decision 0042). A run that ends before the next
+ * word slows the way the 30% band does, and any gap that remains is a pause.
+ * No anchors never reach this function, so an unanchored scene keeps today's
+ * ticks.
  * @param {Project} project
  * @param {number} index
  * @param {ProjectScene} entry
@@ -1536,6 +1558,7 @@ function isContourInput(input) {
  *   pauses: AnchorPause[],
  *   coStarts: CoStart[],
  *   durationFits: DurationFit[],
+ *   waits: PenWait[],
  * } | { ok: false, errors: CueError[] }}
  */
 function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = [], durationFits = []) {
@@ -1594,8 +1617,10 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
 
   const holdReserve = wipeInterval > 0 ? PACED_WIPE_HOLD_TICKS : 0;
   const deadline = window - holdReserve;
-  const refused = anchorRunRefusals(runs, layouts, deadline);
-  if (!refused.ok) return refused;
+  const words = project.narration?.words ?? [];
+  const timed = placeRunStarts(runs, layouts, deadline, holdReserve, resolved.anchors, words);
+  if (!timed.ok) return timed;
+  const { starts } = timed;
 
   let extras = penBudget - layouts.reduce((sum, layout) => sum + layout.drawMin, 0);
   if (extras < 0) extras = 0;
@@ -1607,14 +1632,19 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
     const layout = layouts[i];
     const fixed = layout.revealTime + layout.arrival;
     if (i < runs.length - 1) {
-      const gap = runs[i + 1].start - runs[i].start;
-      const room = Math.max(0, gap - fixed - layout.drawMin);
+      // Slowing a run only fills the time before the next word. A next run that
+      // already waits for the pen gets none: slower drawing here would push it
+      // later still, and a wait is never made longer to fill the 30% band.
+      const nextWaits = starts[i + 1] > runs[i + 1].start;
+      const room = nextWaits
+        ? 0
+        : Math.max(0, runs[i + 1].start - starts[i] - fixed - layout.drawMin);
       const give = Math.min(room, extras);
       drawDurations[i] = layout.drawMin + give;
       extras -= give;
-      pauseTicks[i] = gap - (drawDurations[i] + fixed);
+      pauseTicks[i] = starts[i + 1] - starts[i] - (drawDurations[i] + fixed);
     } else {
-      const room = Math.max(0, deadline - runs[i].start - fixed - layout.drawMin);
+      const room = Math.max(0, deadline - starts[i] - fixed - layout.drawMin);
       const give = Math.min(room, extras);
       drawDurations[i] = layout.drawMin + give;
       extras -= give;
@@ -1638,7 +1668,7 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
         'share',
       );
     }
-    placeRun(runs[i].slots, scheduled.spans, runs[i].start, placed, relative);
+    placeRun(runs[i].slots, scheduled.spans, starts[i], placed, relative);
   }
 
   /** @type {AnchorPause[]} */
@@ -1681,7 +1711,54 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
     pauses,
     coStarts: coStartsFor(project, entry, resolved.anchors, anchoredPlacements, placed),
     durationFits: [...durationFits],
+    waits: penWaitsFor(runs, resolved.anchors, words, placed),
   };
+}
+
+/**
+ * Every anchored drawn object whose first stroke starts after its word, in the
+ * order the pen draws them: a wait behind an earlier word, and the delay of a
+ * later object on the same word. Each lists the object the pen was on just
+ * before it. Ticks are scene-relative. An object that starts on its word is not
+ * listed.
+ * @param {ReadonlyArray<AnchorRun>} runs
+ * @param {Map<string, { wordIndex: number, startTicks: number }>} anchors
+ * @param {ReadonlyArray<{ text: string }>} words
+ * @param {Map<string, PlacedCue>} placed
+ * @returns {PenWait[]}
+ */
+function penWaitsFor(runs, anchors, words, placed) {
+  const sequence = runs.flatMap((run) => run.slots);
+  /** @type {PenWait[]} */
+  const waits = [];
+  sequence.forEach((slot, position) => {
+    if (slot.kind !== 'draw') return;
+    const anchor = anchors.get(slot.layerId);
+    const place = placed.get(slot.layerId);
+    if (!anchor || !place || place.cueTicks <= anchor.startTicks) return;
+    const waitTicks = place.cueTicks - anchor.startTicks;
+    waits.push({
+      layerId: slot.layerId,
+      wordIndex: anchor.wordIndex,
+      word: words[anchor.wordIndex]?.text ?? '',
+      wordStartTicks: anchor.startTicks,
+      startTicks: place.cueTicks,
+      waitTicks,
+      waitSeconds: waitTicks / TICKS_PER_SECOND,
+      waitFrames: waitTicks / TICKS_PER_FRAME,
+      heldBy: position > 0 ? slotName(sequence[position - 1]) : '',
+    });
+  });
+  return waits;
+}
+
+/**
+ * The object or objects a slot stands for, in the words an error or a report uses.
+ * @param {PacedWallSlot} slot
+ */
+function slotName(slot) {
+  if (slot.kind === 'wipe-block') return slot.wipes.map((wipe) => wipe.layerId).join(', ');
+  return slot.layerId;
 }
 
 /**
@@ -1889,15 +1966,23 @@ function runLayout(slots, scene) {
     if (slot.kind === 'wipe-block' || slot.kind === 'reveal') revealTime += slot.durationTicks;
   }
   const arrival = arrivalLiftsFromWall(slots);
-  return { inputs, drawMin, revealTime, arrival, needs: runObjectNeeds(slots, scene) };
+  return { inputs, drawMin, revealTime, arrival, ...runObjectNeeds(slots, scene) };
 }
 
 /**
  * Per-object pace-ceiling cost inside one run, including the lift that
- * precedes a drawn object. The sum is what must finish before the next anchor.
+ * precedes a drawn object. The sum is what the run needs from its start to its
+ * last stroke. `entryStart` is where the pen first touches down in the run, and
+ * `exitKind` and `exitEnd` say how the run leaves the pen: after a stroke that
+ * ends at `exitEnd`, or after a reveal that takes a turn, which has no position.
  * @param {ReadonlyArray<PacedWallSlot>} slots
  * @param {Scene} scene
- * @returns {{ layerId: string, minimumTicks: number }[]}
+ * @returns {{
+ *   needs: { layerId: string, minimumTicks: number }[],
+ *   entryStart: readonly [number, number] | undefined,
+ *   exitKind: 'draw' | 'reveal' | null,
+ *   exitEnd: readonly [number, number] | undefined,
+ * }}
  */
 function runObjectNeeds(slots, scene) {
   /** @type {{ layerId: string, minimumTicks: number }[]} */
@@ -1905,6 +1990,11 @@ function runObjectNeeds(slots, scene) {
   let prevKind = /** @type {'draw' | 'reveal' | null} */ (null);
   /** @type {readonly [number, number] | undefined} */
   let prevEnd;
+  /** @type {readonly [number, number] | undefined} */
+  let entryStart;
+  let exitKind = /** @type {'draw' | 'reveal' | null} */ (null);
+  /** @type {readonly [number, number] | undefined} */
+  let exitEnd;
   for (const slot of slots) {
     if (slot.kind === 'wipe-block') {
       needs.push({
@@ -1913,12 +2003,16 @@ function runObjectNeeds(slots, scene) {
       });
       prevKind = 'reveal';
       prevEnd = undefined;
+      exitKind = 'reveal';
+      exitEnd = undefined;
       continue;
     }
     if (slot.kind === 'reveal') {
       needs.push({ layerId: slot.layerId, minimumTicks: slot.durationTicks });
       prevKind = 'reveal';
       prevEnd = undefined;
+      exitKind = 'reveal';
+      exitEnd = undefined;
       continue;
     }
     if (slot.kind !== 'draw' || slot.strokes.length === 0) continue;
@@ -1931,64 +2025,180 @@ function runObjectNeeds(slots, scene) {
     needs.push({ layerId: slot.layerId, minimumTicks: ticks });
     prevKind = 'draw';
     prevEnd = last?.end;
+    if (!entryStart && first) entryStart = first.start;
+    // An object with no contour never moves the pen: it stays where it was.
+    if (last) {
+      exitKind = 'draw';
+      exitEnd = last.end;
+    }
   }
-  return needs;
+  return { needs, entryStart, exitKind, exitEnd };
 }
 
 /**
+ * The lift between the end of one run and the first stroke of the next, under
+ * the same floors the paced fit uses inside a run: the real travel after a
+ * stroke, and `PACED_MIN_LIFT_TICKS` after a reveal that takes a turn. A run
+ * with no contour needs none.
+ * @param {ReturnType<typeof runLayout>} from
+ * @param {ReturnType<typeof runLayout>} to
+ */
+function pickupLiftTicks(from, to) {
+  if (!to.entryStart) return 0;
+  if (from.exitKind === 'reveal') return PACED_MIN_LIFT_TICKS;
+  if (from.exitKind === 'draw' && from.exitEnd) return pacedLiftTicks(from.exitEnd, to.entryStart);
+  return 0;
+}
+
+/**
+ * Decide when each run starts (decision 0042). A run starts on its word. When
+ * the single pen is still drawing the earlier runs at that word, the run starts
+ * when the pen is free instead: the end of the earlier run's last stroke plus
+ * the lift to this run's first stroke. It never starts before its word, cue
+ * order never changes, and a later run is pushed later by every wait before it.
+ * The pen is busy only while it draws, so a word that arrives after the last
+ * stroke ends starts its run on the word, exactly as before.
+ *
+ * Nothing speeds up to catch up: a run needs the same time at the pace ceiling
+ * wherever it starts. The fit is refused, and nothing moves, when the words are
+ * out of order, or when the starts this leaves cannot finish by `deadline`: the
+ * end of the scene window, or the 2 s hold when a wipe interval is in play.
+ *
  * @param {ReadonlyArray<AnchorRun>} runs
  * @param {ReadonlyArray<ReturnType<typeof runLayout>>} layouts
  * @param {number} deadline
- * @returns {{ ok: true } | { ok: false, errors: CueError[] }}
+ * @param {number} holdReserve
+ * @param {Map<string, { wordIndex: number, startTicks: number }>} anchors
+ * @param {ReadonlyArray<{ text: string }>} words
+ * @returns {{ ok: true, starts: number[] } | { ok: false, errors: CueError[] }}
  */
-function anchorRunRefusals(runs, layouts, deadline) {
-  for (let i = 0; i < runs.length; i += 1) {
-    const nextStart = i + 1 < runs.length ? runs[i + 1].start : deadline;
-    const nextLayer = i + 1 < runs.length ? runs[i + 1].anchorLayerId : null;
-    const needs = layouts[i].needs;
-    let cursor = runs[i].start;
-    /** @type {{ layerId: string, minimumTicks: number, availableTicks: number }[]} */
-    const late = [];
-    for (const need of needs) {
-      if (late.length === 0 && nextLayer && nextStart < cursor) {
-        return {
-          ok: false,
-          errors: [{
-            code: 'anchor.order',
-            path: '/objectCues',
-            message: `Anchoring "${nextLayer}" would start it before "${need.layerId}". The timing was left unchanged.`,
-          }],
-        };
-      }
-      const availableTicks = nextStart - cursor;
-      if (need.minimumTicks > availableTicks) {
-        late.push({
-          layerId: need.layerId,
-          minimumTicks: need.minimumTicks,
-          availableTicks: Math.max(0, availableTicks),
-        });
-      }
-      cursor += need.minimumTicks;
-    }
-    if (late.length > 0) {
-      const detail = late
-        .map((need) => `${need.layerId} needs ${secondsText(need.minimumTicks)} s and ${secondsText(need.availableTicks)} s is available`)
-        .join('; ');
-      const where = nextLayer
-        ? `the anchor for "${nextLayer}"`
-        : 'the end of this scene window';
+function placeRunStarts(runs, layouts, deadline, holdReserve, anchors, words) {
+  for (let i = 0; i + 1 < runs.length; i += 1) {
+    const nextLayer = runs[i + 1].anchorLayerId;
+    const first = layouts[i].needs[0];
+    if (nextLayer && first && runs[i + 1].start < runs[i].start) {
       return {
         ok: false,
         errors: [{
-          code: 'anchor.too-short',
+          code: 'anchor.order',
           path: '/objectCues',
-          message: `Can't finish by ${where}. ${detail}. The timing was left unchanged.`,
-          minimumTicks: late.reduce((sum, need) => sum + need.minimumTicks, 0),
+          message: `Anchoring "${nextLayer}" would start it before "${first.layerId}". The timing was left unchanged.`,
         }],
       };
     }
   }
-  return { ok: true };
+
+  /** @type {number[]} */
+  const starts = [];
+  let penFreeAt = 0;
+  for (let i = 0; i < runs.length; i += 1) {
+    const start = i > 0 && penFreeAt > runs[i].start
+      ? penFreeAt + pickupLiftTicks(layouts[i - 1], layouts[i])
+      : runs[i].start;
+    starts.push(start);
+    penFreeAt = start + layouts[i].needs.reduce((sum, need) => sum + need.minimumTicks, 0);
+  }
+
+  for (let i = 0; i < runs.length; i += 1) {
+    let cursor = starts[i];
+    for (const need of layouts[i].needs) {
+      if (cursor + need.minimumTicks > deadline) {
+        if (starts[i] === runs[i].start) {
+          return { ok: false, errors: [outOfWindowError(layouts[i], starts[i], deadline)] };
+        }
+        const leader = /** @type {string} */ (runs[i].anchorLayerId);
+        const anchor = /** @type {{ wordIndex: number, startTicks: number }} */ (anchors.get(leader));
+        return {
+          ok: false,
+          errors: [waitTooLateError({
+            leader,
+            holder: slotName(runs[i - 1].slots[runs[i - 1].slots.length - 1]),
+            offender: need.layerId,
+            wordIndex: anchor.wordIndex,
+            wordText: words[anchor.wordIndex]?.text ?? '',
+            wordStart: anchor.startTicks,
+            start: starts[i],
+            cursor,
+            needTicks: need.minimumTicks,
+            deadline,
+            holdReserve,
+          })],
+        };
+      }
+      cursor += need.minimumTicks;
+    }
+  }
+  return { ok: true, starts };
+}
+
+/**
+ * An object that cannot finish by the end of the window even when it starts on
+ * its word, so no wait is involved.
+ * @param {ReturnType<typeof runLayout>} layout
+ * @param {number} start
+ * @param {number} deadline
+ * @returns {CueError}
+ */
+function outOfWindowError(layout, start, deadline) {
+  /** @type {{ layerId: string, minimumTicks: number, availableTicks: number }[]} */
+  const late = [];
+  let cursor = start;
+  for (const need of layout.needs) {
+    const availableTicks = deadline - cursor;
+    if (need.minimumTicks > availableTicks) {
+      late.push({
+        layerId: need.layerId,
+        minimumTicks: need.minimumTicks,
+        availableTicks: Math.max(0, availableTicks),
+      });
+    }
+    cursor += need.minimumTicks;
+  }
+  const detail = late
+    .map((need) => `${need.layerId} needs ${secondsText(need.minimumTicks)} s and ${secondsText(need.availableTicks)} s is available`)
+    .join('; ');
+  return {
+    code: 'anchor.too-short',
+    path: '/objectCues',
+    message: `Can't finish by the end of this scene window. ${detail}. The timing was left unchanged.`,
+    minimumTicks: late.reduce((sum, need) => sum + need.minimumTicks, 0),
+  };
+}
+
+/**
+ * A wait that leaves no room to finish: the object named, how late it would
+ * start, and the limit it hits.
+ * @param {{
+ *   leader: string,
+ *   holder: string,
+ *   offender: string,
+ *   wordIndex: number,
+ *   wordText: string,
+ *   wordStart: number,
+ *   start: number,
+ *   cursor: number,
+ *   needTicks: number,
+ *   deadline: number,
+ *   holdReserve: number,
+ * }} info
+ * @returns {CueError}
+ */
+function waitTooLateError(info) {
+  const wait = info.start - info.wordStart;
+  const endTicks = info.cursor + info.needTicks;
+  const limit = info.holdReserve > 0
+    ? `past ${secondsText(info.deadline)} s, where the 2 s hold on the finished picture has to begin`
+    : `past the end of the scene window at ${secondsText(info.deadline)} s`;
+  const lead = `"${info.leader}" is tied to word ${info.wordIndex} ("${info.wordText}", ${secondsText(info.wordStart)} s), but the pen is held by "${info.holder}" until ${secondsText(info.start)} s, so it would start ${secondsText(wait)} s late.`;
+  const tail = info.offender === info.leader
+    ? `It needs ${secondsText(info.needTicks)} s, so it would end at ${secondsText(endTicks)} s, ${limit}.`
+    : `"${info.offender}" would then start at ${secondsText(info.cursor)} s and need ${secondsText(info.needTicks)} s, ending at ${secondsText(endTicks)} s, ${limit}.`;
+  return {
+    code: 'anchor.wait-too-late',
+    path: '/objectCues',
+    message: `${lead} ${tail} The timing was left unchanged.`,
+    minimumTicks: info.needTicks,
+  };
 }
 
 /**

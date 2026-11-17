@@ -10,11 +10,18 @@
 // only when the project has a following scene cue: the gap before that cue,
 // minus this scene's end hold, is the window. Scene fits default to paced
 // (readable pace, then hold); pass --fit compressed for the whole-window pack.
+//
+// When a drawn object's word arrives while the pen is still drawing earlier
+// objects, it starts when the pen is free (decision 0042). Each object that
+// starts after its word is printed on a "Late start:" line with the word, the
+// start, the wait in ticks, seconds and frames, and the object that held the pen.
+// A wait longer than the 15-frame word gate is marked OVER.
 import { parseArgs } from 'node:util';
 import { objectPathIds } from '../src/scene/stroke-edit.js';
 import { TICKS_PER_FRAME, TICKS_PER_SECOND } from '../src/scene/timeline.js';
 import { ProjectSession } from '../src/project/session.js';
 import { liftAndJumpMetrics } from '../src/motion-report/timeline-metrics.js';
+import { OBJECT_START_GATE_FRAMES } from '../src/motion-report/targets.js';
 import { timelineFromAuthored } from '../src/project/timing.js';
 
 const USAGE = 'Usage: node scripts/fit-draw-duration.mjs <project-folder> --scene <id> [--window-frames <n> [--fit paced|compressed] | --object <layerId> --duration-frames <n>] [--dry-run]';
@@ -111,6 +118,14 @@ if (!hasObject && result.coStarts) {
       .map((object) => `${object.layerId} (${object.mode}) starts at ${object.startTicks} ticks, ${object.delayTicks} after the word`)
       .join('; ');
     console.log(`Same-word start: word ${group.wordIndex} "${group.word}" at ${group.startTicks} ticks: ${members}`);
+  }
+}
+if (!hasObject && result.waits) {
+  for (const wait of result.waits) {
+    const over = wait.waitFrames > OBJECT_START_GATE_FRAMES
+      ? ` -- OVER the ${OBJECT_START_GATE_FRAMES}-frame word gate`
+      : '';
+    console.log(`Late start: ${wait.layerId} on word ${wait.wordIndex} "${wait.word}" (${wait.wordStartTicks} ticks): starts at ${wait.startTicks} ticks, ${wait.waitTicks} ticks = ${wait.waitSeconds.toFixed(2)} s = ${wait.waitFrames.toFixed(1)} frames late, pen held by ${wait.heldBy}${over}`);
   }
 }
 if (!hasObject && result.durationFits) {
