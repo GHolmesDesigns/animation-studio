@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { importPreparedScene } from '../scene/index.js';
-import { createProject, remasterScene, saveProject } from '../project/index.js';
+import { buildPcmWav, importPreparedScene } from '../scene/index.js';
+import {
+  ProjectSession, createProject, remasterScene, saveProject,
+} from '../project/index.js';
 import {
   buildHandMask, countInkPixels, coverageCurve, frameStillSsim, isSkinRgb,
   liftAndJumpMetrics, parseSceneStarts, runMotionReport, scoreNumericGate,
@@ -21,7 +23,7 @@ import {
 import {
   DRAW_COVERAGE_END, FPS, OBJECT_EDGE_BAND_PX, STALL_COVERAGE_PP_PER_FRAME,
 } from './targets.js';
-import { resolveTimeline, TICKS_PER_FRAME } from '../scene/timeline.js';
+import { resolveTimeline, TICKS_PER_FRAME, TICKS_PER_SECOND } from '../scene/timeline.js';
 import { timelineFromAuthored } from '../project/timing.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -680,7 +682,7 @@ test('blank-run detection finds inclusive page clears', () => {
   assert.equal(windows[1].measureStartFrame, 10);
 });
 
-test('too-small objects are excluded from gating and gap scoring', () => {
+test('too-small objects are excluded from gating and drift scoring', () => {
   const videoStarts = [
     {
       layerId: 'tiny',
@@ -710,18 +712,26 @@ test('too-small objects are excluded from gating and gap scoring', () => {
       { name: 'Desk', approvedStartFrame: 40, gated: true },
     ],
     null,
-    { sceneNarrationStart: 0 },
+    {
+      sceneNarrationStart: 0,
+      wordAnchors: [
+        { layerId: 'tiny', wordIndex: 0, text: 'speck', startFrame: 10 },
+        { layerId: 'big', wordIndex: 1, text: 'desk', startFrame: 40 },
+      ],
+    },
   );
   const speck = rows.find((r) => r.name === 'Speck');
   const desk = rows.find((r) => r.name === 'Desk');
   assert.equal(speck?.result, 'na');
+  assert.equal(speck?.reason, 'too-small');
   assert.match(speck?.note ?? '', /too small/);
   assert.equal(speck?.gated, false);
+  assert.equal(speck?.wordDriftFrames, null);
   assert.equal(desk?.result, 'pass');
-  assert.equal(desk?.gapFrames, 0);
+  assert.equal(desk?.wordDriftFrames, 0);
 });
 
-test('gap scoring fails only the late object by the recorded frame gap', () => {
+test('word-start scoring fails only the object that starts late on its word, by the recorded frame count', () => {
   const rows = scoreObjectStarts(
     [
       {
@@ -738,59 +748,224 @@ test('gap scoring fails only the late object by the recorded frame gap', () => {
       { name: 'Prop', approvedStartFrame: 20, gated: true },
     ],
     null,
-    { sceneNarrationStart: 0 },
+    {
+      sceneNarrationStart: 0,
+      wordAnchors: [
+        { layerId: 'a', wordIndex: 0, text: 'Character', startFrame: 10 },
+        { layerId: 'b', wordIndex: 1, text: 'Prop', startFrame: 20 },
+      ],
+    },
   );
   assert.equal(rows.find((r) => r.name === 'Character')?.result, 'pass');
   const prop = rows.find((r) => r.name === 'Prop');
   assert.equal(prop?.result, 'fail');
-  assert.equal(prop?.gapFrames, 20);
+  assert.equal(prop?.reason, 'late');
+  assert.equal(prop?.wordDriftFrames, 20);
   assert.match(prop?.note ?? '', /late by 20 frames/);
 });
 
-test('fixture cut fails only Prop as 20 frames late; Character passes', async () => {
+/** The frames the fixture builder measured and documented for the cut. */
+function fixtureFlags() {
+  return JSON.parse(readFileSync(join(FIXTURE_DIR, 'expected-flags.json'), 'utf8'));
+}
+
+/**
+ * Save the fixture scene as a project whose narration has three timed words
+ * and whose objects are tied to the words named in `anchors` (word indexes).
+ * The cut's video starts are fixed: Character at frame 10, Prop at frame 55.
+ * The approved starts in sync-targets are Character 10 and Prop 35.
+ *
+ * Words (frames from fixtures/motion-report/expected-flags.json): 0 "Character"
+ * at 10, 1 "early" at 39, 2 "Prop" at 40.
+ *
+ * @param {string} dir
+ * @param {{ character: number | null, prop: number | null }} anchors
+ */
+function saveWordAnchoredFixtureProject(dir, anchors) {
+  const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  const scene = remasterScene(imported.scene, 'scene', 'Scene');
+  const natural = resolveTimeline(scene);
+  const charEnd = natural.strokes.find((s) => s.pathId === 'pth_a')?.endTicks ?? 20;
+  const session = new ProjectSession();
+  const created = session.create('prj_motion_words', 'Motion words', [{
+    scene,
+    objectCues: [
+      { layerId: 'lyr_character', cueTicks: 0, drawDurationTicks: null },
+      { layerId: 'lyr_prop', cueTicks: charEnd, drawDurationTicks: null },
+    ],
+  }]);
+  assert.equal(created.ok, true, JSON.stringify(created.errors));
+  const wav = join(dir, 'voice.wav');
+  writeFileSync(wav, buildPcmWav({ durationTicks: 5 * TICKS_PER_SECOND, sampleRate: 44100, channels: 1 }));
+  const audio = session.importNarration(wav);
+  assert.equal(audio.ok, true, JSON.stringify(audio.errors));
+  const flags = fixtureFlags();
+  const secondsOfFrame = (frame) => (frame * TICKS_PER_FRAME) / TICKS_PER_SECOND;
+  const timings = join(dir, 'words.json');
+  writeFileSync(timings, `${JSON.stringify({
+    narrationSha256: session.project?.narration?.sha256,
+    engine: 'fixture-aligner',
+    model: 'hand-timed',
+    words: [
+      {
+        text: 'Character',
+        startSeconds: secondsOfFrame(flags.characterWordFrame),
+        endSeconds: secondsOfFrame(flags.characterWordFrame + 10),
+      },
+      {
+        text: 'early',
+        startSeconds: secondsOfFrame(flags.propEarlyWordFrame),
+        endSeconds: secondsOfFrame(flags.propEarlyWordFrame + 0.5),
+      },
+      {
+        text: 'Prop',
+        startSeconds: secondsOfFrame(flags.propWordFrame),
+        endSeconds: secondsOfFrame(flags.propWordFrame + 10),
+      },
+    ],
+  })}\n`);
+  const words = session.importNarrationWords(timings);
+  assert.equal(words.ok, true, JSON.stringify(words.errors));
+  for (const [layerId, wordIndex] of [
+    ['lyr_character', anchors.character],
+    ['lyr_prop', anchors.prop],
+  ]) {
+    if (wordIndex === null) continue;
+    const tied = session.setObjectAnchor('scene', layerId, wordIndex);
+    assert.equal(tied.ok, true, JSON.stringify(tied.errors));
+  }
+  const projectDir = join(dir, 'project');
+  const saved = session.save(projectDir);
+  assert.equal(saved.ok, true, JSON.stringify(saved.errors));
+  return projectDir;
+}
+
+/** @param {string} dir @param {string} projectDir */
+async function reportFixtureCut(dir, projectDir) {
+  const out = join(dir, 'out');
+  const result = await runMotionReport({
+    videoPath: join(FIXTURE_DIR, 'cut.mp4'),
+    scenesPath: join(FIXTURE_DIR, 'scenes.json'),
+    outDir: out,
+    projectPath: projectDir,
+    stillsDir: join(FIXTURE_DIR, 'stills'),
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  return { out, report: /** @type {any} */ (result.json) };
+}
+
+test('fixture cut: Prop passes exactly 15 frames after its word although it is 20 frames past its approved start', async () => {
   // Force a rebuild so the two-object video is present.
   const built = spawnSync(process.execPath, [BUILD, FIXTURE_DIR], { encoding: 'utf8' });
   assert.equal(built.status, 0, built.stderr || built.stdout);
 
   const dir = mkdtempSync(join(tmpdir(), 'motion-objects-'));
   try {
-    const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
-    assert.equal(imported.ok, true, JSON.stringify(imported.errors));
-    const scene = remasterScene(imported.scene, 'scene', 'Scene');
-    const natural = resolveTimeline(scene);
-    const charEnd = natural.strokes.find((s) => s.pathId === 'pth_a')?.endTicks ?? 20;
-    const created = createProject('prj_motion_objects', 'Motion objects', [{
-      scene,
-      objectCues: [
-        { layerId: 'lyr_character', cueTicks: 0, drawDurationTicks: null },
-        { layerId: 'lyr_prop', cueTicks: charEnd, drawDurationTicks: null },
-      ],
-    }]);
-    assert.equal(created.ok, true, JSON.stringify(created.errors));
-    const projectDir = join(dir, 'project');
-    const saved = saveProject(projectDir, created.project);
-    assert.equal(saved.ok, true, JSON.stringify(saved.errors));
-
-    const out = join(dir, 'out');
-    const result = await runMotionReport({
-      videoPath: join(FIXTURE_DIR, 'cut.mp4'),
-      scenesPath: join(FIXTURE_DIR, 'scenes.json'),
-      outDir: out,
-      projectPath: projectDir,
-      stillsDir: join(FIXTURE_DIR, 'stills'),
-    });
-    assert.equal(result.ok, true, JSON.stringify(result.errors));
-    const report = /** @type {any} */ (result.json);
+    const projectDir = saveWordAnchoredFixtureProject(dir, { character: 0, prop: 2 });
+    const { out, report } = await reportFixtureCut(dir, projectDir);
     const rows = report.scenes[0].objectStarts;
     assert.ok(Array.isArray(rows));
     const character = rows.find((r) => r.name === 'Character');
     const prop = rows.find((r) => r.name === 'Prop');
+
+    // The word gate decides: Character is on its word, Prop is on the 15-frame edge.
     assert.equal(character?.result, 'pass');
-    assert.equal(prop?.result, 'fail');
-    assert.equal(prop?.gapFrames, 20);
+    assert.deepEqual(character?.selectedWord, { index: 0, text: 'Character' });
+    const flags = fixtureFlags();
+    assert.equal(character?.wordStartFrame, flags.characterWordFrame);
+    assert.equal(character?.videoStartFrame, flags.characterVideoStart);
+    assert.equal(character?.wordDriftFrames, 0);
+    assert.equal(prop?.result, 'pass');
+    assert.equal(prop?.reason, 'within-gate');
+    assert.deepEqual(prop?.selectedWord, { index: 2, text: 'Prop' });
+    assert.equal(prop?.wordStartFrame, flags.propWordFrame);
+    assert.equal(prop?.videoStartFrame, flags.propVideoStart);
+    assert.equal(prop?.wordDriftFrames, flags.propWordDriftFrames);
+    assert.equal(prop?.wordDriftFrames, 15);
+
+    // The approved-start drift is shown on the same row and did not fail it.
+    assert.equal(prop?.approvedStartFrame, flags.propApprovedStart);
+    assert.equal(prop?.approvedDriftFrames, flags.propApprovedDriftFrames);
+    assert.equal(prop?.approvedDriftFrames, 20);
+    assert.equal(character?.approvedDriftFrames, 0);
+
+    assert.equal(report.objectStartPolicy.gate.gateFrames, 15);
+    assert.equal(report.objectStartPolicy.reference.gated, false);
+
     const markdown = readFileSync(join(out, 'motion-report.md'), 'utf8');
-    assert.match(markdown, /late by 20 frames/);
+    const lines = markdown.split('\n');
+    const header = lines.find((line) => line.startsWith('| Object | Selected word'));
+    // The hand table also has a Prop row; the object-start row follows its own header.
+    const propLine = lines.slice(lines.indexOf(header ?? '')).find((line) => line.startsWith('| Prop |'));
+    assert.ok(header && propLine, markdown);
+    const column = (name) => header.split(' | ').findIndex((c) => c.includes(name));
+    const propCells = propLine.split(' | ');
+    assert.equal(propCells[column('Word drift')], '+15');
+    assert.equal(propCells[column('Approved drift')], '+20');
+    assert.match(propCells[column('Result')], /^Pass/);
     assert.ok(report.flaggedFrames.some((f) => /latest-object/.test(f.label)));
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('fixture cut: Prop 16 frames after its word fails, and an unanchored Character fails without using its approved start', async () => {
+  const built = spawnSync(process.execPath, [BUILD, FIXTURE_DIR], { encoding: 'utf8' });
+  assert.equal(built.status, 0, built.stderr || built.stdout);
+
+  const dir = mkdtempSync(join(tmpdir(), 'motion-objects-off-'));
+  try {
+    // Prop is tied to "early" at frame 39, one frame earlier than the boundary case.
+    const projectDir = saveWordAnchoredFixtureProject(dir, { character: null, prop: 1 });
+    const { out, report } = await reportFixtureCut(dir, projectDir);
+    const rows = report.scenes[0].objectStarts;
+    const character = rows.find((r) => r.name === 'Character');
+    const prop = rows.find((r) => r.name === 'Prop');
+
+    assert.equal(prop?.result, 'fail');
+    assert.equal(prop?.reason, 'late');
+    assert.equal(prop?.wordStartFrame, fixtureFlags().propEarlyWordFrame);
+    assert.equal(prop?.wordDriftFrames, fixtureFlags().propEarlyWordDriftFrames);
+    assert.equal(prop?.wordDriftFrames, 16);
+    assert.equal(prop?.approvedDriftFrames, 20);
+    assert.match(prop?.note ?? '', /late by 16 frames/);
+
+    // Character starts on its approved frame, but with no word it still fails.
+    assert.equal(character?.videoStartFrame, 10);
+    assert.equal(character?.approvedDriftFrames, 0);
+    assert.equal(character?.result, 'fail');
+    assert.equal(character?.reason, 'word-anchor.missing');
+    assert.equal(character?.selectedWord, null);
+    assert.equal(character?.wordStartFrame, null);
+    assert.equal(character?.wordDriftFrames, null);
+    assert.match(character?.note ?? '', /approved start is not used/);
+
+    const markdown = readFileSync(join(out, 'motion-report.md'), 'utf8');
+    assert.match(markdown, /\| Scene \| .*\n.*\n\| scene \| .*\| Fail \|/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a project with no narration words fails every gated object and says why', async () => {
+  ensureFixture();
+  const dir = mkdtempSync(join(tmpdir(), 'motion-no-words-'));
+  try {
+    const imported = importPreparedScene(join(FIXTURE_DIR, 'scene'));
+    assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+    const scene = remasterScene(imported.scene, 'scene', 'Scene');
+    const created = createProject('prj_no_words', 'No words', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    const projectDir = join(dir, 'project');
+    assert.equal(saveProject(projectDir, created.project).ok, true);
+    const { report } = await reportFixtureCut(dir, projectDir);
+    for (const row of report.scenes[0].objectStarts) {
+      assert.equal(row.result, 'fail', row.name);
+      assert.equal(row.reason, 'word-anchor.missing', row.name);
+      assert.match(row.note, /no narration words/, row.name);
+      assert.equal(row.wordDriftFrames, null, row.name);
+    }
   } finally {
     cleanup(dir);
   }

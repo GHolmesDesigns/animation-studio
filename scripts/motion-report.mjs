@@ -2,6 +2,11 @@
 // Score an exported cut's motion against the Wave 3 gates (C034).
 // Reads only: the MP4, scene starts, optional project, optional stills.
 //
+// With --project it also scores each object's start (C050, C057). An object
+// passes when it starts within 15 frames of its selected narration word, read
+// from the object's anchor on the project (decision 0041). Drift from the
+// approved cut's start is printed beside it and never decides the result.
+//
 // Usage:
 //   node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder>
 //     [--project <project-or-scene-folder>] [--stills <folder>]

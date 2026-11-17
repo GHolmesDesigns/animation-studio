@@ -1,11 +1,20 @@
 // @ts-check
 // Approved object-start frames for the Week 1 excerpt (C050).
 // Human-readable copy: docs/pilot/sync-targets.md. The owner approves the
-// table once in the pull request. Values here are what the report scores.
+// table once in the pull request.
+//
+// Decision 0041 (option 1B, C057): the gate compares an object's actual start
+// with the start of its selected narration word. The approved starts below are
+// reference data. The report shows each object's drift from them beside the
+// gate and never scores against them. The selected word is read from the
+// project's object anchor, not from this file.
 
 import { OBJECT_START_GATE_FRAMES } from './targets.js';
 
 /**
+ * `approvedStartFrame` is the approved cut's start, kept for the reference
+ * column. `gated` says whether the object is scored against its word start.
+ *
  * @typedef {{
  *   name: string,
  *   approvedStartFrame: number | null,
@@ -66,6 +75,26 @@ export const SYNC_TARGETS_BY_SCENE = Object.freeze({
 });
 
 export const SYNC_GATE_FRAMES = OBJECT_START_GATE_FRAMES;
+
+/**
+ * How object starts are scored, written into every report that scores them so
+ * the two comparisons cannot be read as one. `gateFrames` is the tolerance on
+ * `gate.compares`; `reference.compares` has no tolerance and never decides a
+ * result.
+ */
+export const SYNC_POLICY = Object.freeze({
+  decision: '0041',
+  gate: Object.freeze({
+    compares: 'video start vs selected word start',
+    gateFrames: SYNC_GATE_FRAMES,
+    driftField: 'wordDriftFrames',
+  }),
+  reference: Object.freeze({
+    compares: 'video start vs approved visual start',
+    gated: false,
+    driftField: 'approvedDriftFrames',
+  }),
+});
 
 /**
  * @param {string} sceneId

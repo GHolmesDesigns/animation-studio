@@ -30,14 +30,28 @@ import {
  *   finalShare: number,
  * }} ObjectVideoStart
  *
+ * @typedef {'pass' | 'fail' | 'na'} ObjectStartResult
+ *
+ * One row per measured object. Two comparisons sit side by side and are never
+ * mixed (decision 0041, option 1B):
+ *  - Gated: `videoStartFrame` against `wordStartFrame` (the selected word's
+ *    start, the target frame). `wordDriftFrames` is the signed difference.
+ *  - Reference only: `videoStartFrame` against `approvedStartFrame`.
+ *    `approvedDriftFrames` is shown for every row and never sets `result`.
+ * Drifts are video minus target, so a positive value is a late start.
+ *
  * @typedef {{
  *   layerId: string,
  *   name: string,
- *   targetStartFrame: number | null,
+ *   selectedWord: { index: number, text: string } | null,
+ *   wordStartFrame: number | null,
  *   videoStartFrame: number | null,
  *   timelineStartFrame: number | null,
- *   gapFrames: number | null,
- *   result: 'pass' | 'fail' | 'na',
+ *   wordDriftFrames: number | null,
+ *   approvedStartFrame: number | null,
+ *   approvedDriftFrames: number | null,
+ *   result: ObjectStartResult,
+ *   reason: string,
  *   note?: string,
  *   tooSmall?: boolean,
  *   gated: boolean,
@@ -186,7 +200,14 @@ export function objectHandMask(rgb, width, height) {
 }
 
 /**
- * Score each object against the approved start and optional timeline start.
+ * Score each measured object (decision 0041, option 1B).
+ *
+ * A gated object passes when its actual start is within `gateFrames` of the
+ * start of its selected word. Drift from the approved visual start is carried
+ * on every row as a separate measure and never decides the result.
+ *
+ * A gated object with no selected word, or with more than one, fails with a
+ * diagnostic. The approved start is not used in its place.
  *
  * @param {ReadonlyArray<ObjectVideoStart>} videoStarts
  * @param {ReadonlyArray<{
@@ -200,7 +221,11 @@ export function objectHandMask(rgb, width, height) {
  * @param {{
  *   sceneNarrationStart: number,
  *   gateFrames?: number,
- * }} opts
+ *   wordAnchors?: ReadonlyArray<import('./word-anchors.js').WordAnchor> | null,
+ *   wordAnchorsUnavailable?: string,
+ * }} opts `wordAnchors` are matched to objects by layer id. When it is null or
+ *   omitted, every gated object is missing its word; `wordAnchorsUnavailable`
+ *   says why (for example, no project was supplied).
  * @returns {ObjectStartRow[]}
  */
 export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
@@ -222,72 +247,82 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
       ? opts.sceneNarrationStart + timeline.startFrame
       : null;
     const approved = target?.approvedStartFrame ?? null;
+    const videoStart = video.tooSmall ? null : video.startFrame;
+    const approvedDrift = videoStart !== null && approved !== null
+      ? videoStart - approved
+      : null;
+
+    /** @type {ObjectStartRow} */
+    const row = {
+      layerId: video.layerId,
+      name: video.name,
+      selectedWord: null,
+      wordStartFrame: null,
+      videoStartFrame: videoStart,
+      timelineStartFrame: timelineAbs,
+      wordDriftFrames: null,
+      approvedStartFrame: approved,
+      approvedDriftFrames: approvedDrift,
+      result: 'na',
+      reason: 'not-gated',
+      tooSmall: video.tooSmall === true,
+      gated: false,
+    };
 
     if (video.tooSmall) {
       rows.push({
-        layerId: video.layerId,
-        name: video.name,
-        targetStartFrame: approved,
-        videoStartFrame: null,
-        timelineStartFrame: timelineAbs,
-        gapFrames: null,
-        result: 'na',
+        ...row,
+        reason: 'too-small',
         note: target?.ungatedReason ?? 'too small to measure',
-        tooSmall: true,
-        gated: false,
       });
       continue;
     }
 
-    const gated = target?.gated === true;
-    const videoStart = video.startFrame;
-    let gapFrames = null;
-    /** @type {'pass' | 'fail' | 'na'} */
-    let result = 'na';
-    /** @type {string | undefined} */
-    let note;
-
-    if (!gated) {
-      note = target?.ungatedReason ?? (target ? 'not gated' : 'no sync target');
-      if (approved !== null && videoStart !== null) {
-        gapFrames = videoStart - approved;
-        result = Math.abs(gapFrames) <= gateFrames ? 'pass' : 'fail';
-        if (result === 'fail') {
-          const seconds = (Math.abs(gapFrames) / FPS).toFixed(1);
-          const lag = gapFrames > 0
-            ? `late by ${gapFrames} frames (${seconds} s)`
-            : `early by ${-gapFrames} frames (${seconds} s)`;
-          note = `${note} ${lag}`;
-        }
-      } else {
-        result = 'na';
-      }
-    } else if (approved === null || videoStart === null) {
-      result = 'fail';
-      note = videoStart === null ? 'no video start' : 'missing approved start';
-      gapFrames = null;
-    } else {
-      gapFrames = videoStart - approved;
-      result = Math.abs(gapFrames) <= gateFrames ? 'pass' : 'fail';
-      if (result === 'fail') {
-        const seconds = (Math.abs(gapFrames) / FPS).toFixed(1);
-        note = gapFrames > 0
-          ? `late by ${gapFrames} frames (${seconds} s)`
-          : `early by ${-gapFrames} frames (${seconds} s)`;
-      }
+    if (target?.gated !== true) {
+      rows.push({
+        ...row,
+        reason: target ? 'not-gated' : 'no-sync-target',
+        note: target?.ungatedReason ?? (target ? 'not gated' : 'no sync target'),
+      });
+      continue;
     }
 
+    row.gated = true;
+    const found = findWordAnchor(video, opts.wordAnchors, opts.wordAnchorsUnavailable);
+    if (!found.ok) {
+      rows.push({
+        ...row, result: 'fail', reason: found.reason, note: found.message,
+      });
+      continue;
+    }
+
+    const { anchor } = found;
+    const wordStart = /** @type {number} */ (anchor.startFrame);
+    row.selectedWord = { index: anchor.wordIndex, text: /** @type {string} */ (anchor.text) };
+    row.wordStartFrame = wordStart;
+
+    if (videoStart === null) {
+      rows.push({
+        ...row, result: 'fail', reason: 'video-start.missing', note: 'no video start',
+      });
+      continue;
+    }
+
+    const drift = videoStart - wordStart;
+    row.wordDriftFrames = drift;
+    if (Math.abs(drift) <= gateFrames) {
+      rows.push({ ...row, result: 'pass', reason: 'within-gate' });
+      continue;
+    }
+    const seconds = (Math.abs(drift) / FPS).toFixed(1);
+    const lag = drift > 0
+      ? `late by ${drift} frames (${seconds} s)`
+      : `early by ${-drift} frames (${seconds} s)`;
     rows.push({
-      layerId: video.layerId,
-      name: video.name,
-      targetStartFrame: approved,
-      videoStartFrame: videoStart,
-      timelineStartFrame: timelineAbs,
-      gapFrames,
-      result,
-      note,
-      tooSmall: false,
-      gated,
+      ...row,
+      result: 'fail',
+      reason: drift > 0 ? 'late' : 'early',
+      note: `${lag} against the start of "${anchor.text}" (frame ${wordStart})`,
     });
   }
 
@@ -299,6 +334,57 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
     return a.name.localeCompare(b.name) || a.layerId.localeCompare(b.layerId);
   });
   return rows;
+}
+
+/**
+ * The one selected word for a gated object, or the reason there is none.
+ * Missing and ambiguous are both failures; neither falls back to the
+ * approved start.
+ *
+ * @param {ObjectVideoStart} video
+ * @param {ReadonlyArray<import('./word-anchors.js').WordAnchor> | null | undefined} anchors
+ * @param {string | undefined} unavailable
+ * @returns {{ ok: true, anchor: import('./word-anchors.js').WordAnchor }
+ *   | { ok: false, reason: string, message: string }}
+ */
+function findWordAnchor(video, anchors, unavailable) {
+  const noSubstitute = 'The approved start is not used in its place.';
+  if (!anchors) {
+    return {
+      ok: false,
+      reason: 'word-anchor.missing',
+      message: `no selected word for "${video.name}": ${unavailable ?? 'no word anchors were supplied'}. ${noSubstitute}`,
+    };
+  }
+  const mine = anchors.filter((a) => a.layerId === video.layerId);
+  const byWord = new Map(mine.map((a) => [a.wordIndex, a]));
+  if (byWord.size === 0) {
+    return {
+      ok: false,
+      reason: 'word-anchor.missing',
+      message: `no selected word for "${video.name}": the object has no word anchor. ${noSubstitute}`,
+    };
+  }
+  if (byWord.size > 1) {
+    const named = [...byWord.values()]
+      .sort((a, b) => a.wordIndex - b.wordIndex)
+      .map((a) => `word ${a.wordIndex}${a.text === null ? '' : ` "${a.text}"`}`)
+      .join(', ');
+    return {
+      ok: false,
+      reason: 'word-anchor.ambiguous',
+      message: `ambiguous selected word for "${video.name}": it is anchored to ${named}. ${noSubstitute}`,
+    };
+  }
+  const [anchor] = byWord.values();
+  if (anchor.text === null || !Number.isInteger(anchor.startFrame)) {
+    return {
+      ok: false,
+      reason: 'word-anchor.missing',
+      message: `no selected word for "${video.name}": its anchor points at word ${anchor.wordIndex}, which has no start frame. ${noSubstitute}`,
+    };
+  }
+  return { ok: true, anchor };
 }
 
 /**
