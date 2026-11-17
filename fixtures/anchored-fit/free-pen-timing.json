@@ -1,0 +1,658 @@
+{
+  "noAnchorsPaced": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": null,
+    "coStarts": null,
+    "durationFits": null,
+    "objectCues": [
+      {
+        "layerId": "lyr_head",
+        "cueTicks": 0,
+        "drawDurationTicks": 841,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_torso",
+        "cueTicks": 881,
+        "drawDurationTicks": 166,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_arms",
+        "cueTicks": 1067,
+        "drawDurationTicks": 416,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_bg",
+        "cueTicks": 1523,
+        "drawDurationTicks": 277,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_lyr_head",
+          0,
+          841
+        ],
+        [
+          "pth_lyr_torso",
+          881,
+          1047
+        ],
+        [
+          "pth_lyr_arms",
+          1067,
+          1483
+        ],
+        [
+          "pth_lyr_bg",
+          1523,
+          1800
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "anchorsFarApart": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [
+      {
+        "layerId": "lyr_head",
+        "pauseTicks": 1200,
+        "pauseSeconds": 2
+      },
+      {
+        "layerId": "lyr_arms",
+        "pauseTicks": 1740,
+        "pauseSeconds": 2.9
+      }
+    ],
+    "coStarts": [],
+    "durationFits": [],
+    "objectCues": [
+      {
+        "layerId": "lyr_head",
+        "cueTicks": 1200,
+        "drawDurationTicks": 1019,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_torso",
+        "cueTicks": 2259,
+        "drawDurationTicks": 201,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_arms",
+        "cueTicks": 4200,
+        "drawDurationTicks": 300,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      },
+      {
+        "layerId": "lyr_bg",
+        "cueTicks": 4540,
+        "drawDurationTicks": 200,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_lyr_head",
+          1200,
+          2219
+        ],
+        [
+          "pth_lyr_torso",
+          2259,
+          2460
+        ],
+        [
+          "pth_lyr_arms",
+          4200,
+          4500
+        ],
+        [
+          "pth_lyr_bg",
+          4540,
+          4740
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "runSlowedToNextWord": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [],
+    "coStarts": [],
+    "durationFits": [],
+    "objectCues": [
+      {
+        "layerId": "lyr_head",
+        "cueTicks": 0,
+        "drawDurationTicks": 718,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_torso",
+        "cueTicks": 758,
+        "drawDurationTicks": 142,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_arms",
+        "cueTicks": 900,
+        "drawDurationTicks": 516,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      },
+      {
+        "layerId": "lyr_bg",
+        "cueTicks": 1456,
+        "drawDurationTicks": 344,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_lyr_head",
+          0,
+          718
+        ],
+        [
+          "pth_lyr_torso",
+          758,
+          900
+        ],
+        [
+          "pth_lyr_arms",
+          900,
+          1416
+        ],
+        [
+          "pth_lyr_bg",
+          1456,
+          1800
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "sameWordThenFreeAnchor": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [
+      {
+        "layerId": "lyr_head",
+        "pauseTicks": 1200,
+        "pauseSeconds": 2
+      },
+      {
+        "layerId": "lyr_arms",
+        "pauseTicks": 2540,
+        "pauseSeconds": 4.233333333333333
+      }
+    ],
+    "coStarts": [
+      {
+        "wordIndex": 0,
+        "word": "The",
+        "startTicks": 1200,
+        "objects": [
+          {
+            "layerId": "lyr_head",
+            "mode": "draw",
+            "startTicks": 1200,
+            "delayTicks": 0
+          },
+          {
+            "layerId": "lyr_torso",
+            "mode": "draw",
+            "startTicks": 2259,
+            "delayTicks": 1059
+          }
+        ]
+      }
+    ],
+    "durationFits": [],
+    "objectCues": [
+      {
+        "layerId": "lyr_head",
+        "cueTicks": 1200,
+        "drawDurationTicks": 1019,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_torso",
+        "cueTicks": 2259,
+        "drawDurationTicks": 201,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_arms",
+        "cueTicks": 5000,
+        "drawDurationTicks": 300,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      },
+      {
+        "layerId": "lyr_bg",
+        "cueTicks": 5340,
+        "drawDurationTicks": 200,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_lyr_head",
+          1200,
+          2219
+        ],
+        [
+          "pth_lyr_torso",
+          2259,
+          2460
+        ],
+        [
+          "pth_lyr_arms",
+          5000,
+          5300
+        ],
+        [
+          "pth_lyr_bg",
+          5340,
+          5540
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "anchoredWipeWhileDrawing": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [
+      {
+        "layerId": "lyr_head",
+        "pauseTicks": 1200,
+        "pauseSeconds": 2
+      },
+      {
+        "layerId": "lyr_arms",
+        "pauseTicks": 1500,
+        "pauseSeconds": 2.5
+      }
+    ],
+    "coStarts": [],
+    "durationFits": [],
+    "objectCues": [
+      {
+        "layerId": "lyr_head",
+        "cueTicks": 1200,
+        "drawDurationTicks": 1219,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_torso",
+        "cueTicks": 2459,
+        "drawDurationTicks": 241,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_arms",
+        "cueTicks": 4200,
+        "drawDurationTicks": 300,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 2
+        }
+      },
+      {
+        "layerId": "lyr_bg",
+        "cueTicks": 1500,
+        "drawDurationTicks": 300,
+        "reveal": {
+          "mode": "wipe",
+          "direction": "left-to-right",
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_lyr_head",
+          1200,
+          2419
+        ],
+        [
+          "pth_lyr_torso",
+          2459,
+          2700
+        ],
+        [
+          "pth_lyr_arms",
+          4200,
+          4500
+        ],
+        [
+          "pth_lyr_bg",
+          1800,
+          1800
+        ]
+      ]
+    },
+    "reveals": [
+      {
+        "layerId": "lyr_bg",
+        "mode": "wipe",
+        "direction": "left-to-right",
+        "startTicks": 1500,
+        "durationTicks": 300,
+        "anchored": true
+      }
+    ]
+  },
+  "preparedSceneTwoAnchors": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": [
+      {
+        "layerId": "lyr_desk",
+        "pauseTicks": 1200,
+        "pauseSeconds": 2
+      },
+      {
+        "layerId": "lyr_cards",
+        "pauseTicks": 1257,
+        "pauseSeconds": 2.095
+      }
+    ],
+    "coStarts": [],
+    "durationFits": [],
+    "objectCues": [
+      {
+        "layerId": "lyr_desk",
+        "cueTicks": 1200,
+        "drawDurationTicks": 481,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 0
+        }
+      },
+      {
+        "layerId": "lyr_laptop",
+        "cueTicks": 1721,
+        "drawDurationTicks": 1222,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_cards",
+        "cueTicks": 4200,
+        "drawDurationTicks": 57,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": {
+          "wordIndex": 1
+        }
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_desk_edge",
+          1200,
+          1681
+        ],
+        [
+          "pth_laptop_screen",
+          1721,
+          2354
+        ],
+        [
+          "pth_laptop_base",
+          2374,
+          2943
+        ],
+        [
+          "pth_card_a_outline",
+          4200,
+          4219
+        ],
+        [
+          "pth_card_b_outline",
+          4239,
+          4257
+        ],
+        [
+          "pth_card_a_fill",
+          4257,
+          4257
+        ]
+      ]
+    },
+    "reveals": []
+  },
+  "wordsWithNoAnchors": {
+    "mode": "paced",
+    "windowTicks": 6000,
+    "drawingTicks": 1800,
+    "pauses": null,
+    "coStarts": null,
+    "durationFits": null,
+    "objectCues": [
+      {
+        "layerId": "lyr_head",
+        "cueTicks": 0,
+        "drawDurationTicks": 841,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_torso",
+        "cueTicks": 881,
+        "drawDurationTicks": 166,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_arms",
+        "cueTicks": 1067,
+        "drawDurationTicks": 416,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      },
+      {
+        "layerId": "lyr_bg",
+        "cueTicks": 1523,
+        "drawDurationTicks": 277,
+        "reveal": {
+          "mode": "draw",
+          "direction": null,
+          "durationTicks": 300
+        },
+        "anchor": null
+      }
+    ],
+    "timing": {
+      "durationTicks": 6000,
+      "strokes": [
+        [
+          "pth_lyr_head",
+          0,
+          841
+        ],
+        [
+          "pth_lyr_torso",
+          881,
+          1047
+        ],
+        [
+          "pth_lyr_arms",
+          1067,
+          1483
+        ],
+        [
+          "pth_lyr_bg",
+          1523,
+          1800
+        ]
+      ]
+    },
+    "reveals": []
+  }
+}
