@@ -234,7 +234,7 @@ test('a drawn object and a wipe tied to the same word are reported together in p
   }
 });
 
-test('a lone anchor is not a co-start, and a different word is still a sequential anchor', () => {
+test('a lone anchor is not a co-start, a word 0.1 s later waits for the pen, and out-of-order ties still refuse', () => {
   const dir = mkdtempSync(join(tmpdir(), 'same-word-lone-'));
   try {
     const lone = sessionWithWords(dir, [THE_AT_2S, LATER_AT_7S]);
@@ -244,20 +244,24 @@ test('a lone anchor is not a co-start, and a different word is still a sequentia
     assert.deepEqual(fitted.coStarts, []);
     assert.deepEqual(fitted.durationFits, []);
 
-    // Two tied objects then a word 0.1 s later: option 2A only allows a shared
-    // word frame, so the earlier objects must still finish before the next word.
+    // Two tied objects then a word 0.1 s later. Option 2A only shares a word frame,
+    // so the next word is a different anchor. C058 refused here; decision 0042
+    // (C059) has the cards wait for the pen, and the laptop that follows the desk
+    // on the same word is a late start in the same list.
     const tight = sessionWithWords(dir, [THE_AT_2S, { text: 'then', startTicks: 1260 }]);
     assert.equal(tight.setObjectAnchor('scn_intro', 'lyr_desk', 0).ok, true);
     assert.equal(tight.setObjectAnchor('scn_intro', 'lyr_laptop', 0).ok, true);
     assert.equal(tight.setObjectAnchor('scn_intro', 'lyr_cards', 1).ok, true);
-    const before = picture(tight.project);
-    const refused = tight.fitSceneDrawWindow('scn_intro', WINDOW);
-    assert.equal(refused.ok, false);
-    assert.equal(refused.errors[0].code, 'anchor.too-short');
-    // The desk fits in the 0.1 s; the laptop that follows it on the same word does not.
-    assert.match(refused.errors[0].message, /anchor for "lyr_cards"/);
-    assert.match(refused.errors[0].message, /lyr_laptop needs [\d.]+ s and [\d.]+ s is available/);
-    assert.deepEqual(picture(tight.project), before);
+    const waited = tight.fitSceneDrawWindow('scn_intro', WINDOW);
+    assert.equal(waited.ok, true, JSON.stringify(waited.errors));
+    const waitedEntry = /** @type {import('./io.js').Project} */ (tight.project).scenes[0];
+    assert.equal(firstStart(waitedEntry, 'lyr_desk'), THE_AT_2S.startTicks);
+    assert.ok(firstStart(waitedEntry, 'lyr_cards') >= lastEnd(waitedEntry, 'lyr_laptop'));
+    assert.deepEqual(
+      waited.waits?.map((wait) => [wait.layerId, wait.heldBy, wait.word]),
+      [['lyr_laptop', 'lyr_desk', 'the'], ['lyr_cards', 'lyr_laptop', 'then']],
+    );
+    assert.ok(waited.waits?.every((wait) => wait.startTicks > wait.wordStartTicks));
 
     // Ties that are not neighbours in path order still cannot start out of order.
     const split = sessionWithWords(dir, [THE_AT_2S, LATER_AT_7S]);

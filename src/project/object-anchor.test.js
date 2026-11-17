@@ -197,21 +197,57 @@ test('an anchored object starts on its word, and a short run slows toward the ne
   }
 });
 
-test('an anchor the pace ceiling cannot meet is refused and the project stays unchanged', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'anchor-short-'));
+test('an anchor on a word the pen is still busy at waits for the objects drawn before it (decision 0042)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'anchor-busy-'));
   try {
+    // `lyr_desk` has no anchor and draws first, from tick 0. The laptop's word is
+    // also tick 0, so the pen is busy at that word: the laptop starts when the
+    // desk is done and the lift to it is made, instead of refusing the fit.
     const session = sessionWithWords(dir, [
       { text: 'now', startSeconds: 0, endSeconds: 0.5 },
     ]);
     const anchored = session.setObjectAnchor('scn_intro', 'lyr_laptop', 0);
     assert.equal(anchored.ok, true, JSON.stringify(anchored.errors));
-    const before = picture(/** @type {import('./io.js').Project} */ (session.project));
     const fitted = session.fitSceneDrawWindow('scn_intro', 300 * TICKS_PER_FRAME);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = /** @type {import('./io.js').Project} */ (session.project).scenes[0];
+    const deskStroke = entry.timing.strokes.find((stroke) => stroke.pathId === 'pth_desk_edge');
+    const deskPath = entry.scene.paths.find((path) => path.id === 'pth_desk_edge');
+    const laptopPath = entry.scene.paths.find((path) => path.id === 'pth_laptop_screen');
+    assert.ok(deskStroke && deskPath && laptopPath);
+    const lift = pacedLiftTicks(
+      /** @type {readonly [number, number]} */ (deskPath.points[deskPath.points.length - 1]),
+      /** @type {readonly [number, number]} */ (laptopPath.points[0]),
+    );
+    const laptopStart = firstStrokeTicks(entry, 'lyr_laptop');
+    assert.equal(laptopStart, deskStroke.endTicks + lift);
+    assert.equal(fitted.waits?.length, 1);
+    assert.equal(fitted.waits?.[0].layerId, 'lyr_laptop');
+    assert.equal(fitted.waits?.[0].heldBy, 'lyr_desk');
+    assert.equal(fitted.waits?.[0].startTicks, laptopStart);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('an anchor too close to the end of the window for the object to finish is refused and the project stays unchanged', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'anchor-short-'));
+  try {
+    // 0.1 s before the window ends: the laptop needs more than that at the pace
+    // ceiling, and it starts on its word, so no wait is involved.
+    const windowTicks = 300 * TICKS_PER_FRAME;
+    const session = sessionWithWords(dir, [
+      { text: 'late', startSeconds: (windowTicks - 60) / TICKS_PER_SECOND, endSeconds: 10 },
+    ]);
+    const anchored = session.setObjectAnchor('scn_intro', 'lyr_laptop', 0);
+    assert.equal(anchored.ok, true, JSON.stringify(anchored.errors));
+    const before = picture(/** @type {import('./io.js').Project} */ (session.project));
+    const fitted = session.fitSceneDrawWindow('scn_intro', windowTicks);
     assert.equal(fitted.ok, false);
     assert.equal(fitted.errors[0].code, 'anchor.too-short');
-    assert.match(fitted.errors[0].message, /lyr_desk/);
-    assert.match(fitted.errors[0].message, /needs/);
-    assert.match(fitted.errors[0].message, /available/);
+    assert.match(fitted.errors[0].message, /end of this scene window/);
+    assert.match(fitted.errors[0].message, /lyr_laptop needs/);
+    assert.match(fitted.errors[0].message, /0\.10 s is available/);
     assert.deepEqual(picture(/** @type {import('./io.js').Project} */ (session.project)), before);
   } finally {
     cleanup(dir);
