@@ -38,6 +38,34 @@ The tolerance is unchanged from C050. Decision 0041 changes only what it is meas
 
 The selected word is the narration word the object's cue is anchored to on the project (C053, `anchor { wordIndex }`). The report reads it from the project passed with `--project` and looks the index up in the project's `narration.words`. The target frame is that word's start on the narration clock, which is the cut's clock, and it is the frame `node scripts/anchor-object.mjs <project> --list-words` prints. Word anchors are not stored in `sync-targets.js` and the report never picks a word itself.
 
+### Word-time check (C064)
+
+The gate trusts the local transcriber's word start times (decision 0039, C052). C064 ([#137](https://github.com/GHolmesDesigns/animation-studio/issues/137)) checked them on 2026-11-18 against a measure that does not use the transcriber. It was prompted by the baseline manifest's cue notes, made by ear: frame 396 "lands within 'built'" and frame 690 "within 'them'". The transcriber puts "built" at 438–444 and "them" at 664–669, more than 15 frames from either note.
+
+**Result: within the gate.** The transcriber's word times stand, and so do the Wave 4 sync results scored against them. The two manifest notes are what is off: both frames sit in the music bed, at the pause before "So" (418) and at the tail of "worked." (676–691). The manifest says its cue references give the audible phrase *around* each cue and do not put the first word on the cue frame.
+
+**Method.** The probe script is `pilot-eval-c064/probe-word-times.mjs`, kept outside the repository; it is read-only and deterministic, and two runs gave byte-identical output.
+- **Signal.** `Narration handoff - 003.wav` (SHA-256 `ad9c3fc9…`) is decoded by ffmpeg to mono 16 kHz and band-passed to the speech band, 300–3,400 Hz (two 2-pole high-pass and two 2-pole low-pass stages). The level is taken in 20 ms windows with a 10 ms hop.
+- **Threshold.** The music bed plays throughout, so the median level of the non-silent windows sits on it: −27.67 dB. The speech threshold is that median plus *K* dB, set without the transcriber's labels. *K* = 8 is primary (−19.67 dB); 6 and 10 were run to show sensitivity.
+- **Speech onset.** The first window at or above the threshold after at least 300 ms below it.
+- **Compared with.** The transcriber's words in `pilot-eval-c055-rerun/words.json` (SHA-256 `670bd6eb…`): 57 words and 3 `[MUSIC]` markers.
+
+| Check (*K* = 8) | Result |
+| --- | --- |
+| Phrase starts (a word after a `[MUSIC]` marker or a gap of 150 ms or more) against the nearest speech onset | 4 phrase starts: median 2.7, p90 6.0, max 6.0 frames. "The" 142.8 → 145.8, "So" 417.6 → 423.6, "The" 753.6 → 756.3 (the three C055 anchored to), "Nothing" 869.1 → 869.7 |
+| Speech onsets after a pause with no transcribed word within 15 frames | 0 of 21 |
+| Speech-level windows inside `[MUSIC]` markers (150 ms in from each edge) | 0 of 384, 0 of 223, 0 of 179: the transcriber's pauses hold no speech |
+| Each word against the nearest syllable rise (weak: a word that starts on a soft consonant has no clean rise) | 57 words: median 2.7, p90 13.5, max 25.5 frames. The 13 words C055 anchored to are all within 10.5. Over 15: "briefs," "Two" "see" "the" "other," (all mid-phrase) |
+| Frame 396 and frame 690 (the manifest notes) | −28.54 and −27.77 dB, at the bed level and below the threshold; the transcriber has `[MUSIC]` and the end of "worked." there |
+
+**Sensitivity.**
+- *K* = 10: the same phrase-start result (max 6.3 frames), no onset without a word, and a noisier weak check (p90 21.9).
+- *K* = 6: the threshold is low enough that the 15-frame pause before "Nothing" no longer reads as a pause, so its nearest onset is "and" (21 frames earlier). It also finds one onset at the file's last second with no word, which is music.
+
+Neither changes the result.
+
+**What it does not show.** Word ends were not checked. The check covers the 32.87 s excerpt only; the full Week 1 narration (C063) is transcribed and read in C070. Nothing in `src/`, the model, `words.json` or decisions 0040–0046 changed.
+
 ## Pen waits
 
 There is one pen. A drawn object whose word arrives while the pen is drawing another object can only start when the pen is free. Under decision 0045 that is a **wait, not a miss**: the row reads `N/A` with reason `pen-wait`, however long the wait, and the wait is listed. Only a drawn object that starts late **while the pen was free** is graded and can Fail. Only the 15-frame comparison is waived: a missing or ambiguous word anchor and a missing video start still fail, whether or not the pen was busy. Wipes, fades and pops take no pen turn and are graded exactly as before.
