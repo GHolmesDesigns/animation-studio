@@ -30,6 +30,7 @@ npm run serve                       # local studio page (127.0.0.1, see docs/pil
 npm run version:next                # next version, computed from origin/main
 npm run finalize:card -- <issue>    # assign a version after QA passes
 npm run check:version-bump          # release gate used by CI
+node scripts/produce.mjs <plan.json> # plan to exported, scored cut (docs/pilot/production-plan.md)
 ```
 
 ## Versioning in one paragraph
