@@ -1,6 +1,6 @@
 # 0046. C055 Wave 4 sync result is Pass under decision 0045, and Fail as run
 
-Status: proposed
+Status: accepted (owner sign-off 2026-11-18)
 
 Date: 2026-11-17
 
