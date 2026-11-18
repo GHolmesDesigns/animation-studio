@@ -24,6 +24,7 @@ import {
 import { latestObjectStartFrame, scoreObjectStarts } from './object-starts.js';
 import { SYNC_POLICY, syncTargetsForScene } from './sync-targets.js';
 import { wordAnchorsFromCues } from './word-anchors.js';
+import { analyzePenBusy, anchoredGrading, penWaitsFromRows } from './pen-waits.js';
 
 /** Analysis width for ink/hand metrics. Full resolution kept for SSIM and sheets. */
 const ANALYSIS_WIDTH = 640;
@@ -185,6 +186,12 @@ export async function runMotionReport(input) {
    * @type {Map<string, import('./word-anchors.js').WordAnchor[]>}
    */
   const wordAnchorsByScene = new Map();
+  /**
+   * The pen-busy test per scene that has a word-anchored object (decision 0045).
+   * A scene with no anchors has no entry here and is graded exactly as before.
+   * @type {Map<string, ReturnType<typeof analyzePenBusy>>}
+   */
+  const penBusyByScene = new Map();
   let wordAnchorsUnavailable = 'no project document was read, so there are no word anchors';
   /** @type {string | null} */
   let projectRoot = null;
@@ -254,10 +261,15 @@ export async function runMotionReport(input) {
           analyzeProjectScene(entry, characterLayerIds),
         );
         if (narrationWords && narrationWords.length > 0) {
-          wordAnchorsByScene.set(
-            sceneId,
-            wordAnchorsFromCues(entry.objectCues ?? [], narrationWords),
-          );
+          const anchors = wordAnchorsFromCues(entry.objectCues ?? [], narrationWords);
+          wordAnchorsByScene.set(sceneId, anchors);
+          if (anchors.length > 0) {
+            penBusyByScene.set(sceneId, analyzePenBusy({
+              entry,
+              words: narrationWords,
+              sceneStartFrame: match?.startFrame ?? null,
+            }));
+          }
         }
         const assets = loadSceneObjectAssets(entry.scene, projectRoot);
         if (!assets.ok) return assets;
@@ -360,6 +372,7 @@ export async function runMotionReport(input) {
           /** @type {any} */ (timeline).objects
         )
         : null;
+      const penBusy = penBusyByScene.get(scene.id);
       objectStartRowsByScene.set(
         scene.id,
         scoreObjectStarts(
@@ -370,6 +383,8 @@ export async function runMotionReport(input) {
             sceneNarrationStart: scene.startFrame,
             wordAnchors: wordAnchorsByScene.get(scene.id) ?? null,
             wordAnchorsUnavailable,
+            // Only an anchored scene whose pen-busy test ran can exempt a wait.
+            penBusy: penBusy?.ok ? penBusy.byLayer : null,
           },
         ),
       );
@@ -429,6 +444,12 @@ export async function runMotionReport(input) {
       )
       : undefined;
 
+    // A scene with at least one word-anchored object is timed to the narration
+    // (decision 0045). A scene run without a project, or without narration
+    // words, has no known anchors and is graded exactly as before.
+    const anchored = (wordAnchorsByScene.get(scene.id)?.length ?? 0) > 0;
+    const penBusy = penBusyByScene.get(scene.id);
+
     const hasHandSpeed = Number.isFinite(video.handCentroidSpeedP50);
     const hasPenSpeed = timeline && Number.isFinite(/** @type {any} */ (timeline).penTipSpeedP50);
     /** @type {'handCentroid' | 'penTip' | 'none'} */
@@ -458,11 +479,27 @@ export async function runMotionReport(input) {
         : 'na',
       finalSsim,
       speedSource,
+      anchoredScene: anchored,
       handByObject,
     });
 
     const objectStarts = objectStartRowsByScene.get(scene.id) ?? null;
     const measureWindow = measureWindows?.find((w) => w.id === scene.id) ?? null;
+
+    // Additions that exist only in an anchored scene.
+    const anchoredAdditions = anchored
+      ? {
+        penWaits: penWaitsFromRows(
+          objectStarts ?? [],
+          penBusy?.ok ? penBusy.byLayer : null,
+        ),
+        anchoredGrading: anchoredGrading(
+          penBusy?.ok
+            ? { ran: true }
+            : { ran: false, reason: penBusy?.reason ?? 'the pen-busy test was not set up for this scene' },
+        ),
+      }
+      : {};
 
     sceneReports.push({
       id: scene.id,
@@ -500,6 +537,7 @@ export async function runMotionReport(input) {
       handOnScreenShare: video.handOnScreenShare,
       speedSource,
       handByObject,
+      ...anchoredAdditions,
     });
   }
 
@@ -602,6 +640,13 @@ export async function runMotionReport(input) {
       handByObject: s.handByObject,
       measureWindow: /** @type {any} */ (s).measureWindow,
       objectStarts: /** @type {any} */ (s).objectStarts,
+      // Only a scene with a word-anchored object carries these (decision 0045).
+      ...(/** @type {any} */ (s).anchoredGrading
+        ? {
+          penWaits: /** @type {any} */ (s).penWaits,
+          anchoredGrading: /** @type {any} */ (s).anchoredGrading,
+        }
+        : {}),
     })),
     flaggedEvents,
     flaggedFrames: flaggedImages.map((f) => ({
@@ -623,6 +668,12 @@ export async function runMotionReport(input) {
       speedSource: s.speedSource,
       handByObject: s.handByObject,
       objectStarts: /** @type {any} */ (s).objectStarts,
+      ...(/** @type {any} */ (s).anchoredGrading
+        ? {
+          penWaits: /** @type {any} */ (s).penWaits,
+          anchoredGrading: /** @type {any} */ (s).anchoredGrading,
+        }
+        : {}),
     })),
   });
 

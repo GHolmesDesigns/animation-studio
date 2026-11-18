@@ -2,7 +2,9 @@
 import { GATES, scoreNumericGate } from './targets.js';
 
 /**
- * @typedef {import('./targets.js').GateResult} GateResult
+ * A scored row is `report-only` when its value is printed against its gate but
+ * the gate cannot fail the scene (decision 0045).
+ * @typedef {import('./targets.js').GateResult | 'report-only'} GateResult
  * @typedef {{
  *   id: string,
  *   label: string,
@@ -15,8 +17,26 @@ import { GATES, scoreNumericGate } from './targets.js';
  */
 
 /**
+ * The four pacing rows decision 0045 makes report-only in a scene that has a
+ * word-anchored object. When the words are spoken sets how long the finished
+ * picture holds, how long a quiet stretch lasts, how much of the scene is
+ * drawing and how often the hand is up. Every other row keeps grading.
+ */
+export const REPORT_ONLY_GATE_IDS = Object.freeze([
+  GATES.drawingShare.id,
+  GATES.holdSeconds.id,
+  GATES.longestStallSeconds.id,
+  GATES.handOnScreenShare.id,
+]);
+
+/**
  * Score video + timeline metrics for one scene against Wave 3 gates.
  * Speed uses hand centroid when a hand was measured; otherwise pen tip when present.
+ *
+ * `anchoredScene` says the scene has at least one word-anchored object (decision
+ * 0045). The four pacing rows in `REPORT_ONLY_GATE_IDS` then keep their value,
+ * unit and card, read `report-only`, and say in the note what the Wave 3 gate
+ * would have read. Without it every row is graded as before.
  * @param {{
  *   drawingShare: number,
  *   holdSeconds: number,
@@ -31,6 +51,7 @@ import { GATES, scoreNumericGate } from './targets.js';
  *   characterFirst?: GateResult,
  *   finalSsim?: number | null,
  *   speedSource?: 'handCentroid' | 'penTip' | 'none',
+ *   anchoredScene?: boolean,
  *   handByObject?: ReadonlyArray<{
  *     layerId: string,
  *     name: string,
@@ -176,7 +197,38 @@ export function scoreSceneGates(metrics) {
       : scoreNumericGate(ssim, GATES.finalSsim),
   });
 
-  return rows;
+  return metrics.anchoredScene === true ? rows.map(asReportOnly) : rows;
+}
+
+/**
+ * The row with its result swapped for `report-only` when it is one of the four
+ * pacing rows. The note keeps the Wave 3 reading next to the number.
+ * @param {ScoredGate} row
+ * @returns {ScoredGate}
+ */
+function asReportOnly(row) {
+  if (!REPORT_ONLY_GATE_IDS.includes(row.id)) return row;
+  const gate = /** @type {{ min?: number, max?: number, unit: string }} */ (
+    /** @type {Record<string, unknown>} */ (GATES)[row.id]
+  );
+  const wave3 = row.result === 'pass' ? 'Pass' : row.result === 'fail' ? 'Fail' : 'N/A';
+  return {
+    ...row,
+    result: 'report-only',
+    note: `Wave 3 gate: ${describeGate(gate)}, would read ${wave3}`,
+  };
+}
+
+/**
+ * A gate's limits in words: "at least 2.0 s", "at most 1.5 s", "30% to 80%".
+ * @param {{ min?: number, max?: number, unit: string }} gate
+ */
+function describeGate(gate) {
+  /** @param {number} v */
+  const fmt = (v) => (gate.unit === 'share' ? `${Math.round(v * 100)}%` : `${v.toFixed(1)} s`);
+  if (gate.min !== undefined && gate.max !== undefined) return `${fmt(gate.min)} to ${fmt(gate.max)}`;
+  if (gate.min !== undefined) return `at least ${fmt(gate.min)}`;
+  return `at most ${fmt(/** @type {number} */ (gate.max))}`;
 }
 
 /**

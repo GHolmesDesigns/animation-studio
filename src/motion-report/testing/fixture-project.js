@@ -6,21 +6,19 @@
 // frame 55. The words, in frames (fixtures/motion-report*/expected-flags.json):
 // 0 "Character" at 10, 1 "early" at 39, 2 "Prop" at 40.
 //
-// By default the cues are the fixture's own: Character at tick 0 and Prop right
-// after it, both on their natural, very short drawing times, so the pen is free
-// at every word. `busy: true` makes Character draw from tick 160 to tick 1160
-// (frames 8 to 58), so the pen is drawing Character at all three words and Prop
-// follows it.
+// The project's timeline decides whether the pen was busy at a word; the cut's
+// video does not change. Both objects draw on their natural, very short times
+// (40 ticks each). By default Character is cued at tick 0 and Prop right after
+// it, so the pen is free at every word (ticks 200, 780 and 800). `characterCueTicks`
+// moves Character, and Prop with it, so Character is drawing at a word:
+// 180 puts Character's strokes over tick 200 (word 0) and 770 puts them over
+// ticks 780 and 800 (words 1 and 2).
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPcmWav, importPreparedScene } from '../../scene/index.js';
 import { ProjectSession, createProject, remasterScene, saveProject } from '../../project/index.js';
 import { resolveTimeline, TICKS_PER_FRAME, TICKS_PER_SECOND } from '../../scene/timeline.js';
-
-/** Ticks Character draws for when `busy` is set. */
-export const BUSY_CHARACTER_START_TICKS = 160;
-export const BUSY_CHARACTER_DRAW_TICKS = 1000;
 
 /**
  * @param {string} inputDir A copy of the fixture: `scene/`, `expected-flags.json`.
@@ -37,17 +35,22 @@ export function readFixtureFlags(inputDir) {
  *   workDir: string,
  *   anchors?: { character: number | null, prop: number | null },
  *   words?: boolean,
- *   busy?: boolean,
+ *   characterCueTicks?: number,
+ *   propGapTicks?: number,
  *   sceneCueTicks?: number,
  * }} options `anchors` are word indexes. `words: false` saves a project with no
- *   narration at all (nothing can be anchored). `sceneCueTicks` puts the scene
- *   at that tick on the narration clock; the default is 0.
+ *   narration at all (nothing can be anchored). `characterCueTicks` is where
+ *   Character starts in the scene (Prop follows it); the default is 0.
+ *   `propGapTicks` is the pen's lift between Character and Prop; the default 0
+ *   makes the fixture's 300 px jump with no lift, which fails the jump row, and
+ *   40 (two frames) clears it. `sceneCueTicks` puts the scene at that tick on the narration clock; the
+ *   default is 0.
  * @returns {string} The project folder.
  */
 export function saveFixtureProject(options) {
   const {
     inputDir, workDir, anchors = { character: null, prop: null }, words = true,
-    busy = false, sceneCueTicks = 0,
+    characterCueTicks = 0, propGapTicks = 0, sceneCueTicks = 0,
   } = options;
   mkdirSync(workDir, { recursive: true });
   const imported = importPreparedScene(join(inputDir, 'scene'));
@@ -65,23 +68,10 @@ export function saveFixtureProject(options) {
 
   const natural = resolveTimeline(scene);
   const naturalCharacterEnd = natural.strokes.find((s) => s.pathId === 'pth_a')?.endTicks ?? 20;
-  const objectCues = busy
-    ? [
-      {
-        layerId: 'lyr_character',
-        cueTicks: BUSY_CHARACTER_START_TICKS,
-        drawDurationTicks: BUSY_CHARACTER_DRAW_TICKS,
-      },
-      {
-        layerId: 'lyr_prop',
-        cueTicks: BUSY_CHARACTER_START_TICKS + BUSY_CHARACTER_DRAW_TICKS,
-        drawDurationTicks: null,
-      },
-    ]
-    : [
-      { layerId: 'lyr_character', cueTicks: 0, drawDurationTicks: null },
-      { layerId: 'lyr_prop', cueTicks: naturalCharacterEnd, drawDurationTicks: null },
-    ];
+  const objectCues = [
+    { layerId: 'lyr_character', cueTicks: characterCueTicks, drawDurationTicks: null },
+    { layerId: 'lyr_prop', cueTicks: characterCueTicks + naturalCharacterEnd + propGapTicks, drawDurationTicks: null },
+  ];
   const session = new ProjectSession();
   const created = session.create('prj_motion_words', 'Motion words', [{
     scene,
