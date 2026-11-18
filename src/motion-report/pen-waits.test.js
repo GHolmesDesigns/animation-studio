@@ -142,7 +142,8 @@ test('a pen wait is listed and does not fail the scene', () => {
       penWaits: waits,
     }],
   });
-  assert.match(markdown, /\| 003 \| .*\| Pass \|\n/, 'only a graded Fail can fail the scene');
+  // Only a graded Fail can fail the scene; the summary counts the two waits (C062).
+  assert.match(markdown, /\| 003 \| .*\| Pass, 2 pen waits \(longest 1\.57 s\) \|\n/);
   assert.match(markdown, /Pen waits \(decision 0045\)/);
   const row = markdown.split('\n').find((line) => line.startsWith('| 05-arms-hands | The (word 12) | 143 | 190 | +47 frames (1.57 s) |'));
   assert.ok(row, markdown);
@@ -340,7 +341,7 @@ test('a pacing row in an anchored scene is report-only', () => {
       penWaits: [],
     }],
   });
-  assert.match(markdown, /\| 004 \| .*\| Pass \|\n/);
+  assert.match(markdown, /\| 004 \| .*\| Pass, 4 report only \(4 would fail\) \|\n/);
   assert.match(markdown, /\| Hold on the finished picture \| 0\.13 \(Wave 3 gate: at least 2\.0 s, would read Fail\) \| Report only \| C036 \|/);
   assert.equal((markdown.match(/\| Report only \|/g) ?? []).length, 4);
 });
@@ -364,16 +365,17 @@ test('[unchanged] other Wave 3 rows still fail an anchored scene', () => {
     scenes: [{
       id: '004',
       gates: scoreSceneGates({ ...FAR_OUTSIDE, handCentroidSpeedP90: 13000, anchoredScene: true }),
-      drawingShare: 0.5,
-      holdSeconds: 2,
-      longestStallSeconds: 0,
-      handOnScreenShare: 0.6,
+      drawingShare: FAR_OUTSIDE.drawingShare,
+      holdSeconds: FAR_OUTSIDE.holdSeconds,
+      longestStallSeconds: FAR_OUTSIDE.longestStallSeconds,
+      handOnScreenShare: FAR_OUTSIDE.handOnScreenShare,
       speedSource: 'handCentroid',
       anchoredGrading: RAN,
       penWaits: [],
     }],
   });
-  assert.match(markdown, /\| 004 \| .*\| Fail \|\n/);
+  // The summary marking (C062) follows the Fail; it never turns it into a Pass.
+  assert.match(markdown, /\| 004 \| .*\| Fail, 4 report only \(4 would fail\) \|\n/);
 });
 
 test('[unchanged] the four pacing rows still fail in a scene with no anchors', () => {

@@ -77,7 +77,8 @@ test('[unchanged] a free-pen late start still fails the word gate', async () => 
   assert.equal(prop.reason, 'late');
   assert.equal(prop.wordDriftFrames, readFixtureFlags(INPUT).propEarlyWordDriftFrames);
   assert.equal(row(scene, 'Character').result, 'pass');
-  assert.match(markdown, /\| scene \| .*\| Fail \|\n/);
+  // The hold (0.67 s) and hand on screen (0%) would fail their Wave 3 gates (C062).
+  assert.match(markdown, /\| scene \| .*\| Fail, 4 report only \(2 would fail\) \|\n/);
 });
 
 test('[unchanged] a free pen at the word keeps the 15-frame grade, exactly 15 frames late passes', async () => {
@@ -130,7 +131,7 @@ test('a pen wait is listed and does not fail the scene', async () => {
   assert.deepEqual(wait.drawingAtWord, { layerId: 'lyr_character', name: 'Character' });
 
   assert.equal(scene.gates.some((g) => g.result === 'fail'), false);
-  assert.match(markdown, /\| scene \| .*\| Pass \|\n/);
+  assert.match(markdown, /\| scene \| .*\| Pass, 4 report only \(2 would fail\), 1 pen wait \(longest 1\.50 s\) \|\n/);
   assert.match(markdown, /Pen waits \(decision 0045\)/);
   assert.match(markdown, /\| Prop \| Character \(word 0\) \| 10 \| 55 \| \+45 frames \(1\.50 s\) \| Character \| Character \|/);
 });
@@ -173,7 +174,7 @@ test('[unchanged] other rows still fail an anchored scene: a lift-less jump fail
     anchors: { character: 0, prop: 2 }, propGapTicks: 0,
   });
   assert.equal(gate(scene, 'liftLessJumps').result, 'fail');
-  assert.match(markdown, /\| scene \| .*\| Fail \|\n/);
+  assert.match(markdown, /\| scene \| .*\| Fail, 4 report only \(2 would fail\) \|\n/);
 });
 
 // The project cues the scene 5 frames (100 ticks) after the start the starts

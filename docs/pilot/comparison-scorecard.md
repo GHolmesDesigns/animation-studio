@@ -517,6 +517,8 @@ The one-page reports the owner signs: `Documents/Animation Studio/pilot-eval-c05
 
 The summary table at the top of each report prints only "Pass" in the Result column for a scene such as scene 004, whose hold is 0.13 s. The report-only marking and the would-read notes appear only in each scene's own section, so a reader who scans the summary could miss them. A new card could mark the summary row, for example "Pass, 4 rows report only". No code was changed here.
 
+Later built as C062 ([#133](https://github.com/GHolmesDesigns/animation-studio/issues/133)), which also counts each scene's pen waits in the summary. The reports and hashes above were not regenerated and stay as recorded.
+
 The subsections below are the as-run record, kept as written on 2026-11-17 before the re-score, except that their decision statuses were brought up to date on 2026-11-18 when the owner signed off.
 
 ### What ran

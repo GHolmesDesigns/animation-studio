@@ -15,7 +15,7 @@ export {
   analyzeFrame, handHeightByObject, summarizeSceneVideo, summarizeHand,
 } from './video-metrics.js';
 export { parseSceneStarts } from './scenes.js';
-export { scoreSceneGates } from './gates.js';
+export { scoreSceneGates, wave3Reading } from './gates.js';
 export { stableStringify, formatMarkdown } from './format.js';
 export { buildContactSheet, rgbToPng } from './contact-sheet.js';
 export { runMotionReport, validateMotionReportInput } from './run-report.js';
