@@ -6,6 +6,8 @@ Date: 2026-11-17
 
 PRD sections affected: TL-04, AN-06
 
+Note (2026-11-17): this record stays the as-run result. The same exports re-scored under decision 0045 read Pass; see [0046](0046-c055-wave4-sync-result-pass-under-0045.md).
+
 Cites decisions [0029](0029-c029-wave2-matched-comparison-pass.md), [0037](0037-wave3-motion-result-pass.md), [0040](0040-c055-wave4-sync-result-fail.md), [0041](0041-c056-wave4-sync-conflict-policy.md), [0042](0042-wave4-pen-busy-wait-rule.md) and [0043](0043-anchored-fit-spare-time-between-runs.md). This result is separate from the C029 matched-revision Pass (0029) and the Wave 3 motion Pass (0037); neither is changed.
 
 Decision 0040 is the stop record of the first C055 run (2026-11-15, stopped before export) and stays as history. This record is the result of the re-run that decision 0041 and 0042 called for, after C057, C058, C059 and C060 landed. The numbers and hashes are in the "Re-score after Wave 4 (C055)" section of `docs/pilot/comparison-scorecard.md`.

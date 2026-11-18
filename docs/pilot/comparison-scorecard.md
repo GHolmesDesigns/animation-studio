@@ -8,9 +8,9 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail**, both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -19,7 +19,7 @@ Use `Pass`, `Fail`, or `Pending` for every evidence row.
 - `Pass` requires the reviewer named above and a reference to an output, time entry, or observation.
 - `Fail` records the visible deviation or unacceptable behavior and any correction minutes.
 - `Pending` means the input, observation, or approval is missing. It contributes no pass and keeps the overall result `Pending`.
-- Wave 4 object-start rows are scored by the motion report, not by the reviewer. `Pass` means the object's actual start is within 15 frames of the start of its selected narration word (decision 0041). Drift from the approved cut's start is printed beside it for reference and never changes the row. A gated object with no selected word, or more than one, is `Fail`. An object that waits for the pen (decision 0042) is scored the same way: a start more than 15 frames after its word is a `Fail`, and the wait does not widen the tolerance. See `sync-targets.md`.
+- Wave 4 object-start rows are scored by the motion report, not by the reviewer. `Pass` means the object's actual start is within 15 frames of the start of its selected narration word (decision 0041). Drift from the approved cut's start is printed beside it for reference and never changes the row. A gated object with no selected word, or more than one, is `Fail`. An object that waits for the pen (decision 0042) is scored the same way: a start more than 15 frames after its word is a `Fail`, and the wait does not widen the tolerance. This is the rule the as-run C055 result was scored with; the next bullet (decision 0045) replaces it for a run scored with a report built from C061 on. See `sync-targets.md`.
 - From decision 0045 (built by C061), a drawn object that waited for the single pen is not graded: it is listed with its wait and is not a miss, and only a drawn object that starts late while the pen was free is `Fail`. In a scene with a word-anchored object, the drawing share, hold, longest stall and hand-on-screen rows show their value as report-only and cannot fail the scene; every other Wave 3 row still grades. These rules apply to a run scored with a report built from C061 on. A run scored earlier keeps the result it was scored with.
 - The current workflow and pilot workflow are scored independently on the exact approved revision. The completed MP4 is the quality baseline and is not recreated solely for timing. The pilot passes only if every required quality row passes and the agreed revision-time target is met.
 
@@ -46,7 +46,8 @@ Studio artwork and local evaluation outputs stay outside the repository. Paths b
 | C048 motion reports | `Documents/Animation Studio/pilot-eval-c048/reports/first-cut/` and `reports/revised-cut/` | **Present** — hashes in "Re-score after C048" below. |
 | Pilot first-cut MP4 (C055 re-run, Wave 4) | Local eval: `Documents/Animation Studio/pilot-eval-c055-rerun/out/first-cut.mp4` (C048 project with C052 words, anchored and paced-fit on `main` `3a048a0`, freeze `c055_first_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `FB68CD0E75429451F0C684B00E213458261C107ACA120B6E51B589118E58C4F5`; freeze snapshot document SHA-256 `F8B4AB220AE1F87A8AFD67377B7F3CD87DFE40E417A70E40887B0C0BB00A85B1` |
 | Pilot revised-cut MP4 (C055 re-run, Wave 4) | Local eval: `Documents/Animation Studio/pilot-eval-c055-rerun/out/revised-cut.mp4` (freeze `c055_revised_cut`) | **Present** — 1920×1080, 30 fps, 986 frames; SHA-256 `D8487C7E7CB35EEC7D8480E61DBE2713B14A89EC6329AB023B14D9875B4F104F`; freeze snapshot document SHA-256 `E35471CC0FDE6E6C1ECB61FD590A6E29CCFA0E1544A275BC9288D1D6D9796B62` |
-| C055 re-run motion reports | `Documents/Animation Studio/pilot-eval-c055-rerun/reports/first-cut/` and `reports/revised-cut/` (`motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png`, `flagged-frames.json`); second pass in `reports-run2/` | **Present** — hashes and the byte-identical check in "Re-score after Wave 4 (C055)" below. Wave 4 sync result: Fail. |
+| C055 re-run motion reports | `Documents/Animation Studio/pilot-eval-c055-rerun/reports/first-cut/` and `reports/revised-cut/` (`motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png`, `flagged-frames.json`); second pass in `reports-run2/` | **Present** — hashes and the byte-identical check in "Re-score after Wave 4 (C055)" below. Wave 4 sync result as run: Fail. |
+| C055 re-score motion reports (decision 0045) | `Documents/Animation Studio/pilot-eval-c055-rescore/reports/first-cut/` and `reports/revised-cut/` (the five report files); second pass in `reports-run2/`. Same exports as the re-run row above, scored by the report built in C061. | **Present** — hashes, the byte-identical check and the comparison with the as-run reports in "Re-score under decision 0045" below. Wave 4 sync result under decision 0045: Pass. |
 | Current-workflow revised cut | Owner-run in the current The Spine workflow (outside repo) | **Present** — Garnie Holmes applied the C001 brief once; timed as a 5-minute sitting (2026-11-11). Cut stays outside the repository. |
 | Narration WAV (manifest handoff) | `Narration handoff - 003.wav` under the Week 1 root | **Verified** — SHA-256 `AD9C3FC9F85E8D330DEACC01DB1B4757D95D6C6E8205C1E1BD3AD3B191BB584D` (5,810,850 bytes) |
 | Scene 003–005 production plans (C029) | Local eval: `Documents/Animation Studio/pilot-eval-c029/` assembled handoffs + approved plans from real layer PNGs (propose → fill sweep → approve → assemble) | Observed — plans and artwork outside the repo; not hand-authored placeholders |
@@ -339,11 +340,184 @@ Owner review on 2026-11-10 failed source fidelity and overlapping artwork for th
 
 Owner review 2026-11-11 failed all five visual rows on the C021 MP4s (decision 0019): fixture-scale rectangles then finished PNGs, no pen. Timing on that run stays on record as a measurement of cuts that did not draw the artwork. C029 replaces the live gate with production-contour evidence.
 
-## Re-score after Wave 4 (C055) — **Fail; re-run complete, both cuts exported (2026-11-17)**
+## Re-score after Wave 4 (C055) — **Fail as run; Pass under decision 0045 (2026-11-17)**
 
-Decision records: [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records this result (proposed; owner review pending). [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record and stays as history. The rules this run followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
+Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) records both results (proposed; owner review pending). [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) (accepted) sets the grading rules the re-score used. [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records the as-run Fail (proposed) and stays the as-run record. [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record and stays as history. The rules the as-run result followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
 
-**Result: Fail.** The card's stop rule applies twice. Seven of 24 gated first-cut start rows fail, and five of 14 gated revised-cut start rows outside scene 005 fail. Ten Wave 3 rows that passed in the C049 re-score now fail. Nothing was tuned to rescue them. Final-frame SSIM is at least 0.95 in every scene, and the motion reports repeat byte for byte. Running the motion report a second time on the same exports gave byte-identical files for both cuts.
+**Result as run: Fail.** The same exports re-scored under decision 0045 read **Pass** (next subsection). The card's stop rule applied twice under the rules then in force. Seven of 24 gated first-cut start rows fail, and five of 14 gated revised-cut start rows outside scene 005 fail. Ten Wave 3 rows that passed in the C049 re-score now fail. Nothing was tuned to rescue them. Final-frame SSIM is at least 0.95 in every scene, and the motion reports repeat byte for byte. Running the motion report a second time on the same exports gave byte-identical files for both cuts.
+
+### Re-score under decision 0045
+
+**Two results for the same cuts, and both are true.** Under the rules in force when the re-run was scored (decisions 0041 and 0042 and the Wave 3 gates), the Wave 4 sync result for C055 is **Fail**. Under decision 0045, which the owner accepted on 2026-11-17 and C061 built into the motion report, the same cuts read **Pass**.
+
+**Nothing about the cuts changed.** The inputs are the same two exports, the same fitted projects, the same anchors and the same narration words (hashes re-checked below). Every measured number in the new reports (video starts, drifts, speeds, hand heights, shares, holds, stalls, SSIM) is identical to the as-run reports. Only the grading rule changed. A drawing that had to wait for the single pen is now listed with its wait and no longer counts as a miss. In a scene timed to the narration, four pacing rows (drawing share, hold on the finished picture, longest stall, hand on screen) print their value and what the Wave 3 gate would have read, and cannot fail the scene.
+
+**The Pass is a change of grading rule, not of the cuts, and it is not a visual result.** Nobody has watched either cut. The seven pen waits are as long as they were (8 to 86 frames, up to 2.9 s after the word). Scene 004 on the first cut still holds the finished picture for 0.13 s and has a 3 s stretch with nothing drawn. The owner chose not to grade those rows; that is not evidence that the pacing is good.
+
+| Check (card #111) | As run: rules of 0041, 0042 and the Wave 3 gates | Under decision 0045 |
+| --- | --- | --- |
+| First cut: every gated start row within 15 frames of its word | **Fail**: 17 of 24 pass, 7 late | **Pass**: 17 of 24 graded and pass, 7 pen waits listed, none a miss |
+| Revised cut, scenes 003 and 004 | **Fail**: 9 of 14 pass, 5 late | **Pass**: 9 of 14 graded and pass, 5 pen waits listed |
+| Revised cut, scene 005 (reported, not scored) | 8 of 10 pass, 2 late | 8 of 10 graded and pass, 2 pen waits listed |
+| Wave 3 rows that passed in the C049 re-score | **Fail**: 10 rows (scene 003 hold; scene 004 drawing share, hold, stall, hand on screen; both cuts) | **Report only**: the same 10 rows print the same values and cannot fail a scene. Every other Wave 3 row passes |
+| Final-frame SSIM at least 0.95 | Pass: 0.9975 to 0.9983 | Pass: the same values |
+| Jumps over 150 px with a lift under 2 frames | 0 in every scene | 0 in every scene |
+| Scene Result printed by the report | Fail in all six scene entries (three scenes, two cuts) | Pass in all six |
+| Report files byte-identical across two runs | Pass | Pass |
+| **Wave 4 sync result** | **Fail** | **Pass** |
+
+#### What ran in the re-score
+
+- **Code.** `main` at `b511915` (C061 #132, which built decision 0045 into the report, on top of C057 to C060) merged into this branch with an ordinary merge commit, no rebase and no force-push. `scripts/motion-report.mjs` was run from this worktree. No code, threshold, anchor, fit, reveal mode or sync-target value was changed here.
+- **Inputs, re-hashed before any report ran** (SHA-256). They equal `run-summary.json` of the re-run and the "Evidence and hashes" table below, so the cuts did not change. No re-export and no re-fit happened.
+
+  | File (under `pilot-eval-c055-rerun/`) | First cut | Revised cut |
+  | --- | --- | --- |
+  | `out/<cut>.mp4` | `FB68CD0E75429451F0C684B00E213458261C107ACA120B6E51B589118E58C4F5` | `D8487C7E7CB35EEC7D8480E61DBE2713B14A89EC6329AB023B14D9875B4F104F` |
+  | `projects/<cut>/project.json` | `2DD6329A101E249D1ECE934AF6DC698E0319EF66D763D765C312E590C8424620` | `A4E12659E8009AF5ED0E7BD9DC0B85D60CCD52FC0334DB09E97AE31BE06E1578` |
+  | `out/scenes-<cut>.json` (scene windows and character layer ids; not in the as-run table) | `C410F11DFEB8E2A87508BC06C0467B330AFC375DFEEEAF263965F9A0C132F0B2` | `0F9834522F59FA85CABA1415F8A3C7304DD46AEEE6F7BB4D554B4DB612DAE260` |
+
+- **Command, the same arguments as the re-run's runner.** `scripts/motion-report.mjs <mp4> --scenes <scenes json> --out <folder> --project <project folder> --stills pilot-eval-c040/stills`, once per cut into `pilot-eval-c055-rescore/reports/<cut>/` and a second time into `reports-run2/<cut>/`. The runner is `pilot-eval-c055-rescore/run-c055-rescore.mjs` and its log `run-c055-rescore.log`. Everything it wrote is under `pilot-eval-c055-rescore/`; `pilot-eval-c055-rerun/`, `pilot-eval-c055/` and `pilot-eval-c040/` were only read, and no file in them was modified.
+
+#### Scene results
+
+| Cut | Scene 003 | Scene 004 | Scene 005 |
+| --- | --- | --- | --- |
+| First cut, as run | Fail | Fail | Fail |
+| First cut, under decision 0045 | Pass | Pass | Pass |
+| Revised cut, as run | Fail | Fail | Fail |
+| Revised cut, under decision 0045 | Pass | Pass | Pass |
+
+The report prints a Result for scene 005 on the revised cut as it does for every scene. Card #111 keeps those rows out of the Wave 4 result because the revision moves that scene on purpose, so they are counted separately below.
+
+#### Start rows
+
+Counts, from the new reports:
+
+| Cut | Gated start rows | Graded and Pass | Graded and Fail | Pen waits listed (not graded) |
+| --- | ---: | ---: | ---: | ---: |
+| First cut, scenes 003 to 005 | 24 | 17 | 0 | 7 |
+| Revised cut, scenes 003 and 004 | 14 | 9 | 0 | 5 |
+| Revised cut, scene 005 (reported, not scored) | 10 | 8 | 0 | 2 |
+
+Every gated row, both cuts. **Gap** is the video start minus the start of the selected word, in frames (+ is late). A row reads Pass when the pen was free at its word and the gap is at most 15 frames. "Wait" rows are pen waits: listed, not graded, however long. Scene 003 `02-head` passes at exactly +15. The not-gated objects (scene 003 `06-screen-windows` and `30-whiteboard`) are as in the as-run table below.
+
+| Scene | Object | Selected word (index) | Word frame | First cut: start (gap) | First cut | Revised cut: start (gap) | Revised cut |
+| --- | --- | --- | ---: | --- | --- | --- | --- |
+| 003 | `10-chair-desk` | The (1) | 142 | 144 (+2) | Pass | 144 (+2) | Pass |
+| 003 | `07-laptop` | The (1) | 142 | 149 (+7) | Pass | 149 (+7) | Pass |
+| 003 | `02-head` | The (1) | 142 | 157 (+15) | Pass | 157 (+15) | Pass |
+| 003 | `04-torso` | The (1) | 142 | 177 (+35) | Wait | 177 (+35) | Wait |
+| 003 | `20-shelf-plant-mug` | tools, (5) | 191 | 205 (+14) | Pass | 205 (+14) | Pass |
+| 003 | `05-arms-hands` | work (2) | 161 | 214 (+53) | Wait | 214 (+53) | Wait |
+| 004 | `01-head` | So (17) | 417 | 419 (+2) | Pass | 419 (+2) | Pass |
+| 004 | `02-arm-mug` | So (17) | 417 | 437 (+20) | Wait | 437 (+20) | Wait |
+| 004 | `10-chair-desk-laptop` | out. (22) | 461 | 463 (+2) | Pass | 463 (+2) | Pass |
+| 004 | `03-torso` | So (17) | 417 | 472 (+55) | Wait | 472 (+55) | Wait |
+| 004 | `04-legs` | built (19) | 438 | 524 (+86) | Wait | 524 (+86) | Wait |
+| 004 | `31-window-plant-stack` | planned, (26) | 516 | 529 (+13) | Pass | 529 (+13) | Pass |
+| 004 | `30-calendar-plant-files` | an (30) | 588 | 590 (+2) | Pass | 590 (+2) | Pass |
+| 004 | `20-whiteboard` | worked. (39) | 676 | 685 (+9) | Pass | 686 (+10) | Pass |
+| 005 | `12-desk` | The (41) | 753 | 755 (+2) | Pass | 755 (+2) | Pass |
+| 005 | `01-head` | The (41) | 753 | 756 (+3) | Pass | 756 (+3) | Pass |
+| 005 | `10-chair` | The (41) | 753 | 756 (+3) | Pass | 756 (+3) | Pass |
+| 005 | `13-desk-cards` | The (41) | 753 | 757 (+4) | Pass | 757 (+4) | Pass |
+| 005 | `11-laptop` | The (41) | 753 | 760 (+7) | Pass | 760 (+7) | Pass |
+| 005 | `02-arms-mug` | The (41) | 753 | 773 (+20) | Wait | 773 (+20) | Wait |
+| 005 | `20-window-stacks` | problem (42) | 772 | 783 (+11) | Pass | 783 (+11) | Pass |
+| 005 | `03-torso` | The (41) | 753 | 793 (+40) | Wait | 793 (+40) | Wait |
+| 005 | `30-calendar-plant-files` | could (46) | 807 | 808 (+1) | Pass | 808 (+1) | Pass |
+| 005 | `40-whiteboard` | and (50) | 847 | 854 (+7) | Pass | 854 (+7) | Pass |
+
+#### Pen waits
+
+The seven pen waits are the seven rows that failed as `late`, and no others. Each is a drawn object whose word arrived while the pen was drawing another object. The first and revised cuts list the same seven, with the same values. In the report, **Wait** is the video start minus the word start; **Held by** is the object the pen drew just before it; **Drawing at the word** is the object the pen was on when the word was spoken. **Fit wait** is the wait in cue frames from the fit log (`pilot-eval-c055-rerun/fit-log.json`), which is shorter than the report's wait by the frames between the object's cue and the video frame where it reaches 5% of its reveal (1 to 12 frames here).
+
+| Scene | Object | Word (index) | Word frame | Video start | Wait in the report | Held by | Drawing at the word | Fit wait (cue frames) |
+| --- | --- | --- | ---: | ---: | --- | --- | --- | ---: |
+| 003 | `04-torso` | The (1) | 142 | 177 | +35 frames (1.17 s) | `02-head` | `02-head` | 31.3 |
+| 003 | `05-arms-hands` | work (2) | 161 | 214 | +53 frames (1.77 s) | `04-torso` | `02-head` | 47.3 |
+| 004 | `02-arm-mug` | So (17) | 417 | 437 | +20 frames (0.67 s) | `01-head` | `01-head` | 15.15 |
+| 004 | `03-torso` | So (17) | 417 | 472 | +55 frames (1.83 s) | `02-arm-mug` | `01-head` | 49.45 |
+| 004 | `04-legs` | built (19) | 438 | 524 | +86 frames (2.87 s) | `03-torso` | `02-arm-mug` | 84.7 |
+| 005 | `02-arms-mug` | The (41) | 753 | 773 | +20 frames (0.67 s) | `01-head` | `01-head` | 8.35 |
+| 005 | `03-torso` | The (41) | 753 | 793 | +40 frames (1.33 s) | `02-arms-mug` | `01-head` | 38.1 |
+
+The three objects that start on their word and the wipes, fades and pops are graded as before. No object failed. The pen-wait test inside the report named exactly the seven objects per cut that the fit's own wait list names, with the same word and the same "held by" object for each.
+
+#### The four report-only rows
+
+In all three scenes of both cuts, drawing share, hold on the finished picture, longest stall while drawing and hand on screen are marked report-only, because each scene has word-anchored objects. The report prints each value with what the Wave 3 gate would have read. Five of the twelve rows on each cut (ten in all) would read Fail at the Wave 3 gate and are bold below. Every value is the same as in the as-run report.
+
+| Scene | Row (Wave 3 gate) | First cut: value, would read | Revised cut: value, would read |
+| --- | --- | --- | --- |
+| 003 | Drawing share (30% to 80%) | 62.1%, Pass | 62.1%, Pass |
+| 003 | Hold on the finished picture (at least 2.0 s) | 0.33 s, **Fail** | 0.33 s, **Fail** |
+| 003 | Longest stall while drawing (at most 1.5 s) | 0.27 s, Pass | 0.27 s, Pass |
+| 003 | Hand on screen while drawing (at least 55%) | 97.6%, Pass | 97.6%, Pass |
+| 004 | Drawing share (30% to 80%) | 92.5%, **Fail** | 80.8%, **Fail** |
+| 004 | Hold on the finished picture (at least 2.0 s) | 0.13 s, **Fail** | 1.57 s, **Fail** |
+| 004 | Longest stall while drawing (at most 1.5 s) | 3.00 s, **Fail** | 3.00 s, **Fail** |
+| 004 | Hand on screen while drawing (at least 55%) | 49.8%, **Fail** | 49.5%, **Fail** |
+| 005 | Drawing share (30% to 80%) | 37.5%, Pass | 44.2%, Pass |
+| 005 | Hold on the finished picture (at least 2.0 s) | 4.17 s, Pass | 4.17 s, Pass |
+| 005 | Longest stall while drawing (at most 1.5 s) | 0.20 s, Pass | 0.20 s, Pass |
+| 005 | Hand on screen while drawing (at least 55%) | 98.2%, Pass | 98.2%, Pass |
+
+Rows that still grade in every scene, and all read Pass: speed p50 (2,545 / 1,634 / 1,849 px/s), speed p90 (5,531 / 3,573 / 3,866), jumps over 150 px with a lift under 2 frames (0 / 0 / 0), median hand height (52.2% / 57.8% / 56.4%), character first, and final-frame SSIM (0.9977 / 0.9983 / 0.9975 on the first cut; 0.9977 / 0.9982 / 0.9975 on the revised cut). Values are scenes 003 / 004 / 005.
+
+#### What differs between the new and the as-run reports
+
+`compare-vs-as-run.mjs` (output `compare-vs-as-run.txt` and `.json`) compared every leaf of `motion-report.json` for each cut with the as-run file in `pilot-eval-c055-rerun/reports/`. **No measured value differs.** All 51 differing fields per cut are grading fields:
+
+- `anchoredGrading` and `penWaits` are added to each of the three scenes (6 fields).
+- The four pacing rows in each scene change `result` from `pass` or `fail` to `report-only` and gain a `note` with the Wave 3 "would read" (24 fields).
+- Each pen-wait object row changes `result` `fail` to `na`, `reason` `late` to `pen-wait`, and its `note` is reworded (7 rows, 21 fields).
+
+`motion-report.md` differs in the same places: the Result column reads Pass, the four rows read Report only, and the pen-wait tables and two legend lines are added. `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json` are **byte-identical** to the as-run files on both cuts. Nothing in the Wave 3 row values, the object tables or the hand-height tables changed.
+
+#### Report hashes and repeatability
+
+Paths are under `Documents/Animation Studio/pilot-eval-c055-rescore/`. SHA-256. Each hash is equal on the first pass (`reports/<cut>/`) and the second pass (`reports-run2/<cut>/`): all five files per cut are byte-identical (`determinism.json`, `allIdentical: true`).
+
+| File | First cut | Revised cut |
+| --- | --- | --- |
+| `motion-report.json` | `6E1D543CDDC53D7A916AE6FA828EEE1960530040357C281506AEEEDA4DC21821` | `38C45739DC028E04CD54391F38C4AEEA4BBEE7C669B7FEE1FDB583A33860E510` |
+| `motion-report.md` (the one-page report the owner signs) | `00D5F4273CCDF1DBFE12EE06A9B7DC1690100FFD3F6F261BD10C9061D4524FD6` | `9BE10626CAAE68EFF1EB05C60A0A38443A1C3A167BF154683AB886675B0B68E8` |
+| `contact-sheet.png` | `BF0D3608967CF163D6A1B403A4F732670EB02D25FFCBD4774F0C78CDC650C03E` | `1327946F62A365B115593B8C63200D79E4EC7FEADDFE093A3EC9C7E0D8D9917B` |
+| `flagged-frames.png` | `636F9D076F0DC12C1DB81F74C421641D9D9276C8438245B44AFD66CF5CC08490` | `B0D5593AD722F122E44221106B2D5364E009D9F6687FD883FFC258CF11D3A817` |
+| `flagged-frames.json` | `CE55005018BB788CABB89C93E3FE5E2FCFE489556B0EDEA4E2A2E7705F245F1F` | `22245245D1888BCE36E88EFAECE6B5B5132AE7FF09C7F0E4AC39CB2AB1C8E6CF` |
+
+As-run `motion-report.json` was `7DB45C65FCB4223E4A42F7B48D66AE86FF42A22D1AB7B39BB3BD78CDC1D3C971` (first cut) and `CBF413B6D7E11CABB018AEFBB650E800369FF4D7B117C82D4CBB6DEA55F25C20` (revised cut); as-run `motion-report.md` was `E2795876AEF64307D8D20D90DC4C26D782930118720087D8F009399D640BE65C` and `556A15E0A101F4310EE014451F016D94C267CAB27B1DB05242505228FD8FF8C8`. Those two files change because of the grading fields above; the other three files per cut are the same bytes as the as-run files.
+
+The one-page reports the owner signs: `Documents/Animation Studio/pilot-eval-c055-rescore/reports/first-cut/motion-report.md` and `Documents/Animation Studio/pilot-eval-c055-rescore/reports/revised-cut/motion-report.md`.
+
+#### Acceptance checklist (card #111)
+
+| Criterion | As run | Under decision 0045 |
+| --- | --- | --- |
+| Anchor table on the scorecard with every gated object, its word and frame, and its approved start | Done (approved by the owner in chat) | Done, unchanged |
+| First cut: every gated object within 15 frames of its word | **Fail**: 17 of 24 pass, 7 late | **Pass**: 17 of 24 graded and pass; 7 pen waits listed, none a miss |
+| Revised cut: every non-005 gated row | **Fail**: 9 of 14 pass, 5 late | **Pass**: 9 of 14 graded and pass; 5 pen waits listed |
+| Every Wave 3 motion row still passes on both cuts | **Fail**: ten rows | Every graded row passes. The four pacing rows in each scene are report-only by decision 0045; ten of them would read Fail at the Wave 3 gate (values above) |
+| Final-frame SSIM at least 0.95 in every scene | **Pass**: 0.9975 to 0.9983 | **Pass**: the same values |
+| Re-running both reports gives byte-identical JSON | **Pass** | **Pass**: all five files, both cuts, two passes |
+| Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (proposed) | Done: [0046](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) (proposed) states both results |
+| **Wave 4 sync result** | **Fail** | **Pass** |
+
+#### Not verified
+
+- **Nobody has watched either cut.** The Pass is not a visual result, and it is not evidence that the pacing is good. The owner signs the two one-page reports above.
+- **Local evidence only.** The reports, hashes and comparisons were produced on this machine. Remote CI on the pull request is separate (it takes the `no-version-bump` documentation path). Nothing here is owner-run evidence yet.
+- **The pen-wait test and the unchanged-report check were exercised on these exports only.** The report's test for a busy pen, and the check that an unanchored scene's report stays byte-identical, have been run on the two C055 exports here (and on C061's own fixtures and tests, and on the C048 exports C061 compared). A different set of anchors could reach a case not seen here, such as a word that lands as the previous object finishes.
+- **Exports were not repeated.** Each report was run twice on one export per cut. Export repeatability is untested.
+- **Causes were not re-checked.** The causes named in decision 0044 come from the fit log and the report; nothing was probed or changed here.
+
+#### Suggested follow-up (not made here)
+
+The summary table at the top of each report prints only "Pass" in the Result column for a scene such as scene 004, whose hold is 0.13 s. The report-only marking and the would-read notes appear only in each scene's own section, so a reader who scans the summary could miss them. A new card could mark the summary row, for example "Pass, 4 rows report only". No code was changed here.
+
+The subsections below are the as-run record, kept as written on 2026-11-17 before the re-score.
 
 ### What ran
 
@@ -466,7 +640,7 @@ Reading the table:
 - **Approved drift is large and does not gate.** For example `04-legs` in scene 004 is +92 against its approved start.
 - **Not scored.** Scene 003 `06-screen-windows` (not gated; it starts at frame 296) and `30-whiteboard` (too small to measure).
 
-### Result
+### Result as run (rules of 0041, 0042 and the Wave 3 gates)
 
 | Criterion (card #111) | Result |
 | --- | --- |
@@ -479,7 +653,7 @@ Reading the table:
 | Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (proposed) |
 | **Wave 4 sync result** | **Fail** |
 
-### Not verified
+### Not verified (as run)
 
 - No one has watched either cut. The owner has not seen them, so nothing here is a visual result. The one-page reports (`motion-report.md` for each cut) are what the owner signs.
 - Everything above is local evidence from this run. Remote CI on the pull request is separate, and nothing here is owner-run evidence yet.
