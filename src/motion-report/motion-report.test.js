@@ -942,7 +942,7 @@ test('fixture cut: Prop 16 frames after its word fails, and an unanchored Charac
     assert.match(character?.note ?? '', /approved start is not used/);
 
     const markdown = readFileSync(join(out, 'motion-report.md'), 'utf8');
-    assert.match(markdown, /\| Scene \| .*\n.*\n\| scene \| .*\| Fail \|/);
+    assert.match(markdown, /\| Scene \| .*\n.*\n\| scene \| .*\| Fail, 4 report only \(2 would fail\) \|/);
   } finally {
     cleanup(dir);
   }

@@ -1,5 +1,6 @@
 // @ts-check
 
+import { wave3Reading } from './gates.js';
 import { OBJECT_START_GATE_FRAMES } from './targets.js';
 
 /**
@@ -49,7 +50,7 @@ function stringify(value, floatDigits) {
  *   blankRuns?: Array<{ startFrame: number, endFrame: number }> | null,
  *   scenes: Array<{
  *     id: string,
- *     gates: Array<{ label: string, result: string, value: unknown, unit: string, note?: string }>,
+ *     gates: Array<{ id?: string, label: string, result: string, value: unknown, unit: string, note?: string }>,
  *     drawingShare: number,
  *     holdSeconds: number,
  *     longestStallSeconds: number,
@@ -93,7 +94,10 @@ function stringify(value, floatDigits) {
  *
  * A scene with `anchoredGrading` is one with a word-anchored object (decision
  * 0045): its four pacing rows read Report only, and the pen waits are listed.
- * A scene without it prints exactly as it did before C061.
+ * Its summary row also says so (C062): the Result cell counts the report-only
+ * rows, how many would fail the Wave 3 gate and the pen waits, and each summary
+ * value that would fail is marked. A scene without it prints exactly as it did
+ * before C061, and a report with no such scene gets no summary legend.
  */
 export function formatMarkdown(report) {
   const lines = [];
@@ -112,15 +116,28 @@ export function formatMarkdown(report) {
       (row) => row.result === 'fail' && row.gated !== false,
     );
     const overall = scene.gates.some((g) => g.result === 'fail') || objectFail ? 'Fail' : 'Pass';
+    const marks = scene.anchoredGrading ? summaryMarks(scene) : null;
+    /** @param {string} id @param {string} text */
+    const mark = (id, text) => (marks && marks.wouldFail.includes(id) ? `${text} (would fail)` : text);
     lines.push([
       scene.id,
-      pct(scene.drawingShare),
-      scene.holdSeconds.toFixed(2),
-      scene.longestStallSeconds.toFixed(2),
-      pct(scene.handOnScreenShare),
+      mark('drawingShare', pct(scene.drawingShare)),
+      mark('holdSeconds', scene.holdSeconds.toFixed(2)),
+      mark('longestStallSeconds', scene.longestStallSeconds.toFixed(2)),
+      mark('handOnScreenShare', pct(scene.handOnScreenShare)),
       scene.speedSource,
-      overall,
+      marks ? `${overall}${marks.suffix}` : overall,
     ].join(' | ').replace(/^/, '| ').concat(' |'));
+  }
+  const anchored = report.scenes.find((scene) => scene.anchoredGrading);
+  if (anchored?.anchoredGrading) {
+    lines.push('');
+    lines.push(
+      `Report only (decision ${anchored.anchoredGrading.decision}): in a scene tied to narration words, the drawing share, hold, stall and hand-on-screen columns are shown but cannot fail the scene. `
+      + '*would fail* marks a value outside its Wave 3 gate. '
+      + '*pen waits* counts the drawings that waited for the single pen; they are not graded. '
+      + "Each scene's section has the full rows and the Pen waits table.",
+    );
   }
   lines.push('');
   for (const scene of report.scenes) {
@@ -188,6 +205,36 @@ export function formatMarkdown(report) {
     lines.push('');
   }
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * What the summary row of an anchored scene adds (C062): the ids of the
+ * report-only rows whose Wave 3 reading is Fail, and the text after the Result's
+ * Pass or Fail, for example `, 4 report only (4 would fail), 3 pen waits
+ * (longest 2.87 s)`. Each part is left out when there is nothing to count, and
+ * the pen waits are counted only when the pen-busy test ran.
+ * @param {{
+ *   gates: ReadonlyArray<{ id?: string, result: string, value: unknown }>,
+ *   anchoredGrading?: { penWaitTest: { ran: boolean } },
+ *   penWaits?: ReadonlyArray<{ waitSeconds: number }>,
+ * }} scene
+ * @returns {{ wouldFail: string[], suffix: string }}
+ */
+function summaryMarks(scene) {
+  const reportOnly = scene.gates.filter((g) => g.result === 'report-only');
+  const wouldFail = reportOnly
+    .filter((g) => wave3Reading(g) === 'fail')
+    .map((g) => g.id ?? '');
+  const parts = [];
+  if (reportOnly.length > 0) {
+    parts.push(`${reportOnly.length} report only${wouldFail.length > 0 ? ` (${wouldFail.length} would fail)` : ''}`);
+  }
+  const waits = scene.anchoredGrading?.penWaitTest.ran ? scene.penWaits ?? [] : [];
+  if (waits.length > 0) {
+    const longest = Math.max(...waits.map((w) => w.waitSeconds));
+    parts.push(`${waits.length} pen wait${waits.length === 1 ? '' : 's'} (longest ${longest.toFixed(2)} s)`);
+  }
+  return { wouldFail, suffix: parts.map((part) => `, ${part}`).join('') };
 }
 
 /**

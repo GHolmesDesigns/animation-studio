@@ -201,6 +201,22 @@ export function scoreSceneGates(metrics) {
 }
 
 /**
+ * What a row's own Wave 3 gate reads for its value: the reading a report-only
+ * row would have had if it were still graded. `asReportOnly` writes it into the
+ * row's note, and the Markdown summary marks the values it calls Fail (C062), so
+ * the two always agree. A row with no numeric gate reads `na`.
+ * @param {{ id?: string, value: unknown }} row
+ * @returns {import('./targets.js').GateResult}
+ */
+export function wave3Reading(row) {
+  const gate = /** @type {Record<string, { min?: number, max?: number } | undefined>} */ (
+    /** @type {unknown} */ (GATES)
+  )[row.id ?? ''];
+  if (!gate || (gate.min === undefined && gate.max === undefined)) return 'na';
+  return scoreNumericGate(typeof row.value === 'number' ? row.value : Number.NaN, gate);
+}
+
+/**
  * The row with its result swapped for `report-only` when it is one of the four
  * pacing rows. The note keeps the Wave 3 reading next to the number.
  * @param {ScoredGate} row
@@ -211,7 +227,8 @@ function asReportOnly(row) {
   const gate = /** @type {{ min?: number, max?: number, unit: string }} */ (
     /** @type {Record<string, unknown>} */ (GATES)[row.id]
   );
-  const wave3 = row.result === 'pass' ? 'Pass' : row.result === 'fail' ? 'Fail' : 'N/A';
+  const reading = wave3Reading(row);
+  const wave3 = reading === 'pass' ? 'Pass' : reading === 'fail' ? 'Fail' : 'N/A';
   return {
     ...row,
     result: 'report-only',
