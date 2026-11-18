@@ -483,7 +483,7 @@ Reading the table:
 - No one has watched either cut. The owner has not seen them, so nothing here is a visual result. The one-page reports (`motion-report.md` for each cut) are what the owner signs.
 - Everything above is local evidence from this run. Remote CI on the pull request is separate, and nothing here is owner-run evidence yet.
 - Reports were run twice on one export of each cut. The exports were not repeated, so export repeatability is not tested.
-- The causes named in decision 0044 come from the fit log and the report. The fit was not probed or changed to test them.
+- The causes named in decision 0044 come from the fit log and the report. Only the 2 s hold was probed, read-only in scratch copies (decision 0044, "Probe of the 2 s hold"); nothing else in the fit was changed or probed, and nothing was rendered.
 
 ### History: first run (2026-11-15), stopped before export
 
