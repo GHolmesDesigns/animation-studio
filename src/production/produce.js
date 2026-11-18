@@ -1,0 +1,452 @@
+// @ts-check
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  assembleScene,
+  checkArtworkIntake,
+  importPreparedScene,
+  ProposalSession,
+  proposeFillSweeps,
+  proposePaths,
+} from '../scene/index.js';
+import { prepareHandoff } from '../scene/prepare-handoff.js';
+import { TICKS_PER_FRAME } from '../scene/timeline.js';
+import { ProjectSession, remasterScene } from '../project/index.js';
+import { transcribeToFile } from '../providers/stt.js';
+import { runMotionReport } from '../motion-report/index.js';
+import { resolvePlan } from './plan.js';
+
+/**
+ * @typedef {import('./plan.js').PlanError} PlanError
+ * @typedef {import('./plan.js').ProductionPlan} ProductionPlan
+ * @typedef {{ code: string, path?: string, message: string }} ProduceError
+ * @typedef {{
+ *   step: string,
+ *   scene: string | null,
+ *   startedAt: string,
+ *   endedAt: string,
+ *   ms: number,
+ *   ok: boolean,
+ *   detail?: unknown,
+ *   errors?: ReadonlyArray<ProduceError>,
+ * }} StepEntry
+ * @typedef {{
+ *   planPath: string,
+ *   outDir?: string,
+ *   env?: NodeJS.ProcessEnv,
+ *   runFilter?: (request: unknown) => unknown,
+ *   now?: () => Date,
+ *   onStep?: (entry: StepEntry) => void,
+ * }} ProduceInput
+ * @typedef {{
+ *   ok: boolean,
+ *   outDir: string,
+ *   runLogPath: string | null,
+ *   projectDir?: string,
+ *   videoPath?: string,
+ *   scenesPath?: string,
+ *   reportDir?: string,
+ *   handSetCues: string[],
+ *   stoppedAt?: { step: string, scene: string | null },
+ *   errors?: ReadonlyArray<ProduceError | PlanError>,
+ * }} ProduceResult
+ */
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** @param {string} file */
+const sha256File = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+/** @param {string} text */
+const sha256Text = (text) => createHash('sha256').update(text).digest('hex');
+/** @param {string} id */
+const sceneIdOf = (id) => `scn_${id}`;
+/** @param {string} text */
+const isMarker = (text) => /^\[[^\]]+\]$/.test(text.trim());
+
+function repoCommit() {
+  const r = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/**
+ * The approval a produced scene carries: its assembled paths and draw order,
+ * marked as approved by the produce command for this plan.
+ * @param {import('../scene/import-prepared-scene.js').Scene} scene
+ * @param {string} planSha256
+ * @param {number} regionsResolved
+ */
+function approval(scene, planSha256, regionsResolved) {
+  return /** @type {const} */ ({
+    status: 'approved',
+    sceneId: scene.id,
+    sourceSha256: sha256Text(`produce:${planSha256}:${scene.id}:r1`),
+    paths: scene.paths.map((p) => ({
+      ...p,
+      points: p.points.map((pt) => /** @type {[number, number]} */ ([pt[0], pt[1]])),
+    })),
+    drawOrder: [...scene.drawOrder],
+    reviewedRegions: [{
+      id: 'reg_produce',
+      note: `Produced from plan ${planSha256.slice(0, 12)}; ${regionsResolved} path regions resolved automatically.`,
+    }],
+    revision: 1,
+  });
+}
+
+/**
+ * Turn a production plan into an exported, scored cut: intake, handoffs,
+ * path proposals, assembly, project with narration, words and cues, reveals,
+ * anchors, the paced fit for each scene, freeze, export and the motion report.
+ * Stops at the first refusal and leaves everything done so far in the output
+ * folder, with the project saved at its last valid state.
+ * @param {ProduceInput} input
+ * @returns {Promise<ProduceResult>}
+ */
+export async function produce(input) {
+  const now = input.now ?? (() => new Date());
+  const planPath = resolve(input.planPath);
+  /** @type {string[]} */
+  const handSetCues = [];
+
+  // The plan is checked before anything is written.
+  let doc;
+  try {
+    doc = JSON.parse(readFileSync(planPath, 'utf8'));
+  } catch (error) {
+    return {
+      ok: false, outDir: '', runLogPath: null, handSetCues,
+      errors: [{ code: 'plan.unreadable', path: planPath, message: `The production plan could not be read as JSON: ${error instanceof Error ? error.message : String(error)}` }],
+    };
+  }
+  const resolved = resolvePlan(doc, planPath);
+  if (!resolved.ok) return { ok: false, outDir: '', runLogPath: null, handSetCues, errors: resolved.errors };
+  const { plan, paths } = resolved;
+  const phraseScenes = plan.scenes.filter((s) => s.phrase !== undefined).map((s) => s.id);
+  if (phraseScenes.length > 0) {
+    return {
+      ok: false, outDir: '', runLogPath: null, handSetCues,
+      errors: [{
+        code: 'plan.phrase-not-built',
+        path: '/scenes',
+        message: `Scene ${phraseScenes.join(', ')} gives an opening phrase. Finding a scene's cue from its phrase is not built yet (C067); give cueWord or cueTicks.`,
+      }],
+    };
+  }
+  for (const [role, file] of /** @type {Array<[string, string | null]>} */ ([['psd', paths.psd], ['narration', paths.narration], ['words', paths.words], ['hand', paths.hand]])) {
+    if (file !== null && !existsSync(file)) {
+      return { ok: false, outDir: '', runLogPath: null, handSetCues, errors: [{ code: 'input.missing', path: `/${role}`, message: `The ${role} file "${file}" does not exist.` }] };
+    }
+  }
+  for (const [role, dir] of /** @type {Array<[string, string | null]>} */ ([['cells', paths.cells], ['components', paths.components]])) {
+    if (dir !== null && !existsSync(dir)) {
+      return { ok: false, outDir: '', runLogPath: null, handSetCues, errors: [{ code: 'input.missing', path: `/${role}`, message: `The ${role} folder "${dir}" does not exist.` }] };
+    }
+  }
+
+  const outDir = resolve(input.outDir ?? join(dirname(planPath), plan.id));
+  if (existsSync(outDir) && readdirSync(outDir).length > 0) {
+    return { ok: false, outDir, runLogPath: null, handSetCues, errors: [{ code: 'output.exists', path: outDir, message: `The output folder "${outDir}" already has files; choose a new or empty folder.` }] };
+  }
+  mkdirSync(outDir, { recursive: true });
+
+  for (const scene of plan.scenes) if (scene.cueTicks !== undefined) handSetCues.push(scene.id);
+  const planSha256 = sha256File(planPath);
+  const runLogPath = join(outDir, 'run-log.json');
+  /** @type {StepEntry[]} */
+  const steps = [];
+  const inputs = [
+    { role: 'plan', path: planPath, sha256: planSha256 },
+    { role: 'psd', path: paths.psd, sha256: sha256File(paths.psd) },
+    { role: 'narration', path: paths.narration, sha256: sha256File(paths.narration) },
+    ...(paths.words ? [{ role: 'words', path: paths.words, sha256: sha256File(paths.words) }] : []),
+    ...(paths.hand ? [{ role: 'hand', path: paths.hand, sha256: sha256File(paths.hand) }] : []),
+  ];
+  const runLog = {
+    kind: 'animation-studio.produce-run',
+    schemaVersion: 1,
+    planId: plan.id,
+    planSha256,
+    repoCommit: repoCommit(),
+    inputs,
+    folders: { cells: paths.cells, components: paths.components },
+    cues: plan.scenes.map((s) => ({
+      scene: s.id,
+      form: s.cueTicks !== undefined ? 'cueTicks' : 'cueWord',
+      value: s.cueTicks ?? s.cueWord,
+      setByHand: s.cueTicks !== undefined,
+    })),
+    steps,
+    result: /** @type {'running' | 'ok' | 'stopped'} */ ('running'),
+  };
+  const writeLog = () => writeFileSync(runLogPath, `${JSON.stringify(runLog, null, 2)}\n`);
+  writeLog();
+
+  /**
+   * Run one step, log it, and return its value or the errors that stop the run.
+   * @template T
+   * @param {string} step
+   * @param {string | null} scene
+   * @param {() => Promise<{ ok: true, value: T, detail?: unknown } | { ok: false, errors: ReadonlyArray<ProduceError> }> | { ok: true, value: T, detail?: unknown } | { ok: false, errors: ReadonlyArray<ProduceError> }} fn
+   * @returns {Promise<{ ok: true, value: T } | { ok: false, errors: ReadonlyArray<ProduceError> }>}
+   */
+  const run = async (step, scene, fn) => {
+    const started = now();
+    const t0 = performance.now();
+    /** @type {{ ok: true, value: T, detail?: unknown } | { ok: false, errors: ReadonlyArray<ProduceError> }} */
+    let result;
+    try {
+      result = await fn();
+    } catch (error) {
+      result = { ok: false, errors: [{ code: 'step.threw', message: error instanceof Error ? error.message : String(error) }] };
+    }
+    /** @type {StepEntry} */
+    const entry = {
+      step, scene, startedAt: started.toISOString(), endedAt: now().toISOString(),
+      ms: Math.round(performance.now() - t0), ok: result.ok,
+    };
+    if (result.ok && result.detail !== undefined) entry.detail = result.detail;
+    if (!result.ok) entry.errors = result.errors;
+    steps.push(entry);
+    writeLog();
+    input.onStep?.(entry);
+    return result.ok ? { ok: true, value: result.value } : { ok: false, errors: result.errors };
+  };
+  /**
+   * @param {string} step
+   * @param {string | null} scene
+   * @param {ReadonlyArray<ProduceError | PlanError>} errors
+   * @param {Partial<ProduceResult>} [extra]
+   * @returns {ProduceResult}
+   */
+  const stop = (step, scene, errors, extra = {}) => {
+    runLog.result = 'stopped';
+    writeLog();
+    return { ok: false, outDir, runLogPath, handSetCues, stoppedAt: { step, scene }, errors, ...extra };
+  };
+
+  // 1. Artwork intake.
+  const ids = plan.scenes.map((s) => s.id);
+  const intake = await run('intake', null, () => {
+    const r = checkArtworkIntake({ psdPath: paths.psd, cellsDir: paths.cells, componentsDir: paths.components ?? undefined, scenes: ids });
+    return r.ok
+      ? { ok: true, value: r, detail: r.scenes.map((s) => ({ scene: s.scene, ssim: s.ssim })) }
+      : { ok: false, errors: r.errors };
+  });
+  if (!intake.ok) return stop('intake', null, intake.errors);
+
+  // 2-3. Handoff, proposals and assembly for each scene.
+  /** @type {Array<{ id: string, scene: import('../scene/import-prepared-scene.js').Scene, regionsResolved: number }>} */
+  const assembled = [];
+  for (const sceneNo of ids) {
+    const handoffDir = join(outDir, 'handoffs', sceneNo);
+    const prepared = await run('handoff', sceneNo, () => {
+      const r = prepareHandoff({ psdPath: paths.psd, cellsDir: paths.cells, componentsDir: paths.components ?? undefined, scene: sceneNo, outDir: handoffDir, name: `Scene ${sceneNo}` });
+      return r.ok ? { ok: true, value: r, detail: { layers: r.layers.length, drawOrder: r.drawOrder } } : { ok: false, errors: r.errors };
+    });
+    if (!prepared.ok) return stop('handoff', sceneNo, prepared.errors);
+
+    const proposed = await run('paths', sceneNo, () => {
+      const opened = importPreparedScene(handoffDir);
+      if (!opened.ok) return { ok: false, errors: opened.errors };
+      /** @type {Array<{ layerId: string, planDir: string }>} */
+      const plans = [];
+      /** @type {Array<{ layer: string, ink: number, fill: number, regionsResolved: number }>} */
+      const perLayer = [];
+      for (const layer of opened.scene.layers) {
+        const inkDir = join(outDir, 'proposals', sceneNo, `${layer.id}-ink`);
+        const planDir = join(outDir, 'proposals', sceneNo, layer.id);
+        const ink = proposePaths({ sourcePath: join(handoffDir, layer.file), outDir: inkDir, name: layer.name });
+        if (!ink.ok) return { ok: false, errors: ink.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
+        const fill = proposeFillSweeps({ sceneDir: inkDir, outDir: planDir, name: layer.name });
+        if (!fill.ok) return { ok: false, errors: fill.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
+        const session = new ProposalSession();
+        const open = session.open(planDir);
+        if (!open.ok) return { ok: false, errors: open.errors };
+        const unresolved = session.view().proposal.regions.filter((r) => !r.resolved);
+        for (const region of unresolved) {
+          const done = session.resolveRegion(region.id, 'Resolved automatically by the produce command.');
+          if (!done.ok) return { ok: false, errors: done.errors };
+        }
+        const approved = session.approve();
+        if (!approved.ok) return { ok: false, errors: approved.errors };
+        plans.push({ layerId: layer.id, planDir });
+        perLayer.push({
+          layer: layer.name,
+          ink: approved.plan.paths.filter((p) => p.pass === 'ink').length,
+          fill: approved.plan.paths.filter((p) => p.pass === 'fill').length,
+          regionsResolved: unresolved.length,
+        });
+      }
+      const regionsResolved = perLayer.reduce((sum, l) => sum + l.regionsResolved, 0);
+      return { ok: true, value: { plans, regionsResolved }, detail: { regionsResolved, layers: perLayer } };
+    });
+    if (!proposed.ok) return stop('paths', sceneNo, proposed.errors);
+    const { regionsResolved } = proposed.value;
+
+    const assembledDir = join(outDir, 'assembled', sceneNo);
+    const built = await run('assemble', sceneNo, () => {
+      const r = assembleScene({ handoffDir, plans: proposed.value.plans, outDir: assembledDir });
+      if (!r.ok) return { ok: false, errors: r.errors };
+      const opened = importPreparedScene(assembledDir);
+      if (!opened.ok) return { ok: false, errors: opened.errors };
+      const scene = remasterScene(opened.scene, sceneIdOf(sceneNo), plan.scenes.find((s) => s.id === sceneNo)?.name ?? `Scene ${sceneNo}`);
+      return { ok: true, value: scene, detail: { paths: scene.paths.length, drawOrderLayers: r.drawOrderLayers } };
+    });
+    if (!built.ok) return stop('assemble', sceneNo, built.errors);
+    assembled.push({ id: sceneNo, scene: built.value, regionsResolved });
+  }
+
+  // 4-5. Project, narration and words.
+  const projectDir = join(outDir, 'project');
+  const session = new ProjectSession();
+  const created = await run('project', null, () => {
+    const r = session.create(plan.id, plan.name, assembled.map((a) => ({ scene: a.scene, approval: approval(a.scene, planSha256, a.regionsResolved) })));
+    if (!r.ok) return { ok: false, errors: r.errors };
+    const n = session.importNarration(paths.narration);
+    if (!n.ok) return { ok: false, errors: n.errors };
+    return { ok: true, value: null };
+  });
+  if (!created.ok) return stop('project', null, created.errors);
+
+  const words = await run('words', null, () => {
+    let wordsPath = paths.words;
+    let source = 'plan';
+    if (wordsPath === null) {
+      const narration = session.project?.narration;
+      if (!narration) return { ok: false, errors: [{ code: 'narration.missing', message: 'The project has no narration to transcribe.' }] };
+      wordsPath = join(outDir, 'words.json');
+      const t = transcribeToFile({
+        audio: paths.narration,
+        outPath: wordsPath,
+        env: input.env,
+        runFilter: /** @type {any} */ (input.runFilter),
+        narrationSha256: narration.sha256,
+        durationTicks: narration.durationTicks,
+      });
+      if (!t.ok) return { ok: false, errors: t.errors };
+      source = 'transcribed';
+    }
+    const r = session.importNarrationWords(wordsPath);
+    if (!r.ok) return { ok: false, errors: r.errors };
+    return { ok: true, value: null, detail: { source, words: session.project?.narration?.words?.length ?? 0, sha256: sha256File(wordsPath) } };
+  });
+  if (!words.ok) return stop('words', null, words.errors);
+
+  // Scene cues, in plan order.
+  const cues = await run('cues', null, () => {
+    const narrationWords = session.project?.narration?.words ?? [];
+    /** @type {Array<{ scene: string, cueTicks: number, cueFrame: number, setByHand: boolean, word?: string }>} */
+    const set = [];
+    for (const s of plan.scenes) {
+      let ticks;
+      if (s.cueTicks !== undefined) {
+        ticks = s.cueTicks;
+      } else {
+        const w = narrationWords[/** @type {number} */ (s.cueWord)];
+        if (!w) return { ok: false, errors: [{ code: 'cue.word-missing', path: `/scenes/${s.id}/cueWord`, message: `Scene ${s.id}: word ${s.cueWord} is not in the narration's ${narrationWords.length} words.` }] };
+        if (isMarker(w.text)) return { ok: false, errors: [{ code: 'cue.word-marker', path: `/scenes/${s.id}/cueWord`, message: `Scene ${s.id}: word ${s.cueWord} is "${w.text}", a transcriber marker, not a spoken word.` }] };
+        ticks = w.startTicks;
+      }
+      const r = session.setSceneCue(sceneIdOf(s.id), ticks);
+      if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id}: ${e.message}` })) };
+      set.push({ scene: s.id, cueTicks: ticks, cueFrame: ticks / TICKS_PER_FRAME, setByHand: s.cueTicks !== undefined, ...(s.cueWord !== undefined ? { word: narrationWords[s.cueWord].text } : {}) });
+    }
+    return { ok: true, value: set, detail: set };
+  });
+  if (!cues.ok) return stop('cues', null, cues.errors);
+
+  // Object reveals and anchors, by layer name.
+  const objects = await run('objects', null, () => {
+    /** @type {Array<{ scene: string, layer: string, reveal?: string, word?: number, character?: boolean }>} */
+    const applied = [];
+    for (const s of plan.scenes) {
+      const entry = session.project?.scenes.find((e) => e.scene.id === sceneIdOf(s.id));
+      if (!entry) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${s.id} is not in the project.` }] };
+      for (const [name, settings] of Object.entries(s.objects ?? {})) {
+        const layer = entry.scene.layers.find((l) => l.name === name);
+        if (!layer) {
+          return { ok: false, errors: [{ code: 'object.unknown-layer', path: `/scenes/${s.id}/objects/${name}`, message: `Scene ${s.id} has no layer named "${name}". Its layers are: ${entry.scene.layers.map((l) => l.name).join(', ')}.` }] };
+        }
+        if (settings.reveal) {
+          const r = session.setObjectReveal(entry.scene.id, layer.id, settings.reveal);
+          if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}": ${e.message}` })) };
+        }
+        if (settings.word !== undefined) {
+          const r = session.setObjectAnchor(entry.scene.id, layer.id, settings.word);
+          if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}": ${e.message}` })) };
+        }
+        applied.push({ scene: s.id, layer: name, ...(settings.reveal ? { reveal: settings.reveal.mode } : {}), ...(settings.word !== undefined ? { word: settings.word } : {}), ...(settings.character ? { character: true } : {}) });
+      }
+    }
+    return { ok: true, value: applied, detail: { objects: applied.length } };
+  });
+  if (!objects.ok) return stop('objects', null, objects.errors);
+
+  const firstSave = await run('save', null, () => {
+    const r = session.save(projectDir);
+    return r.ok ? { ok: true, value: null } : { ok: false, errors: r.errors };
+  });
+  if (!firstSave.ok) return stop('save', null, firstSave.errors);
+
+  // The paced fit, scene by scene, into the window before the next cue.
+  const narrationTicks = session.project?.narration?.durationTicks ?? 0;
+  for (let i = 0; i < cues.value.length; i++) {
+    const cue = cues.value[i];
+    const end = i + 1 < cues.value.length ? cues.value[i + 1].cueTicks : narrationTicks;
+    const fitted = await run('fit', cue.scene, () => {
+      const r = session.fitSceneDrawWindow(sceneIdOf(cue.scene), end - cue.cueTicks, { mode: 'paced' });
+      if (!r.ok) return { ok: false, errors: r.errors };
+      const saved = session.save(projectDir);
+      if (!saved.ok) return { ok: false, errors: saved.errors };
+      const fit = /** @type {{ waits?: unknown[], pauses?: unknown[] }} */ (r);
+      return { ok: true, value: null, detail: { windowTicks: end - cue.cueTicks, waits: fit.waits?.length ?? 0, pauses: fit.pauses?.length ?? 0 } };
+    });
+    if (!fitted.ok) return stop('fit', cue.scene, fitted.errors, { projectDir });
+  }
+
+  // Freeze and export.
+  const videoPath = join(outDir, `${plan.id}.mp4`);
+  const frozen = await run('freeze', null, () => {
+    const r = session.freeze(plan.id, { penManifest: paths.hand });
+    return r.ok ? { ok: true, value: null } : { ok: false, errors: r.errors };
+  });
+  if (!frozen.ok) return stop('freeze', null, frozen.errors, { projectDir });
+  const exported = await run('export', null, async () => {
+    const r = await session.exportSnapshot(plan.id, videoPath);
+    if (!r.ok) return { ok: false, errors: r.errors };
+    return { ok: true, value: null, detail: { frames: r.artifact?.frameCount ?? null, sha256: sha256File(videoPath) } };
+  });
+  if (!exported.ok) return stop('export', null, exported.errors, { projectDir });
+
+  // Scene starts for the report come from the project's own cues and the plan's character flags.
+  const scenesPath = join(outDir, 'scenes.json');
+  const starts = await run('scene-starts', null, () => {
+    const scenes = plan.scenes.map((s) => {
+      const entry = session.project?.scenes.find((e) => e.scene.id === sceneIdOf(s.id));
+      const character = new Set(Object.entries(s.objects ?? {}).filter(([, o]) => o.character === true).map(([n]) => n));
+      return {
+        id: s.id,
+        startFrame: (entry?.cueTicks ?? 0) / TICKS_PER_FRAME,
+        characterLayerIds: (entry?.scene.layers ?? []).filter((l) => character.has(l.name)).map((l) => l.id),
+      };
+    });
+    writeFileSync(scenesPath, `${JSON.stringify({ scenes }, null, 2)}\n`);
+    return { ok: true, value: null };
+  });
+  if (!starts.ok) return stop('scene-starts', null, starts.errors, { projectDir, videoPath });
+
+  const reportDir = join(outDir, 'report');
+  const report = await run('report', null, async () => {
+    const r = await runMotionReport({ videoPath, scenesPath, outDir: reportDir, projectPath: projectDir, stillsDir: paths.cells });
+    if (!r.ok) return { ok: false, errors: r.errors };
+    return { ok: true, value: null, detail: { sha256: sha256File(join(reportDir, 'motion-report.json')) } };
+  });
+  if (!report.ok) return stop('report', null, report.errors, { projectDir, videoPath, scenesPath });
+
+  runLog.result = 'ok';
+  writeLog();
+  return { ok: true, outDir, runLogPath, projectDir, videoPath, scenesPath, reportDir, handSetCues };
+}
