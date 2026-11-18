@@ -74,8 +74,26 @@ function stringify(value, floatDigits) {
  *       gated: boolean,
  *       tooSmall?: boolean,
  *     }> | null,
+ *     anchoredGrading?: {
+ *       decision: string,
+ *       penWaitTest: { ran: true } | { ran: false, reason: string },
+ *     },
+ *     penWaits?: Array<{
+ *       name: string,
+ *       selectedWord: { index: number, text: string },
+ *       wordStartFrame: number,
+ *       videoStartFrame: number,
+ *       waitFrames: number,
+ *       waitSeconds: number,
+ *       heldBy: { name: string } | null,
+ *       drawingAtWord: { name: string } | null,
+ *     }>,
  *   }>,
  * }} report
+ *
+ * A scene with `anchoredGrading` is one with a word-anchored object (decision
+ * 0045): its four pacing rows read Report only, and the pen waits are listed.
+ * A scene without it prints exactly as it did before C061.
  */
 export function formatMarkdown(report) {
   const lines = [];
@@ -115,6 +133,14 @@ export function formatMarkdown(report) {
       const note = g.note ? ` (${g.note})` : '';
       lines.push(`| ${g.label} | ${value}${note} | ${cap(g.result)} | ${/** @type {{ card?: string }} */ (g).card ?? ''} |`);
     }
+    if (scene.anchoredGrading) {
+      lines.push('');
+      lines.push(
+        `Report only (decision ${scene.anchoredGrading.decision}): this scene has objects tied to narration words, so when the words are spoken sets its drawing share, hold, longest stall and hand on screen. `
+        + 'Those four rows show their value and what the Wave 3 gate would have read, and cannot fail the scene. '
+        + 'Speed, jumps, median hand height, character first, final-frame match and the object starts still grade.',
+      );
+    }
     const hands = scene.handByObject ?? [];
     if (hands.length > 0) {
       lines.push('');
@@ -132,7 +158,10 @@ export function formatMarkdown(report) {
       lines.push('');
       lines.push(
         `Object starts: Pass when the video start is within ${OBJECT_START_GATE_FRAMES} frames of the selected word's start (decision 0041). `
-        + 'The approved-start columns are reference only and never set the result. Drift is video minus target, so + is late.',
+        + 'The approved-start columns are reference only and never set the result. Drift is video minus target, so + is late.'
+        + (scene.anchoredGrading
+          ? ' A drawn object that waited for the pen is not graded and is listed under Pen waits.'
+          : ''),
       );
       lines.push('');
       lines.push('| Object | Selected word | Target: word start | Video start | Word drift | Result | Approved start (reference) | Approved drift (reference) | Timeline |');
@@ -155,9 +184,63 @@ export function formatMarkdown(report) {
         ].join(' | ').replace(/^/, '| ').concat(' |'));
       }
     }
+    if (scene.anchoredGrading) lines.push(...penWaitLines(scene.anchoredGrading, scene.penWaits ?? []));
     lines.push('');
   }
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * The "Pen waits" block of an anchored scene: every drawn object that started
+ * after its word because the pen was drawing something else, or why the test
+ * could not say.
+ * @param {{ decision: string, penWaitTest: { ran: true } | { ran: false, reason: string } }} grading
+ * @param {ReadonlyArray<{
+ *   name: string,
+ *   selectedWord: { index: number, text: string },
+ *   wordStartFrame: number,
+ *   videoStartFrame: number,
+ *   waitFrames: number,
+ *   waitSeconds: number,
+ *   heldBy: { name: string } | null,
+ *   drawingAtWord: { name: string } | null,
+ * }>} waits
+ * @returns {string[]}
+ */
+function penWaitLines(grading, waits) {
+  const lines = [''];
+  const test = grading.penWaitTest;
+  if (!test.ran) {
+    lines.push(
+      `Pen waits (decision ${grading.decision}): not decided. The pen-busy test did not run for this scene: ${cell(test.reason)}. `
+      + 'No object was exempted from the word gate.',
+    );
+    return lines;
+  }
+  if (waits.length === 0) {
+    lines.push(`Pen waits (decision ${grading.decision}): none. No drawn object started late because the pen was busy.`);
+    return lines;
+  }
+  lines.push(
+    `Pen waits (decision ${grading.decision}): drawn objects whose word arrived while the pen was drawing another object. `
+    + 'Each is listed here and is not graded, however long the wait. The wait is the video start minus the word start. '
+    + '"Held by" is the object the pen drew just before it; "Drawing at the word" is the object the pen was on when the word was spoken.',
+  );
+  lines.push('');
+  lines.push('| Object | Selected word | Word start | Video start | Wait | Held by | Drawing at the word |');
+  lines.push('| --- | --- | ---: | ---: | --- | --- | --- |');
+  for (const wait of waits) {
+    lines.push([
+      cell(wait.name),
+      `${cell(wait.selectedWord.text)} (word ${wait.selectedWord.index})`,
+      wait.wordStartFrame,
+      wait.videoStartFrame,
+      `${signed(wait.waitFrames)} frames (${wait.waitSeconds.toFixed(2)} s)`,
+      wait.heldBy ? cell(wait.heldBy.name) : '—',
+      wait.drawingAtWord ? cell(wait.drawingAtWord.name) : '—',
+    ].join(' | ').replace(/^/, '| ').concat(' |'));
+  }
+  return lines;
 }
 
 /**
@@ -182,6 +265,7 @@ function cap(s) {
   if (s === 'pass') return 'Pass';
   if (s === 'fail') return 'Fail';
   if (s === 'na') return 'N/A';
+  if (s === 'report-only') return 'Report only';
   return s;
 }
 

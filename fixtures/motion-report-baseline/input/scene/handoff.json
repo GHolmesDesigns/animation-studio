@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "sceneId": "scene",
+  "name": "Motion-report fixture",
+  "canvas": {
+    "width": 320,
+    "height": 180
+  },
+  "colorRoles": {
+    "ink.primary": "#141414"
+  },
+  "reference": {
+    "file": "reference.png"
+  },
+  "layers": [
+    {
+      "id": "lyr_character",
+      "name": "Character",
+      "file": "layers/character.png",
+      "bounds": {
+        "x": 40,
+        "y": 40,
+        "width": 60,
+        "height": 100
+      }
+    },
+    {
+      "id": "lyr_prop",
+      "name": "Prop",
+      "file": "layers/prop.png",
+      "bounds": {
+        "x": 180,
+        "y": 40,
+        "width": 80,
+        "height": 100
+      }
+    }
+  ],
+  "paths": [
+    {
+      "id": "pth_a",
+      "layerId": "lyr_character",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          10,
+          90
+        ],
+        [
+          19,
+          90
+        ]
+      ]
+    },
+    {
+      "id": "pth_b",
+      "layerId": "lyr_prop",
+      "type": "polyline",
+      "pass": "ink",
+      "colorRole": "ink.primary",
+      "points": [
+        [
+          319,
+          90
+        ],
+        [
+          319,
+          100
+        ]
+      ]
+    }
+  ],
+  "drawOrder": [
+    "pth_a",
+    "pth_b"
+  ]
+}

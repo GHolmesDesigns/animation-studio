@@ -32,6 +32,10 @@ import {
  *
  * @typedef {'pass' | 'fail' | 'na'} ObjectStartResult
  *
+ * `reason: 'pen-wait'` (result `na`) marks a drawn object that waited for the
+ * pen at its word. It is graded neither pass nor fail and is listed in the
+ * scene's `penWaits` (decision 0045).
+ *
  * One row per measured object. Two comparisons sit side by side and are never
  * mixed (decision 0041, option 1B):
  *  - Gated: `videoStartFrame` against `wordStartFrame` (the selected word's
@@ -209,6 +213,11 @@ export function objectHandMask(rgb, width, height) {
  * A gated object with no selected word, or with more than one, fails with a
  * diagnostic. The approved start is not used in its place.
  *
+ * A drawn object that waited for the pen (`penBusy` says the pen was drawing
+ * another object at its word) is not graded against the gate: `result: 'na'`,
+ * `reason: 'pen-wait'`, drift still shown (decision 0045). Wipes, fades and
+ * pops take no pen turn and are absent from `penBusy`, so they grade as before.
+ *
  * @param {ReadonlyArray<ObjectVideoStart>} videoStarts
  * @param {ReadonlyArray<{
  *   layerId?: string,
@@ -223,9 +232,12 @@ export function objectHandMask(rgb, width, height) {
  *   gateFrames?: number,
  *   wordAnchors?: ReadonlyArray<import('./word-anchors.js').WordAnchor> | null,
  *   wordAnchorsUnavailable?: string,
+ *   penBusy?: ReadonlyMap<string, import('./pen-waits.js').PenBusyAtWord> | null,
  * }} opts `wordAnchors` are matched to objects by layer id. When it is null or
  *   omitted, every gated object is missing its word; `wordAnchorsUnavailable`
- *   says why (for example, no project was supplied).
+ *   says why (for example, no project was supplied). `penBusy`, by layer id, is
+ *   the pen-busy test's answer for each drawn anchored object. Null or omitted
+ *   means the test did not run and no object is exempted.
  * @returns {ObjectStartRow[]}
  */
 export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
@@ -310,6 +322,26 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
 
     const drift = videoStart - wordStart;
     row.wordDriftFrames = drift;
+
+    // Decision 0045: a drawn object whose word arrived while the pen was
+    // drawing another object waited for the pen. It is listed, not graded, so
+    // the 15-frame comparison is skipped however long the wait. Only this
+    // comparison is waived; a missing word or start failed above.
+    const busy = opts.penBusy?.get(video.layerId);
+    if (busy && busy.busy && busy.wordIndex === anchor.wordIndex) {
+      const seconds = (Math.abs(drift) / FPS).toFixed(1);
+      const heldBy = busy.heldBy ? `held by ${busy.heldBy.name}` : 'held by the object before it';
+      const same = busy.drawingAtWord?.layerId === busy.heldBy?.layerId;
+      const at = busy.drawingAtWord && !same ? `, ${busy.drawingAtWord.name} drawing at the word` : '';
+      rows.push({
+        ...row,
+        result: 'na',
+        reason: 'pen-wait',
+        note: `waited for the pen, ${heldBy}${at}; started ${signedFrames(drift)} frames (${seconds} s) from the start of "${anchor.text}" (frame ${wordStart}); not graded (decision 0045)`,
+      });
+      continue;
+    }
+
     if (Math.abs(drift) <= gateFrames) {
       rows.push({ ...row, result: 'pass', reason: 'within-gate' });
       continue;
@@ -334,6 +366,11 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
     return a.name.localeCompare(b.name) || a.layerId.localeCompare(b.layerId);
   });
   return rows;
+}
+
+/** @param {number} frames A frame count with its sign: +35, -8, 0. */
+function signedFrames(frames) {
+  return frames > 0 ? `+${frames}` : String(frames);
 }
 
 /**

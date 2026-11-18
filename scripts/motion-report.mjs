@@ -7,6 +7,14 @@
 // from the object's anchor on the project (decision 0041). Drift from the
 // approved cut's start is printed beside it and never decides the result.
 //
+// In a scene with at least one word-anchored object (decision 0045, C061) a drawn
+// object that waited for the single pen is not graded against that gate: the report
+// lists it under "Pen waits" and the row reads N/A (pen-wait). Only a late start
+// while the pen was free fails. The drawing share, hold, longest stall and hand on
+// screen rows show their value as report-only in that scene and cannot fail it;
+// every other row still grades. A scene with no anchors, or a run without --project
+// or without narration words, is graded and printed exactly as before.
+//
 // Usage:
 //   node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder>
 //     [--project <project-or-scene-folder>] [--stills <folder>]

@@ -282,14 +282,28 @@ export function analyzeSceneTimeline(scene, authoredTimeline = null, characterLa
 }
 
 /**
+ * The timeline the renderer composites for one project scene: the authored
+ * timing with the scene's wipe, fade and pop spans attached.
+ * @param {ProjectScene} entry
+ * @returns {{ ok: true, timeline: Timeline } | { ok: false, error: string }}
+ */
+export function projectSceneTimeline(entry) {
+  const built = timelineFromAuthored(entry.scene, entry.timing);
+  if (!built.ok) {
+    return { ok: false, error: built.errors.map((e) => e.message).join('; ') };
+  }
+  return { ok: true, timeline: withTimelineReveals(built.timeline, entry.objectCues ?? []) };
+}
+
+/**
  * @param {ProjectScene} entry
  * @param {ReadonlyArray<string>} [characterLayerIds]
  */
 export function analyzeProjectScene(entry, characterLayerIds = []) {
-  const built = timelineFromAuthored(entry.scene, entry.timing);
+  const built = projectSceneTimeline(entry);
   if (!built.ok) {
     return {
-      error: built.errors.map((e) => e.message).join('; '),
+      error: built.error,
       characterFirst: /** @type {const} */ ('na'),
       jumps: /** @type {PenJump[]} */ ([]),
       liftLessJumps: 0,
@@ -297,8 +311,7 @@ export function analyzeProjectScene(entry, characterLayerIds = []) {
       penWindows: [],
     };
   }
-  // Attach the scene's wipe, fade and pop spans so the pen-path metrics see
-  // the same timeline the renderer composites.
-  const timeline = withTimelineReveals(built.timeline, entry.objectCues ?? []);
-  return analyzeSceneTimeline(entry.scene, timeline, characterLayerIds);
+  // The timeline carries the scene's wipe, fade and pop spans so the pen-path
+  // metrics see the same timeline the renderer composites.
+  return analyzeSceneTimeline(entry.scene, built.timeline, characterLayerIds);
 }

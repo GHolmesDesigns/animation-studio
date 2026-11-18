@@ -40,6 +40,16 @@ The card's draft table used an earlier sitting (drawing 32/61/48%, stall 0.3 s, 
 | Character's first part starts first | yes in 004 and 005 (when character layers are named) | first in every scene with a character | C038 |
 | Final frame vs approved still (SSIM) | baseline stills are a motion reference, not a pixel match to the hand cut | ≥ 0.95 (grayscale 1920×1080) on studio exports | all |
 
+## Scenes timed to the narration (decision 0045)
+
+In a scene with at least one object cue tied to a narration word, **four rows are report-only**: drawing share, hold on the finished picture, longest stall while drawing, and hand on screen while drawing. When the words are spoken sets how long the finished picture holds, how long a quiet stretch lasts, how much of the scene is drawing and how often the hand is up, so these rows no longer decide the scene's result.
+
+Each of the four keeps its label, value, unit and card and its gate in the table above. The report marks its result `report-only` (Markdown: `Report only`) and says in the note what the Wave 3 gate would have read, for example `0.13 (Wave 3 gate: at least 2.0 s, would read Fail)`. A report-only row cannot make the scene Fail.
+
+Every other row still grades in such a scene: speed p50 and p90, jumps over 150 px with a lift under 2 frames, median hand height, character first, final-frame SSIM, and the object starts (see [`sync-targets.md`](sync-targets.md); a drawn object that waited for the pen is listed there and not graded).
+
+A scene with no word-anchored object grades all ten rows as the table above says. So does a run without `--project`, or with a project that has no narration words, because no anchors are known. The thresholds in the table are unchanged by decision 0045; it changes which rows can fail a narration-timed scene, nothing else. A Pass here is not a visual result: it does not say the pacing is good, only that the owner chose not to grade it.
+
 ## Command
 
 ```text

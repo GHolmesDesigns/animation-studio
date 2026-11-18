@@ -6,6 +6,8 @@ Policy: [decision 0041](../decisions/0041-c056-wave4-sync-conflict-policy.md), o
 
 Later cards (especially C055) treat a Fail on the word comparison as the acceptance evidence they must clear.
 
+[Decision 0045](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) (C061, 2026-11-17) changes what the gate grades: a drawn object that **waited for the pen** is listed and is not graded. A late start with a free pen still fails. See "Pen waits" below. It reverses answer 1 of decision 0042 and nothing else.
+
 Machine-readable copy: `src/motion-report/sync-targets.js` (approved starts and the `SYNC_POLICY` the report prints).
 
 ## Two comparisons
@@ -15,7 +17,7 @@ Every object row carries both, in separate fields and separate columns. They are
 | | Word drift (gated) | Approved drift (reference only) |
 | --- | --- | --- |
 | Compares | video start − start of the object's selected word | video start − approved start (table below) |
-| Decides Pass or Fail | **Yes**, within 15 frames | **No** |
+| Decides Pass or Fail | **Yes**, within 15 frames, except for a pen wait (below) | **No** |
 | JSON fields | `selectedWord`, `wordStartFrame` (the target frame), `wordDriftFrames` | `approvedStartFrame`, `approvedDriftFrames` |
 | Markdown columns | Selected word, Target: word start, Word drift | Approved start (reference), Approved drift (reference) |
 
@@ -25,16 +27,50 @@ Drift is video minus target, so a positive number is a late start. An object can
 
 | Setting | Value |
 | --- | --- |
-| Pass when \|video start − selected word start\| ≤ | **15 frames** (0.5 s at 30 fps) |
+| Pass when \|video start − selected word start\| ≤ | **15 frames** (0.5 s at 30 fps), for an object the pen was free for at its word |
 | Edge band around other layers | **4 px** at 480×270 analysis |
 | Minimum measured pixels | **100** (below this: too small to measure, not gated) |
 | Onset | 5% of peak reveal share, walking back from the 50% frame on a 5-frame sustained curve |
 
-The tolerance is unchanged from C050. Decision 0041 changes only what it is measured against.
+The tolerance is unchanged from C050. Decision 0041 changes only what it is measured against, and decision 0045 changes only which objects it is applied to.
 
 ## Selected word
 
 The selected word is the narration word the object's cue is anchored to on the project (C053, `anchor { wordIndex }`). The report reads it from the project passed with `--project` and looks the index up in the project's `narration.words`. The target frame is that word's start on the narration clock, which is the cut's clock, and it is the frame `node scripts/anchor-object.mjs <project> --list-words` prints. Word anchors are not stored in `sync-targets.js` and the report never picks a word itself.
+
+## Pen waits
+
+There is one pen. A drawn object whose word arrives while the pen is drawing another object can only start when the pen is free. Under decision 0045 that is a **wait, not a miss**: the row reads `N/A` with reason `pen-wait`, however long the wait, and the wait is listed. Only a drawn object that starts late **while the pen was free** is graded and can Fail. Only the 15-frame comparison is waived: a missing or ambiguous word anchor and a missing video start still fail, whether or not the pen was busy. Wipes, fades and pops take no pen turn and are graded exactly as before.
+
+### How the report decides the pen was busy
+
+From the project's timeline alone, in integer project ticks, with no video:
+
+1. Take the strokes the renderer puts the pen on (wiped, faded, popped and zero-time strokes are absent). Each stroke owns the time from the end of the stroke before it (the pen lifting toward it; for the first stroke, its own start) to its own end. An object's pen span is the time its strokes own, so the lift toward an object belongs to that object and a span ends at the object's last stroke.
+2. The word's tick in the scene is its `startTicks` in the narration minus the scene's `cueTicks`.
+3. The pen was **busy at the word** when another object's span contains that tick (start ≤ tick < end) and that span comes before this object's own. It was **free** otherwise: no object holds the tick (the word comes before the first stroke), the tick is inside this object's own span (the pen is drawing it, or already travelling to it), or the object was drawn before its word (that is not a wait). A word that lands the moment the previous object finishes is free.
+
+Ticks are compared, not frames, so a word inside a frame cannot flip the answer. An object with no pen span (a wipe, fade or pop, or only zero-time strokes) is graded as before.
+
+If the test cannot run for a scene (the project has no timeline for it, or the scene's start in the starts file and the project's `cueTicks` differ by a frame or more) no object in that scene is exempted, the scene grades as before, and the report says why.
+
+### What the report lists
+
+Each anchored scene carries a `penWaits` list in the JSON and a "Pen waits" table in the Markdown, one entry for every wait, in the order of the object-start table:
+
+| JSON field | Meaning |
+| --- | --- |
+| `name`, `layerId` | The object that waited |
+| `selectedWord` | The word's number and text |
+| `wordStartFrame` | The word's start frame (the target) |
+| `videoStartFrame` | The actual start, the video frame the row already shows |
+| `waitFrames`, `waitSeconds` | Video start minus word start, in frames and in seconds. Nothing is rounded away, and a wait inside 15 frames is listed too |
+| `heldBy` | The object the pen drew just before this one |
+| `drawingAtWord` | The object the pen was on when the word was spoken |
+
+`heldBy` and `drawingAtWord` are the same object when the pen was behind one drawing, and differ when it was behind a chain: scene 003's `05-arms-hands` on `work` was held by `04-torso` while `02-head` was drawing at the word.
+
+An anchored scene also carries an `anchoredGrading` block (the decision, the four report-only rows, and whether the pen-busy test ran, with the reason when it did not). `objectStartPolicy` and `schemaVersion` are unchanged, and a scene with no anchors, or a report with no anchored scene, has none of these additions and is byte-identical to what it was before C061.
 
 ## Row results
 
@@ -43,7 +79,8 @@ Only gated objects are scored. A gated object with no usable selected word is a 
 | `reason` | Result | Meaning |
 | --- | --- | --- |
 | `within-gate` | Pass | Video start is within 15 frames of the word start. |
-| `late` / `early` | Fail | Video start is more than 15 frames after / before the word start. The note gives the frame count and the word. |
+| `late` / `early` | Fail | Video start is more than 15 frames after / before the word start, for an object the pen was free for at its word. The note gives the frame count and the word. |
+| `pen-wait` | N/A | A drawn object whose word arrived while the pen was drawing another object (decision 0045). Not graded, however long the wait; listed under "Pen waits". |
 | `word-anchor.missing` | Fail | The object has no word anchor, the project has no narration words, or the anchor does not reach a word with a start frame. |
 | `word-anchor.ambiguous` | Fail | The object is tied to more than one different word. The note names them. |
 | `video-start.missing` | Fail | The object has a word but no start could be measured in the video. |
@@ -115,4 +152,4 @@ Absolute frames on the approved excerpt (narration time), measured by the same c
 node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder> --project <project-folder>
 ```
 
-`--project` is the project the cut was exported from. Object-start rows are produced only when it is given, because the selected words are read from its object anchors.
+`--project` is the project the cut was exported from. Object-start rows are produced only when it is given, because the selected words are read from its object anchors. The pen waits and the four report-only pacing rows (see [`motion-targets.md`](motion-targets.md)) are produced only for scenes that have a word-anchored object, which needs the project and its narration words.
