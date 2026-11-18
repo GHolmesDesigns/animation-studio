@@ -12,8 +12,11 @@
 // lists it under "Pen waits" and the row reads N/A (pen-wait). Only a late start
 // while the pen was free fails. The drawing share, hold, longest stall and hand on
 // screen rows show their value as report-only in that scene and cannot fail it;
-// every other row still grades. A scene with no anchors, or a run without --project
-// or without narration words, is graded and printed exactly as before.
+// every other row still grades. The Markdown summary row of such a scene adds what
+// its result leaves ungraded (C062): how many rows are report-only, how many would
+// fail the Wave 3 gate, and the pen waits with the longest; each pacing value that
+// would fail reads "(would fail)". A scene with no anchors, or a run without
+// --project or without narration words, is graded and printed exactly as before.
 //
 // Usage:
 //   node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder>

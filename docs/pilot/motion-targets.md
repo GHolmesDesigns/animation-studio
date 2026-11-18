@@ -46,6 +46,14 @@ In a scene with at least one object cue tied to a narration word, **four rows ar
 
 Each of the four keeps its label, value, unit and card and its gate in the table above. The report marks its result `report-only` (Markdown: `Report only`) and says in the note what the Wave 3 gate would have read, for example `0.13 (Wave 3 gate: at least 2.0 s, would read Fail)`. A report-only row cannot make the scene Fail.
 
+The summary table at the top of the Markdown says so too (C062), so a reader who scans only the summary sees what the Pass leaves ungraded:
+
+- The Result cell keeps its Pass or Fail and adds the count of report-only rows, how many of them would fail the Wave 3 gate, and the scene's pen waits with the longest, for example `Pass, 4 report only (4 would fail), 3 pen waits (longest 2.87 s)`. A part with nothing to count is left out, and pen waits are counted only when the pen-busy test ran.
+- Each of the four summary values whose Wave 3 reading is Fail prints ` (would fail)` after the number, for example `0.13 (would fail)`. The reading is the same one that writes the row's note.
+- One legend line under the table explains the marks. It appears only when at least one scene is tied to narration words.
+
+The JSON is unchanged by this marking, and a scene with no word-anchored object prints its summary row exactly as before.
+
 Every other row still grades in such a scene: speed p50 and p90, jumps over 150 px with a lift under 2 frames, median hand height, character first, final-frame SSIM, and the object starts (see [`sync-targets.md`](sync-targets.md); a drawn object that waited for the pen is listed there and not graded).
 
 A scene with no word-anchored object grades all ten rows as the table above says. So does a run without `--project`, or with a project that has no narration words, because no anchors are known. The thresholds in the table are unchanged by decision 0045; it changes which rows can fail a narration-timed scene, nothing else. A Pass here is not a visual result: it does not say the pacing is good, only that the owner chose not to grade it.
