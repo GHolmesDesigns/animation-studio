@@ -1,0 +1,13 @@
+{
+  "stallDurationFrames": 30,
+  "jumpPx": 300,
+  "characterVideoStart": 10,
+  "propVideoStart": 55,
+  "propApprovedStart": 35,
+  "propApprovedDriftFrames": 20,
+  "characterWordFrame": 10,
+  "propWordFrame": 40,
+  "propWordDriftFrames": 15,
+  "propEarlyWordFrame": 39,
+  "propEarlyWordDriftFrames": 16
+}

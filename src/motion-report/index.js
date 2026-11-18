@@ -36,5 +36,8 @@ export {
 } from './sync-targets.js';
 export { wordAnchorsFromCues } from './word-anchors.js';
 export {
+  analyzePenBusy, anchoredGrading, penBusyFromTiles, penTiles, penWaitsFromRows,
+} from './pen-waits.js';
+export {
   OBJECT_EDGE_BAND_PX, OBJECT_MIN_MEASURED_PIXELS, OBJECT_START_GATE_FRAMES,
 } from './targets.js';
