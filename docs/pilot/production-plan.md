@@ -60,7 +60,7 @@ The plan is JSON, checked in full before anything runs. A field the schema does 
 | `scenes[].id` | The three-digit scene number, in the order the scenes play |
 | `scenes[].cueWord` | The scene starts at this narration word's start (an index into the project's words, `[MUSIC]` markers included; a marker is refused) |
 | `scenes[].cueTicks` | The scene starts at this tick, **set by hand**. The command's output and `run-log.json` mark every such cue, so a reader can see which timings did not come from the narration |
-| `scenes[].phrase` | The scene's opening words. Finding the cue from them is C067 ([#140](https://github.com/GHolmesDesigns/animation-studio/issues/140)); until then a plan with a phrase is refused |
+| `scenes[].phrase` | The scene's opening words. Finding the cue from them, by the rule in [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), is C067 ([#140](https://github.com/GHolmesDesigns/animation-studio/issues/140)); until then a plan with a phrase is refused |
 | `scenes[].objects` | Per layer, by its name: `word` (the anchor word index, as `anchor-object.mjs` uses it), `reveal` (`draw`, `wipe`, `fade` or `pop`, with a `direction` for a wipe) and `character` (true for the character's parts) |
 
 Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase`. An object not named in `objects` keeps its defaults: drawn, with no anchor.
