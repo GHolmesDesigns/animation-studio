@@ -6,6 +6,8 @@ Date: 2026-11-17
 
 PRD sections affected: TL-04, AN-06
 
+Note (2026-11-17): owner answer 1 below ("a late start counts as a miss") is reversed by [0045](0045-wave4-pen-waits-and-narration-pacing-reported.md). A late start now counts as a miss only when the pen was free at the word; a wait for the pen is listed and is not a miss. Answers 2, 3 and 4 and decision items 1 to 6 stand.
+
 The owner chose this rule in chat on 2026-11-15. This record writes it down so the work card can be built from it. The owner answered the four points below on 2026-11-17, each as the default stated here, so the record is accepted.
 
 It builds on [0041](0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target, tied objects may share a word start, reveals shorten to fit their scene window), [0031](0031-object-reveal-without-pen.md) (one pen, drawing one stroke at a time; a second pen is out of scope) and [0024](0024-object-draw-duration.md) (the paced fit, its pace ceiling, its lift floors and its refusals). It does not change the C055 Fail result in [PR #117](https://github.com/GHolmesDesigns/animation-studio/pull/117) or the Wave 3 Pass.
