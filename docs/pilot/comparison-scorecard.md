@@ -342,7 +342,7 @@ Owner review 2026-11-11 failed all five visual rows on the C021 MP4s (decision 0
 
 ## Re-score after Wave 4 (C055) — **Fail as run; Pass under decision 0045 (2026-11-17)**
 
-Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) records both results (proposed; owner review pending). [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) (accepted) sets the grading rules the re-score used. [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records the as-run Fail (proposed) and stays the as-run record. [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record and stays as history. The rules the as-run result followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
+Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) records both results (accepted; the owner signed off on 2026-11-18). [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) (accepted) sets the grading rules the re-score used. [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records the as-run Fail (accepted 2026-11-18) and stays the as-run record. [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record (accepted 2026-11-18) and stays as history. The rules the as-run result followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
 
 **Result as run: Fail.** The same exports re-scored under decision 0045 read **Pass** (next subsection). The card's stop rule applied twice under the rules then in force. Seven of 24 gated first-cut start rows fail, and five of 14 gated revised-cut start rows outside scene 005 fail. Ten Wave 3 rows that passed in the C049 re-score now fail. Nothing was tuned to rescue them. Final-frame SSIM is at least 0.95 in every scene, and the motion reports repeat byte for byte. Running the motion report a second time on the same exports gave byte-identical files for both cuts.
 
@@ -502,7 +502,7 @@ The one-page reports the owner signs: `Documents/Animation Studio/pilot-eval-c05
 | Every Wave 3 motion row still passes on both cuts | **Fail**: ten rows | Every graded row passes. The four pacing rows in each scene are report-only by decision 0045; ten of them would read Fail at the Wave 3 gate (values above) |
 | Final-frame SSIM at least 0.95 in every scene | **Pass**: 0.9975 to 0.9983 | **Pass**: the same values |
 | Re-running both reports gives byte-identical JSON | **Pass** | **Pass**: all five files, both cuts, two passes |
-| Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (proposed) | Done: [0046](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) (proposed) states both results |
+| Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (accepted 2026-11-18) | Done: [0046](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) (accepted 2026-11-18) states both results |
 | **Wave 4 sync result** | **Fail** | **Pass** |
 
 #### Not verified
@@ -517,7 +517,7 @@ The one-page reports the owner signs: `Documents/Animation Studio/pilot-eval-c05
 
 The summary table at the top of each report prints only "Pass" in the Result column for a scene such as scene 004, whose hold is 0.13 s. The report-only marking and the would-read notes appear only in each scene's own section, so a reader who scans the summary could miss them. A new card could mark the summary row, for example "Pass, 4 rows report only". No code was changed here.
 
-The subsections below are the as-run record, kept as written on 2026-11-17 before the re-score.
+The subsections below are the as-run record, kept as written on 2026-11-17 before the re-score, except that their decision statuses were brought up to date on 2026-11-18 when the owner signed off.
 
 ### What ran
 
@@ -650,7 +650,7 @@ Reading the table:
 | Every Wave 3 motion row still passes on both cuts | **Fail**: ten rows (scene 003 hold; scene 004 drawing share, hold, stall, hand on screen; both cuts) |
 | Final-frame SSIM at least 0.95 in every scene | **Pass**: 0.9975 to 0.9983 |
 | Re-running both reports gives byte-identical JSON | **Pass**: `motion-report.json` and the four other report files are byte-identical across two runs on both cuts |
-| Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (proposed) |
+| Decision record states the Wave 4 sync result and cites 0029 and 0037 | Done: [0044](../decisions/0044-c055-wave4-sync-rerun-fail.md) (accepted 2026-11-18) |
 | **Wave 4 sync result** | **Fail** |
 
 ### Not verified (as run)
@@ -664,7 +664,7 @@ Reading the table:
 
 Kept as recorded on 2026-11-15, before C057 to C060 existed. Its "not evaluated" items are answered by the re-run above, and its candidate anchor table is the table the re-run used unchanged (now approved by the owner in chat).
 
-Decision records: [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) records this result (proposed; owner review pending). [`0041-c056-wave4-sync-conflict-policy.md`](../decisions/0041-c056-wave4-sync-conflict-policy.md) (accepted 2026-11-15) approves the policy for the conflicts below (1B, 2A, 3A) and assigns the work to [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120) and [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121). It does not change this result.
+Decision records: [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) records this result (accepted 2026-11-18). [`0041-c056-wave4-sync-conflict-policy.md`](../decisions/0041-c056-wave4-sync-conflict-policy.md) (accepted 2026-11-15) approves the policy for the conflicts below (1B, 2A, 3A) and assigns the work to [C057](https://github.com/GHolmesDesigns/animation-studio/issues/120) and [C058](https://github.com/GHolmesDesigns/animation-studio/issues/121). It does not change this result.
 
 The C052 transcript and C051 imports were prepared in the external evaluation folder. The C055 runner set the nearest spoken-word anchors on the first C048 project copy, then ran the paced fit scene by scene. It stopped at scene 003, before saving a revised project or exporting either cut. The revised-cut copy was never reached. The run recorded:
 

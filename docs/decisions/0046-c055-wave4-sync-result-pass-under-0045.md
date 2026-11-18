@@ -1,6 +1,6 @@
 # 0046. C055 Wave 4 sync result is Pass under decision 0045, and Fail as run
 
-Status: proposed
+Status: accepted (owner sign-off 2026-11-18)
 
 Date: 2026-11-17
 
@@ -29,7 +29,7 @@ The re-score used the existing exports. It re-hashed the two MP4s and the two sa
 
 ## Consequences
 
-- C055's Wave 4 sync result is Pass under decision 0045 and Fail as run. Both stay on the record, with the scorecard subsection as the place where the numbers sit side by side. This record is proposed: the owner reads and signs the two one-page reports (`pilot-eval-c055-rescore/reports/first-cut/motion-report.md` and `reports/revised-cut/motion-report.md`) and chooses what follows. It does not close Wave 4 by itself.
+- C055's Wave 4 sync result is Pass under decision 0045 and Fail as run. Both stay on the record, with the scorecard subsection as the place where the numbers sit side by side. The owner signed off on this record and its two one-page reports (`pilot-eval-c055-rescore/reports/first-cut/motion-report.md` and `reports/revised-cut/motion-report.md`) on 2026-11-18. What follows is the owner's choice. It does not close Wave 4 by itself.
 - The sync check can no longer fail for a pen wait, and pacing can no longer fail a narration-timed scene (0045, consequences). A reader of the Pass should read the wait list and the report-only rows beside it.
 - The C029 Pass (0029) and the Wave 3 Pass (0037) remain valid for the runs they scored. They are not evidence that C055 passed, and this Pass is not evidence for or against them.
 - A follow-up is suggested and not started: the report's summary table prints only "Pass" for a scene such as scene 004 (hold 0.13 s), and the report-only marking appears only in the scene's own section, so a reader scanning the summary could miss it. It would be a small change to the report's Markdown and needs its own card.
