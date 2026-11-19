@@ -328,6 +328,8 @@ C046 cleared the jump Fail. C047 cleared the character-first Fail. C048 shortene
 
 Do not rebuild the completed baseline solely to create a historical production-time number. On the next real project, prospectively record artwork preparation, cue timing, motion cleanup, revision, and render wait while the work naturally occurs. That later measurement will evaluate combined production and revision savings; it does not block this matched revision comparison.
 
+The time log for that measurement is `node scripts/log-time.mjs` (C068, [#141](https://github.com/GHolmesDesigns/animation-studio/issues/141)); see ["Time log" in production-plan.md](production-plan.md#time-log-c068). The owner enters hands-on minutes by category into the production's output folder. Render wait is read from the produce command's run log and never added to them, and `--summary` writes `time-summary.md` from those two files only.
+
 ## C010 / C019 production-sample record
 
 The 2026-11-10 production-sample attempt on real `005a.png` recorded **812** paths and **421** unresolved regions with approval refused. C019 (2026-11-11) re-ran the same outside-repo file after junction-noise cleanup: **227** paths, **38** unresolved regions (all `t-junction`), propose wall time **414 ms**, and `approve()` succeeded after every region was resolved. See decision 0006 addendum. A human clearing sitting of those 38 regions within 30 minutes remains owner-timed evidence.

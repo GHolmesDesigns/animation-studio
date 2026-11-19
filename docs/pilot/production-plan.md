@@ -113,3 +113,29 @@ The folder must be new or empty. It defaults to `<plan folder>/<id>`.
 | `report/` | The motion report |
 
 The same plan and inputs give byte-identical `proposal.json`, `project.json`, `scenes.json` and `motion-report.json`. The run log's wall-clock fields differ by run.
+
+## Time log (C068)
+
+Decision 0002 deferred full-production timing to the next real project. That project's time log lives in its output folder, beside `run-log.json`, and keeps two kinds of time apart:
+- **hands-on minutes**, which the owner enters;
+- **render wait**, which the produce command measured.
+
+```text
+node scripts/log-time.mjs <output-folder> --category <name> --minutes <n> [--note <text>]
+node scripts/log-time.mjs <output-folder> --summary
+```
+
+**Logging an entry.** Each call appends one hands-on entry to `time-log.json`, with the category, the minutes, the note and the time it was entered.
+- **Categories.** The four from decision 0002 are `artwork-preparation`, `cue-timing`, `motion-cleanup` and `revision`. Render wait is not a category you enter.
+- **Minutes.** A number above 0, such as `12` or `7.5`.
+- **Never rewritten.** Entries are not edited after they are written. To correct one, add another entry with a note.
+- **Refused.** An unknown category, `render-wait`, zero, negative or non-numeric minutes, and a folder with no `run-log.json` are refused with a message, and the file is left as it was. A `time-log.json` the command did not write is refused the same way.
+
+**Render wait.** It comes from the run log only: the produce command's own wall-clock for transcription (the `words` step, when it transcribed the narration), each fit, freeze, export and the report. The command's other steps (intake, handoffs, paths, assembly, project, the proposal, cues, objects, save, scene starts, and a words file read from the plan) take seconds. They are listed apart as "other command steps" and are in neither total. Nothing the owner does by hand is timed by the command.
+
+**`--summary`.** It prints `time-summary.md` and writes it to the folder:
+- hands-on minutes by category and in total, with the number of entries;
+- render wait in total and by step;
+- the other command steps.
+
+The numbers come from `time-log.json` and `run-log.json` only, so the same two files always give byte-identical text.
