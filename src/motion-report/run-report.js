@@ -25,6 +25,8 @@ import { latestObjectStartFrame, scoreObjectStarts } from './object-starts.js';
 import { SYNC_POLICY, syncTargetsForScene } from './sync-targets.js';
 import { wordAnchorsFromCues } from './word-anchors.js';
 import { analyzePenBusy, anchoredGrading, penWaitsFromRows } from './pen-waits.js';
+import { createReferenceTracker, summarizeReference } from './reference.js';
+import { wholeVideoChecks } from './whole-video.js';
 
 /** Analysis width for ink/hand metrics. Full resolution kept for SSIM and sheets. */
 const ANALYSIS_WIDTH = 640;
@@ -39,7 +41,10 @@ const ANALYSIS_WIDTH = 640;
  *   stillsDir?: string,
  *   ffmpegPath?: string,
  *   ffprobePath?: string,
+ *   wholeVideo?: boolean,
+ *   referencePath?: string,
  * }} MotionReportInput
+ * @typedef {{ frames: number, referenceFrames: number | null, wallClockMs: number, peakRssBytes: number, msPerFrame: number }} MotionReportStats
  */
 
 /**
@@ -77,6 +82,22 @@ export function validateMotionReportInput(input) {
       errors.push({ code: 'stills.missing', message: 'The approved-stills folder is missing or not a directory.' });
     }
   }
+  if (input.wholeVideo) {
+    if (!input.projectPath) {
+      errors.push({ code: 'whole-video.needs-project', message: 'A whole-video run needs --project, for the scenes and the narration.' });
+    }
+    if (!input.stillsDir) {
+      errors.push({ code: 'whole-video.needs-stills', message: "A whole-video run needs --stills, for each scene's final frame." });
+    }
+  }
+  if (input.referencePath !== undefined) {
+    if (!input.referencePath || !existsSync(input.referencePath) || !statSync(input.referencePath).isFile()) {
+      errors.push({ code: 'reference.missing', message: 'The reference MP4 path is missing or does not exist.' });
+    }
+    if (!input.stillsDir) {
+      errors.push({ code: 'reference.needs-stills', message: 'A reference run needs --stills, to match the reference\'s scenes to the stills.' });
+    }
+  }
   return errors;
 }
 
@@ -111,11 +132,12 @@ function resolveStill(stillsDir, sceneId, stillFile) {
  * Run the motion report. On refusal, writes nothing under outDir.
  * @param {MotionReportInput} input
  * @returns {Promise<
- *   | { ok: true, reportPath: string, json: object }
+ *   | { ok: true, reportPath: string, json: object, stats: MotionReportStats }
  *   | { ok: false, errors: MotionError[] }
  * >}
  */
 export async function runMotionReport(input) {
+  const startedAt = performance.now();
   const early = validateMotionReportInput(input);
   if (early.length > 0) return { ok: false, errors: early };
 
@@ -151,8 +173,15 @@ export async function runMotionReport(input) {
   // Pre-check stills so we refuse before decode when a still is missing.
   /** @type {Map<string, { width: number, height: number, rgb: Uint8Array } | null>} */
   const stills = new Map();
+  /** Scenes a whole-video run found no still for; it lists them instead of refusing. @type {string[]} */
+  const missingStills = [];
   for (const scene of windows.scenes) {
     const still = resolveStill(input.stillsDir, scene.id, scene.stillFile);
+    if (!still.ok && input.wholeVideo && still.errors[0]?.code === 'still.missing') {
+      missingStills.push(scene.id);
+      stills.set(scene.id, null);
+      continue;
+    }
     if (!still.ok) return still;
     if (still.path === null) {
       stills.set(scene.id, null);
@@ -195,6 +224,10 @@ export async function runMotionReport(input) {
   let wordAnchorsUnavailable = 'no project document was read, so there are no word anchors';
   /** @type {string | null} */
   let projectRoot = null;
+  /** For a whole-video run: the project's scene ids and narration length. @type {string[]} */
+  let projectSceneIds = [];
+  /** @type {number | null} */
+  let narrationDurationTicks = null;
   if (input.projectPath) {
     const projectPath = resolve(input.projectPath);
     const loaded = loadProject(projectPath);
@@ -240,12 +273,15 @@ export async function runMotionReport(input) {
         ),
       );
       projectRoot = projectPath;
+      projectSceneIds = [opened.scene.id];
       wordAnchorsUnavailable = 'a single prepared-scene folder has no narration words or word anchors';
       const assets = loadSceneObjectAssets(opened.scene, projectRoot);
       if (!assets.ok) return assets;
       objectAssetsByScene.set(sceneId, assets);
     } else {
       projectRoot = loaded.project.directory ?? projectPath;
+      projectSceneIds = loaded.project.scenes.map((entry) => entry.scene.id);
+      narrationDurationTicks = loaded.project.narration?.durationTicks ?? null;
       const narrationWords = loaded.project.narration?.words ?? null;
       if (!narrationWords || narrationWords.length === 0) {
         wordAnchorsUnavailable = 'the project has no narration words, so no object can be anchored';
@@ -541,6 +577,76 @@ export async function runMotionReport(input) {
     });
   }
 
+  // Whole-video checks (C069): beside the scene results, changing none of them.
+  const wholeVideo = input.wholeVideo
+    ? wholeVideoChecks({
+      videoFrames: decoded.frameCount,
+      scenes: windows.scenes,
+      projectSceneIds,
+      narrationDurationTicks,
+      missingStills,
+      finalSsim: new Map(sceneReports.map((s) => [
+        /** @type {any} */ (s).id,
+        /** @type {any} */ (s).video.finalSsim,
+      ])),
+    })
+    : null;
+
+  // Approved-cut reference (C069): read only, it sets no result.
+  /** @type {object | null} */
+  let reference = null;
+  /** @type {number | null} */
+  let referenceFrames = null;
+  if (input.referencePath) {
+    const referencePath = resolve(input.referencePath);
+    const refProbe = await probeVideo(tools.ffprobe, referencePath);
+    if (!refProbe.ok) {
+      return { ok: false, errors: refProbe.errors.map((e) => ({ code: 'reference.unreadable', message: `Reference: ${e.message}` })) };
+    }
+    if (refProbe.fps !== probed.fps) {
+      return {
+        ok: false,
+        errors: [{ code: 'reference.fps-mismatch', message: `The reference runs at ${refProbe.fps} fps and the video at ${probed.fps}; both must match.` }],
+      };
+    }
+    const refAnalysisHeight = Math.max(1, Math.round((refProbe.height * ANALYSIS_WIDTH) / refProbe.width));
+    const tracker = createReferenceTracker({
+      width: refProbe.width,
+      height: refProbe.height,
+      analysisWidth: ANALYSIS_WIDTH,
+      analysisHeight: refAnalysisHeight,
+      analysisMargin: Math.max(1, Math.round(HAND_MASK_MARGIN_PX * (refAnalysisHeight / refProbe.height))),
+    });
+    const refDecoded = await streamRgbFrames(
+      tools.ffmpeg, referencePath, refProbe.width, refProbe.height,
+      (frameIndex, rgb) => tracker.push(frameIndex, rgb),
+    );
+    if (!refDecoded.ok) {
+      return { ok: false, errors: refDecoded.errors.map((e) => ({ code: 'reference.unreadable', message: `Reference: ${e.message}` })) };
+    }
+    referenceFrames = refDecoded.frameCount;
+    const summary = summarizeReference({
+      tracked: tracker.finish(),
+      width: refProbe.width,
+      height: refProbe.height,
+      analysisWidth: ANALYSIS_WIDTH,
+      analysisHeight: refAnalysisHeight,
+      stills: windows.scenes.flatMap((scene) => {
+        const still = stills.get(scene.id);
+        return still ? [{ sceneId: scene.id, ...still }] : [];
+      }),
+      scenes: windows.scenes,
+    });
+    reference = {
+      path: basename(referencePath),
+      sha256: sha256File(referencePath),
+      width: refProbe.width,
+      height: refProbe.height,
+      fps: refProbe.fps,
+      ...summary,
+    };
+  }
+
   // Collect flagged absolute frames to re-extract (stall midpoints + jump frames
   // + the latest object start when object rows are present).
   /** @type {Array<{ absFrame: number, label: string }>} */
@@ -653,6 +759,9 @@ export async function runMotionReport(input) {
       label: f.label,
       frame: f.frame,
     })),
+    // Only a run asked for them carries these (C069).
+    ...(wholeVideo ? { wholeVideo } : {}),
+    ...(reference ? { reference } : {}),
   };
 
   const markdown = formatMarkdown({
@@ -668,6 +777,8 @@ export async function runMotionReport(input) {
       speedSource: s.speedSource,
       handByObject: s.handByObject,
       objectStarts: /** @type {any} */ (s).objectStarts,
+      startFrame: s.startFrame,
+      video: s.video,
       ...(/** @type {any} */ (s).anchoredGrading
         ? {
           penWaits: /** @type {any} */ (s).penWaits,
@@ -675,6 +786,8 @@ export async function runMotionReport(input) {
         }
         : {}),
     })),
+    wholeVideo,
+    reference,
   });
 
   // Write only after success: wipe empty/new out dir contents of our artifacts.
@@ -715,10 +828,27 @@ export async function runMotionReport(input) {
     })),
   }));
 
+  // Wall-clock and peak memory (C069). Not part of the report, which stays
+  // byte-identical across runs; a whole-video or reference run writes them to
+  // run-stats.json beside it.
+  const wallClockMs = Math.round(performance.now() - startedAt);
+  /** @type {MotionReportStats} */
+  const stats = {
+    frames: decoded.frameCount,
+    referenceFrames,
+    wallClockMs,
+    peakRssBytes: process.resourceUsage().maxRSS * 1024,
+    msPerFrame: Number((wallClockMs / decoded.frameCount).toFixed(3)),
+  };
+  if (input.wholeVideo || input.referencePath) {
+    writeFileSync(join(outDir, 'run-stats.json'), `${JSON.stringify(stats, null, 2)}\n`);
+  }
+
   return {
     ok: true,
     reportPath: join(outDir, 'motion-report.json'),
     json,
+    stats,
   };
 }
 

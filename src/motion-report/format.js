@@ -89,7 +89,11 @@ function stringify(value, floatDigits) {
  *       heldBy: { name: string } | null,
  *       drawingAtWord: { name: string } | null,
  *     }>,
+ *     startFrame?: number,
+ *     video?: Record<string, unknown>,
  *   }>,
+ *   wholeVideo?: { result: string, checks: ReadonlyArray<{ label: string, result: string, message: string }> } | null,
+ *   reference?: object | null,
  * }} report
  *
  * A scene with `anchoredGrading` is one with a word-anchored object (decision
@@ -140,6 +144,7 @@ export function formatMarkdown(report) {
     );
   }
   lines.push('');
+  if (report.wholeVideo) lines.push(...wholeVideoLines(report.wholeVideo));
   for (const scene of report.scenes) {
     lines.push(`## Scene ${scene.id}`);
     lines.push('');
@@ -204,7 +209,119 @@ export function formatMarkdown(report) {
     if (scene.anchoredGrading) lines.push(...penWaitLines(scene.anchoredGrading, scene.penWaits ?? []));
     lines.push('');
   }
+  if (report.reference) lines.push(...referenceLines(report.reference, report.scenes));
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * The "Whole video" block (C069): the checks a --whole-video run adds beside
+ * the scene results.
+ * @param {{ result: string, checks: ReadonlyArray<{ label: string, result: string, message: string }> }} wholeVideo
+ * @returns {string[]}
+ */
+function wholeVideoLines(wholeVideo) {
+  const lines = [
+    '## Whole video',
+    '',
+    `Result: ${cap(wholeVideo.result)}. These checks sit beside the scene results and change none of them.`,
+    '',
+    '| Check | Result | Detail |',
+    '| --- | --- | --- |',
+  ];
+  for (const check of wholeVideo.checks) {
+    lines.push(`| ${cell(check.label)} | ${cap(check.result)} | ${cell(check.message)} |`);
+  }
+  lines.push('');
+  return lines;
+}
+
+/** @param {number | null | undefined} v @param {(n: number) => string} f */
+const orDash = (v, f) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : f(v));
+
+/** @param {{ drawingShare?: number | null, holdSeconds?: number | null, longestStallSeconds?: number | null, handOnScreenShare?: number | null, medianHandHeightShare?: number | null, handCentroidSpeedP50?: number | null, handCentroidSpeedP90?: number | null }} m */
+function measureCells(m) {
+  return [
+    orDash(m.drawingShare, pct),
+    orDash(m.holdSeconds, (v) => v.toFixed(2)),
+    orDash(m.longestStallSeconds, (v) => v.toFixed(2)),
+    orDash(m.handOnScreenShare, pct),
+    orDash(m.medianHandHeightShare, pct),
+    orDash(m.handCentroidSpeedP50, (v) => v.toFixed(0)),
+    orDash(m.handCentroidSpeedP90, (v) => v.toFixed(0)),
+  ];
+}
+
+/** @type {Record<string, string>} */
+const SEGMENT_REASON = {
+  'no-clear-match': 'no clear match',
+  'no-steady-picture': 'no steady picture before its page clear',
+  'too-few-stills': 'fewer than two stills to compare',
+  'still-matched-more-than-once': 'matched twice: not used',
+};
+
+/**
+ * The "Approved-cut reference" block (C069). Read only: none of it sets a result.
+ * @param {any} reference
+ * @param {ReadonlyArray<{ id: string, video?: any }>} scenes
+ * @returns {string[]}
+ */
+function referenceLines(reference, scenes) {
+  const lines = [
+    '## Approved-cut reference',
+    '',
+    `Reference: \`${reference.path}\`, ${reference.frameCount} frames. It is read only and sets no result: it is never a target (decision 0041).`,
+    '',
+  ];
+  if (reference.blankRuns.length > 0) {
+    lines.push(`Blank runs: ${reference.blankRuns.map((/** @type {{ startFrame: number, endFrame: number }} */ b) => `${b.startFrame}–${b.endFrame}`).join(', ')}`);
+    lines.push('');
+  }
+  lines.push(
+    `Each segment runs from one blank run's start to the next. Its finished picture is the last frame before its page clear that held steady for ${reference.rule.steadyFrames} frames `
+    + `(dark count within ${(reference.rule.steadyTolerance * 100).toFixed(1)}%). It matches the still whose gain beats every other still's by ${reference.rule.matchMargin} or more. `
+    + `The gain is the SSIM against the still on a ${reference.rule.matchWidth}×${reference.rule.matchHeight} grid of averaged cells, minus what a blank page scores against it. `
+    + 'A segment with no clear match, or one of two segments that match the same still, is listed and not used.',
+  );
+  lines.push('');
+  lines.push('| Segment | Frames | Finished picture | Best still (gain) | Runner-up (gain) | Matched |');
+  lines.push('| --- | --- | ---: | --- | --- | --- |');
+  for (const seg of reference.segments) {
+    const [best, second] = seg.candidates;
+    const g = (/** @type {{ scene: string, gain: number } | undefined} */ c) => (c ? `${cell(c.scene)} (${c.gain.toFixed(3)})` : '—');
+    let matched;
+    if (seg.reason === 'matched') matched = cell(seg.match);
+    else if (seg.reason === 'still-matched-more-than-once') matched = `${cell(seg.match)}, ${SEGMENT_REASON[seg.reason]}`;
+    else matched = `—, ${SEGMENT_REASON[seg.reason] ?? seg.reason}${seg.margin === null ? '' : ` (margin ${seg.margin.toFixed(3)})`}`;
+    lines.push(`| ${seg.index} | ${seg.startFrame}–${seg.endFrame - 1} | ${seg.finalFrame ?? '—'} | ${g(best)} | ${g(second)} | ${matched} |`);
+  }
+  const listed = [];
+  if (reference.unmatchedSegments.length > 0) listed.push(`segments with no match: ${reference.unmatchedSegments.join(', ')}`);
+  for (const twice of reference.stillsMatchedMoreThanOnce) listed.push(`still ${cell(twice.scene)} matched by segments ${twice.segments.join(' and ')}`);
+  if (reference.unmatchedScenes.length > 0) listed.push(`scenes with no reference segment: ${reference.unmatchedScenes.map(cell).join(', ')}`);
+  if (listed.length > 0) {
+    lines.push('');
+    lines.push(`Listed, not guessed: ${listed.join('; ')}.`);
+  }
+  lines.push('');
+  lines.push('| Scene | Reference start | Production start | Difference (frames) | Note |');
+  lines.push('| --- | ---: | ---: | ---: | --- |');
+  for (const row of reference.scenes) {
+    lines.push(`| ${cell(row.id)} | ${row.referenceStartFrame ?? '—'} | ${row.productionStartFrame} | ${signed(row.differenceFrames)} | ${row.note ? cell(row.note) : ''} |`);
+  }
+  lines.push('');
+  lines.push('Baseline measures: the same Wave 3 measures on the reference segment, beside the production scene. They are not gates.');
+  lines.push('');
+  lines.push('| Scene | Source | Drawing share | Hold (s) | Stall (s) | Hand on screen | Hand height | Speed p50 | Speed p90 |');
+  lines.push('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+  for (const row of reference.scenes) {
+    const scene = scenes.find((s) => s.id === row.id);
+    lines.push(`| ${cell(row.id)} | production | ${measureCells(scene?.video ?? {}).join(' | ')} |`);
+    if (row.referenceMeasures) {
+      lines.push(`| ${cell(row.id)} | reference (segment ${row.segment}) | ${measureCells(row.referenceMeasures).join(' | ')} |`);
+    }
+  }
+  lines.push('');
+  return lines;
 }
 
 /**

@@ -151,6 +151,8 @@ Measured by `scripts/motion-report.mjs` on the Week 1 baseline excerpt. Object s
 | 702–719 |
 | 971–985 |
 
+A scene's page clear is the blank run nearest its start, **when it starts within 45 frames (1.5 s) of it** (C069, [#142](https://github.com/GHolmesDesigns/animation-studio/issues/142)). On the excerpt, scenes 003, 004 and 005 pair with the runs at 27, 381 and 702: 27, 15 and 12 frames from their starts. A scene with no blank run that close has no page clear of its own, so its window starts at its own start, and the window before it ends there. Before C069 such a scene took the nearest run however far away, and in C066's cue D probe scenes 004 and 005 were measured from frame 0's blank page. The limit and how it was chosen are in [motion-targets.md](motion-targets.md), "Whole-video runs".
+
 ## Approved object starts (reference)
 
 Absolute frames on the approved excerpt (narration time), measured by the same command on 2026-11-14. The 5% reveal frame is the start. These values are unchanged by decision 0041. The report shows drift from them as "Approved drift (reference)"; it does not score against them. `src/motion-report/word-anchor-starts.test.js` checks that `sync-targets.js` matches these tables.

@@ -18,13 +18,36 @@
 // would fail reads "(would fail)". A scene with no anchors, or a run without
 // --project or without narration words, is graded and printed exactly as before.
 //
+// Object starts are measured from each scene's page clear: the blank run nearest
+// its start, when it is within 45 frames (1.5 s, C069). A scene with no page clear
+// of its own is measured from its own start, not from another scene's blank page.
+//
+// --whole-video (C069) checks a video of any number of scenes as a whole, beside
+// the scene results and changing none of them: it starts at frame 0, it runs as
+// long as the project's narration to within one frame, every project scene is in
+// the starts and every scene in the starts is in the project, every scene has
+// its still, and every final frame is at SSIM 0.95 or more. It needs --project
+// and --stills. A scene with no still is named instead of refusing the run.
+//
+// --reference <approved.mp4> (C069) puts an approved cut beside the video. It is
+// read only and never sets a result. The report finds the reference's scene
+// breaks from its blank-page runs, matches each segment's finished picture to
+// the scene stills, prints each scene's reference start, production start and
+// difference, and runs the same motion measures on each segment as a baseline.
+// A segment that matches no still, or two that match one still, are listed, not
+// guessed. It needs --stills.
+//
+// Every run prints its wall-clock and peak memory; a --whole-video or
+// --reference run also writes them to run-stats.json beside the report.
+//
 // Usage:
 //   node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder>
 //     [--project <project-or-scene-folder>] [--stills <folder>]
+//     [--whole-video] [--reference <approved.mp4>]
 import { parseArgs } from 'node:util';
 import { runMotionReport } from '../src/motion-report/index.js';
 
-const USAGE = `Usage: node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder> [--project <folder>] [--stills <folder>]`;
+const USAGE = `Usage: node scripts/motion-report.mjs <export.mp4> --scenes <starts.json> --out <folder> [--project <folder>] [--stills <folder>] [--whole-video] [--reference <approved.mp4>]`;
 
 const { values, positionals } = parseArgs({
   options: {
@@ -32,6 +55,8 @@ const { values, positionals } = parseArgs({
     out: { type: 'string' },
     project: { type: 'string' },
     stills: { type: 'string' },
+    'whole-video': { type: 'boolean' },
+    reference: { type: 'string' },
   },
   allowPositionals: true,
 });
@@ -47,6 +72,8 @@ const result = await runMotionReport({
   outDir: values.out,
   projectPath: values.project,
   stillsDir: values.stills,
+  wholeVideo: values['whole-video'] === true,
+  referencePath: values.reference,
 });
 
 if (!result.ok) {
@@ -57,3 +84,16 @@ if (!result.ok) {
 }
 
 console.log(`Wrote motion report to ${result.reportPath}`);
+const report = /** @type {any} */ (result.json);
+if (report.wholeVideo) {
+  console.log(`Whole video: ${report.wholeVideo.result === 'pass' ? 'Pass' : 'Fail'}`);
+  for (const check of report.wholeVideo.checks) if (check.result !== 'pass') console.log(`  ${check.message}`);
+}
+if (report.reference) {
+  const r = report.reference;
+  console.log(`Reference: ${r.blankRuns.length} blank runs, ${r.segments.length} segments, ${r.segments.filter((s) => s.reason === 'matched').length} matched to a still`);
+  if (r.unmatchedSegments.length > 0) console.log(`  segments with no match: ${r.unmatchedSegments.join(', ')}`);
+  for (const t of r.stillsMatchedMoreThanOnce) console.log(`  still ${t.scene} matched by segments ${t.segments.join(' and ')}`);
+}
+const s = result.stats;
+console.log(`Wall-clock ${(s.wallClockMs / 1000).toFixed(1)} s for ${s.frames} frames${s.referenceFrames === null ? '' : ` and a ${s.referenceFrames}-frame reference`} (${s.msPerFrame} ms per frame); peak memory ${(s.peakRssBytes / 1024 / 1024).toFixed(0)} MiB`);
