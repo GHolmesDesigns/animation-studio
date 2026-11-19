@@ -41,3 +41,11 @@ export {
 export {
   OBJECT_EDGE_BAND_PX, OBJECT_MIN_MEASURED_PIXELS, OBJECT_START_GATE_FRAMES,
 } from './targets.js';
+export {
+  createReferenceTracker, decideMatch, isSteadyFrame, matchGridLuma, referenceSegments, summarizeReference,
+} from './reference.js';
+export { sameSceneId, wholeVideoChecks } from './whole-video.js';
+export {
+  BLANK_SCENE_MAX_DISTANCE_FRAMES, REFERENCE_MATCH_HEIGHT, REFERENCE_MATCH_MARGIN, REFERENCE_MATCH_WIDTH, REFERENCE_STEADY_FRAMES,
+  REFERENCE_STEADY_TOLERANCE, WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES,
+} from './targets.js';
