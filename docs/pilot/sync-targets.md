@@ -66,6 +66,28 @@ Neither changes the result.
 
 **What it does not show.** Word ends were not checked. The check covers the 32.87 s excerpt only; the full Week 1 narration (C063) is transcribed and read in C070. Nothing in `src/`, the model, `words.json` or decisions 0040–0046 changed.
 
+### Proposed cues and words (C067)
+
+In Wave 4 every anchor was chosen by hand from the approved cut. A new project has no approved cut, so the produce command now proposes the selected words itself, by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md) (accepted 2026-11-18). C067 ([#140](https://github.com/GHolmesDesigns/animation-studio/issues/140)) built it.
+- **Scene cue.** The plan gives each scene's opening phrase, and the command finds it in the narration words. The first scene starts at 0. A later scene starts 15 frames (the gate's tolerance) before its opening word, but never before the previous spoken word ends.
+- **Selected word.** Every object without a `word` in the plan is anchored to its scene's opening word. The single pen draws them in draw order, so only the first object in a scene is really timed to the word; each later drawn object is a pen wait (below) and is listed, not graded. A drawing that should land on a particular word needs its `word` in the plan.
+- **Plan values win.** A `cueWord`, `cueTicks` or `word` in the plan is used as written, and `"word": null` keeps an object untied.
+
+The proposal is written to `proposal.json` in the produce output, with what set each cue and word. The report reads the anchors from the project as before: it grades a proposed word exactly as a hand-chosen one. The rule, the matching and the refusals are in [production-plan.md](production-plan.md).
+
+**On the excerpt** (local run, 2026-11-19; the plan gave only the three opening phrases, with the reveals and character parts kept):
+
+| | Result |
+| --- | --- |
+| Cues (frames) | 0 / 402 / 738, from the opening words 1 "The" (142.8), 17 "So" (417.6) and 41 "The" (753.6) |
+| Objects | All 26 on their scene's opening word, set by the rule |
+| Graded starts passing | 17 of 17: 4 of 4, 5 of 5 and 8 of 8 |
+| Pen waits (longest) | 2 (2.40 s), 3 (3.57 s) and 2 (1.33 s) |
+| Pacing rows that would fail, of 12 | 1: scene 003's hold, 0.53 s, report-only under decision 0045 |
+| Median drift from approved starts (frames, reference only) | 53 / 77 / 35 |
+
+This is the cut C066 measured for decision 0047 as "cue E with option 3", which set the same cues and words by hand: the MP4 is byte-identical (SHA-256 `2636aa09…`), and the project differs only in its id, name and approval hash. The C065 regression plan for C055's first cut, given `"word": null` on its two untied scene 003 objects (`30-whiteboard`, `06-screen-windows`), still reproduces that cut's MP4 (`fb68cd0e…`) and report. Left as it is, it would tie those two to word 1. Nobody has watched either cut; the results are the motion report's.
+
 ## Pen waits
 
 There is one pen. A drawn object whose word arrives while the pen is drawing another object can only start when the pen is free. Under decision 0045 that is a **wait, not a miss**: the row reads `N/A` with reason `pen-wait`, however long the wait, and the wait is listed. Only a drawn object that starts late **while the pen was free** is graded and can Fail. Only the 15-frame comparison is waived: a missing or ambiguous word anchor and a missing video start still fail, whether or not the pen was busy. Wipes, fades and pops take no pen turn and are graded exactly as before.

@@ -6,7 +6,7 @@ Date: 2026-11-18
 
 PRD sections affected: TL-04, AN-06
 
-The owner chose these rules in chat on 2026-11-18, from the measured options of card C066 ([#139](https://github.com/GHolmesDesigns/animation-studio/issues/139)). They set how a new project gets each scene's cue and each object's narration word when no approved cut is there to copy them from. **Nothing is built yet:** card C067 ([#140](https://github.com/GHolmesDesigns/animation-studio/issues/140)) builds them into the produce command (C065, `node scripts/produce.mjs`).
+The owner chose these rules in chat on 2026-11-18, from the measured options of card C066 ([#139](https://github.com/GHolmesDesigns/animation-studio/issues/139)). They set how a new project gets each scene's cue and each object's narration word when no approved cut is there to copy them from. Card C067 ([#140](https://github.com/GHolmesDesigns/animation-studio/issues/140)) built them into the produce command (C065, `node scripts/produce.mjs`), which writes the proposal to `proposal.json` ([production-plan.md](../pilot/production-plan.md)).
 
 It builds on [0041](0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target), [0042](0042-wave4-pen-busy-wait-rule.md) (a later object waits for the single pen) and [0045](0045-wave4-pen-waits-and-narration-pacing-reported.md) (pen waits and narration-timed pacing are reported, not graded). It changes none of them.
 

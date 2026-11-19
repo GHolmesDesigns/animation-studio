@@ -1,6 +1,6 @@
 # Production plan and the produce command
 
-Issue: [C065 - Produce an exported, scored cut from a production plan with one command](https://github.com/GHolmesDesigns/animation-studio/issues/138)
+Issues: [C065 - Produce an exported, scored cut from a production plan with one command](https://github.com/GHolmesDesigns/animation-studio/issues/138) · [C067 - Propose each scene's cue and object words from its opening phrase](https://github.com/GHolmesDesigns/animation-studio/issues/140)
 
 `node scripts/produce.mjs <plan.json> [--out <folder>]` turns a production plan into an exported, scored cut. It joins steps that each had their own script, so a multi-scene cut no longer needs a runner written for its card.
 
@@ -14,8 +14,9 @@ Issue: [C065 - Produce an exported, scored cut from a production plan with one c
 | `assemble` | Assembles the scene in its numbered draw order | `assembleScene`, `remasterScene` |
 | `project` | Creates the project and imports the narration WAV | `ProjectSession` |
 | `words` | Imports the plan's word timings, or transcribes the narration on this machine when the plan names none (`WHISPER_MODEL`, decision 0039) | `importNarrationWords`, `transcribeToFile` |
-| `cues` | Sets each scene's cue, in plan order | `setSceneCue` |
-| `objects` | Sets each named object's reveal and word anchor | `setObjectReveal`, `setObjectAnchor` |
+| `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), with the plan's own values kept as written. Writes `proposal.json` and prints it as a table. A phrase it cannot place is refused here, before any cue is set | `proposeTimings` |
+| `cues` | Sets each scene's cue from the proposal, in plan order | `setSceneCue` |
+| `objects` | Sets each object's reveal from the plan and its word anchor from the proposal: the plan's objects in plan order, then the scene's other layers in draw order | `setObjectReveal`, `setObjectAnchor` |
 | `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end) | `fitSceneDrawWindow` |
 | `freeze`, `export` | Freezes the project and exports the narrated 1080p MP4 | `freeze`, `exportSnapshot` |
 | `scene-starts`, `report` | Writes `scenes.json` from the project's cues and the plan's character layers, then runs the motion report | `runMotionReport` |
@@ -58,12 +59,43 @@ The plan is JSON, checked in full before anything runs. A field the schema does 
 | `words` | Optional. A word-timings file whose `narrationSha256` matches the WAV. A re-run uses it instead of transcribing again |
 | `hand` | Optional. The hand art the pen draws with |
 | `scenes[].id` | The three-digit scene number, in the order the scenes play |
+| `scenes[].phrase` | The scene's opening words, typed from the script (at least 3). The command finds them in the narration and places the cue by decision 0047 (see below) |
 | `scenes[].cueWord` | The scene starts at this narration word's start (an index into the project's words, `[MUSIC]` markers included; a marker is refused) |
 | `scenes[].cueTicks` | The scene starts at this tick, **set by hand**. The command's output and `run-log.json` mark every such cue, so a reader can see which timings did not come from the narration |
-| `scenes[].phrase` | The scene's opening words. Finding the cue from them, by the rule in [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), is C067 ([#140](https://github.com/GHolmesDesigns/animation-studio/issues/140)); until then a plan with a phrase is refused |
-| `scenes[].objects` | Per layer, by its name: `word` (the anchor word index, as `anchor-object.mjs` uses it), `reveal` (`draw`, `wipe`, `fade` or `pop`, with a `direction` for a wipe) and `character` (true for the character's parts) |
+| `scenes[].objects` | Per layer, by its name: `word` (the anchor word index, as `anchor-object.mjs` uses it, or `null` to keep the object untied to any word), `reveal` (`draw`, `wipe`, `fade` or `pop`, with a `direction` for a wipe) and `character` (true for the character's parts) |
 
-Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase`. An object not named in `objects` keeps its defaults: drawn, with no anchor.
+Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase`. An object with no `word` in the plan, named in `objects` or not, takes the scene's opening word (decision 0047); one not named is drawn.
+
+## Proposed cues and object words (decision 0047)
+
+A plan only has to give each scene's opening phrase. The `propose` step, after the words are imported and before anything is set:
+
+1. **Finds each phrase** in the narration words, in plan order. Words and phrase are compared lower case with everything but letters, digits and apostrophes removed, and `[MUSIC]` markers are skipped. A phrase of *n* words matches where its first word is exact and at least ⌈2*n*/3⌉ of its words are in place, so a transcription error or two still lands on the real first word. Each scene searches after the previous scene's opening word, and the earliest match wins.
+2. **Places the cue.** The first scene starts at 0. A later scene starts 15 frames (0.5 s) before its opening word, but never before the previous spoken word ends, rounded down to a whole frame.
+3. **Ties every object without a `word`** to the scene's opening word, wipes, fades and pops included. The single pen then draws them in draw order, so each one after the first is a pen wait (decision 0045).
+
+The opening word is the phrase's first word, or the plan's `cueWord`, or for a `cueTicks` scene the first spoken word that starts at or after the cue. A `cueTicks` scene with no spoken word after its cue leaves its objects untied.
+
+**The plan always wins.** A `cueWord`, `cueTicks` or `word` (including `null`) in the plan is used as written and marked `"set": "plan"`. Changing one changes only that item and what the rule takes from it: a scene's cue form changes its own cue, opening word and rule-set objects, and nothing in other scenes.
+
+**Refusals.** A phrase is refused, before any cue is set, when:
+- it has fewer than 3 words (the plan check refuses it before anything runs);
+- it is not in the narration after the previous scene's opening word (`phrase.not-found`);
+- it matches only at or before the previous scene's opening word (`phrase.out-of-order`).
+
+The refusal names the scene and lists the three best-scoring positions by word index and text, with how many words were in place. Every refused phrase in the plan is reported in one run.
+
+`proposal.json` is the same bytes for the same plan and words. Per scene it records the cue (`ticks`, `frame`, `set`, `step`: `first-scene`, `lead`, `previous-end`, `cueWord` or `cueTicks`, `setByHand`, and for a rule cue the opening word's start and the previous word's end), the matched phrase with its word indexes, the opening word, and each object in draw order with its word, text, start frame and `set`. The command prints it like this:
+
+```
+Proposed cues and object words (decision 0047; values in the plan win):
+  scene  cue frame  cue set by                               opening word            phrase        objects by the rule
+  003    0          rule: first scene, at 0                  1 "The" (frame 142.8)   5 of 5 words  8 on word 1
+  004    402        rule: 15 frames before the opening word  17 "So" (frame 417.6)   6 of 6 words  8 on word 17
+  005    738        rule: 15 frames before the opening word  41 "The" (frame 753.6)  5 of 5 words  10 on word 41
+```
+
+A line under the table lists, per scene, the objects whose word the plan set.
 
 ## Output folder
 
@@ -72,6 +104,7 @@ The folder must be new or empty. It defaults to `<plan folder>/<id>`.
 | Path | Contents |
 | --- | --- |
 | `run-log.json` | Every step with its scene, start and end wall-clock, ms and result. Also: every input with its SHA-256, the plan's hash, the repository commit, each cue's form with whether it was set by hand, and the overall result (`ok` or `stopped`) |
+| `proposal.json` | The proposed cues and object words, with what set each one (above) |
 | `handoffs/`, `proposals/`, `assembled/` | Each scene's intermediate folders |
 | `project/` | The saved project, with its frozen snapshot under `renders/<id>/` |
 | `words.json` | Only when the narration was transcribed |
@@ -79,4 +112,4 @@ The folder must be new or empty. It defaults to `<plan folder>/<id>`.
 | `scenes.json` | Scene starts and character layers for the report |
 | `report/` | The motion report |
 
-The same plan and inputs give byte-identical `project.json`, `scenes.json` and `motion-report.json`. The run log's wall-clock fields differ by run.
+The same plan and inputs give byte-identical `proposal.json`, `project.json`, `scenes.json` and `motion-report.json`. The run log's wall-clock fields differ by run.
