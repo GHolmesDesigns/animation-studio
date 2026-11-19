@@ -1,0 +1,307 @@
+{
+  "narrationSha256": "ad9c3fc9f85e8d330deacc01db1b4757d95d6c6e8205c1e1bd3ad3b191bb584d",
+  "engine": "whisper.cpp",
+  "model": "ggml-base.en.bin",
+  "words": [
+    {
+      "text": "[MUSIC]",
+      "startSeconds": 0.62,
+      "endSeconds": 4.76
+    },
+    {
+      "text": "The",
+      "startSeconds": 4.76,
+      "endSeconds": 5.38
+    },
+    {
+      "text": "work",
+      "startSeconds": 5.38,
+      "endSeconds": 5.45
+    },
+    {
+      "text": "outgrew",
+      "startSeconds": 5.45,
+      "endSeconds": 6.09
+    },
+    {
+      "text": "the",
+      "startSeconds": 6.09,
+      "endSeconds": 6.38
+    },
+    {
+      "text": "tools,",
+      "startSeconds": 6.38,
+      "endSeconds": 7.08
+    },
+    {
+      "text": "tasks,",
+      "startSeconds": 7.08,
+      "endSeconds": 7.92
+    },
+    {
+      "text": "briefs,",
+      "startSeconds": 7.92,
+      "endSeconds": 8.64
+    },
+    {
+      "text": "deadlines,",
+      "startSeconds": 8.64,
+      "endSeconds": 9.75
+    },
+    {
+      "text": "and",
+      "startSeconds": 9.75,
+      "endSeconds": 9.88
+    },
+    {
+      "text": "nowhere",
+      "startSeconds": 9.88,
+      "endSeconds": 10.32
+    },
+    {
+      "text": "that",
+      "startSeconds": 10.32,
+      "endSeconds": 10.48
+    },
+    {
+      "text": "held",
+      "startSeconds": 10.48,
+      "endSeconds": 10.84
+    },
+    {
+      "text": "all",
+      "startSeconds": 10.84,
+      "endSeconds": 11.07
+    },
+    {
+      "text": "of",
+      "startSeconds": 11.07,
+      "endSeconds": 11.24
+    },
+    {
+      "text": "them.",
+      "startSeconds": 11.24,
+      "endSeconds": 11.4
+    },
+    {
+      "text": "[MUSIC]",
+      "startSeconds": 11.4,
+      "endSeconds": 13.92
+    },
+    {
+      "text": "So",
+      "startSeconds": 13.92,
+      "endSeconds": 14.14
+    },
+    {
+      "text": "I",
+      "startSeconds": 14.14,
+      "endSeconds": 14.6
+    },
+    {
+      "text": "built",
+      "startSeconds": 14.6,
+      "endSeconds": 14.81
+    },
+    {
+      "text": "my",
+      "startSeconds": 14.81,
+      "endSeconds": 15.03
+    },
+    {
+      "text": "way",
+      "startSeconds": 15.03,
+      "endSeconds": 15.37
+    },
+    {
+      "text": "out.",
+      "startSeconds": 15.37,
+      "endSeconds": 16.08
+    },
+    {
+      "text": "Two",
+      "startSeconds": 16.08,
+      "endSeconds": 16.7
+    },
+    {
+      "text": "tools,",
+      "startSeconds": 16.7,
+      "endSeconds": 16.95
+    },
+    {
+      "text": "one",
+      "startSeconds": 16.95,
+      "endSeconds": 17.21
+    },
+    {
+      "text": "planned,",
+      "startSeconds": 17.21,
+      "endSeconds": 18.04
+    },
+    {
+      "text": "one",
+      "startSeconds": 18.04,
+      "endSeconds": 18.38
+    },
+    {
+      "text": "posted,",
+      "startSeconds": 18.38,
+      "endSeconds": 19.32
+    },
+    {
+      "text": "took",
+      "startSeconds": 19.32,
+      "endSeconds": 19.63
+    },
+    {
+      "text": "an",
+      "startSeconds": 19.63,
+      "endSeconds": 19.78
+    },
+    {
+      "text": "afternoon",
+      "startSeconds": 19.78,
+      "endSeconds": 20.48
+    },
+    {
+      "text": "each",
+      "startSeconds": 20.48,
+      "endSeconds": 20.87
+    },
+    {
+      "text": "to",
+      "startSeconds": 20.87,
+      "endSeconds": 20.94
+    },
+    {
+      "text": "build.",
+      "startSeconds": 20.94,
+      "endSeconds": 21.6
+    },
+    {
+      "text": "Both",
+      "startSeconds": 21.6,
+      "endSeconds": 21.81
+    },
+    {
+      "text": "of",
+      "startSeconds": 21.81,
+      "endSeconds": 22.12
+    },
+    {
+      "text": "them",
+      "startSeconds": 22.12,
+      "endSeconds": 22.29
+    },
+    {
+      "text": "actually",
+      "startSeconds": 22.29,
+      "endSeconds": 22.54
+    },
+    {
+      "text": "worked.",
+      "startSeconds": 22.54,
+      "endSeconds": 23.04
+    },
+    {
+      "text": "[MUSIC]",
+      "startSeconds": 23.04,
+      "endSeconds": 25.12
+    },
+    {
+      "text": "The",
+      "startSeconds": 25.12,
+      "endSeconds": 25.74
+    },
+    {
+      "text": "problem",
+      "startSeconds": 25.74,
+      "endSeconds": 25.9
+    },
+    {
+      "text": "was",
+      "startSeconds": 25.9,
+      "endSeconds": 26.13
+    },
+    {
+      "text": "neither",
+      "startSeconds": 26.13,
+      "endSeconds": 26.68
+    },
+    {
+      "text": "one",
+      "startSeconds": 26.68,
+      "endSeconds": 26.91
+    },
+    {
+      "text": "could",
+      "startSeconds": 26.91,
+      "endSeconds": 27.3
+    },
+    {
+      "text": "see",
+      "startSeconds": 27.3,
+      "endSeconds": 27.52
+    },
+    {
+      "text": "the",
+      "startSeconds": 27.52,
+      "endSeconds": 27.76
+    },
+    {
+      "text": "other,",
+      "startSeconds": 27.76,
+      "endSeconds": 28.24
+    },
+    {
+      "text": "and",
+      "startSeconds": 28.24,
+      "endSeconds": 28.48
+    },
+    {
+      "text": "Nothing",
+      "startSeconds": 28.97,
+      "endSeconds": 29.17
+    },
+    {
+      "text": "survived",
+      "startSeconds": 29.17,
+      "endSeconds": 29.54
+    },
+    {
+      "text": "closing",
+      "startSeconds": 29.54,
+      "endSeconds": 30.03
+    },
+    {
+      "text": "the",
+      "startSeconds": 30.03,
+      "endSeconds": 30.24
+    },
+    {
+      "text": "tab.",
+      "startSeconds": 30.24,
+      "endSeconds": 30.96
+    },
+    {
+      "text": "Great",
+      "startSeconds": 30.96,
+      "endSeconds": 31.58
+    },
+    {
+      "text": "for",
+      "startSeconds": 31.58,
+      "endSeconds": 31.65
+    },
+    {
+      "text": "basic",
+      "startSeconds": 31.65,
+      "endSeconds": 32
+    },
+    {
+      "text": "tasks.",
+      "startSeconds": 32,
+      "endSeconds": 32.68
+    }
+  ]
+}

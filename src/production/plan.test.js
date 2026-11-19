@@ -69,6 +69,21 @@ test('each scene takes exactly one of the three cue forms', () => {
   assert.match(!r.ok ? r.errors[0].message : '', /it has cueWord and cueTicks/);
 });
 
+test('a phrase needs at least three words, and a null word keeps an object untied (decision 0047)', () => {
+  const short = valid();
+  short.scenes = [{ id: '003', phrase: 'The — work' }];
+  const r = validatePlan(short);
+  assert.deepEqual(codes(r), ['plan.phrase-short']);
+  assert.deepEqual(paths(r), ['/scenes/0/phrase']);
+  const three = valid();
+  three.scenes = [{ id: '003', phrase: 'The work, outgrew' }];
+  assert.equal(validatePlan(three).ok, true);
+
+  const untied = valid();
+  untied.scenes[0].objects['30-whiteboard'] = { word: null };
+  assert.equal(validatePlan(untied).ok, true);
+});
+
 test('cue values, scene ids and object settings are typed', () => {
   const bad = valid();
   bad.scenes = [
