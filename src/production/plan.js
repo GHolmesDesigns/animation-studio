@@ -1,5 +1,6 @@
 // @ts-check
 import { dirname, isAbsolute, resolve } from 'node:path';
+import { PHRASE_MIN_WORDS, phraseTokens } from './phrase.js';
 
 /**
  * A production plan names a layered PSD, its stills and components, a
@@ -12,7 +13,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
  * @typedef {{ code: string, path: string, message: string }} PlanError
  * @typedef {'draw' | 'wipe' | 'fade' | 'pop'} RevealMode
  * @typedef {{ mode: RevealMode, direction?: string }} PlanReveal
- * @typedef {{ word?: number, reveal?: PlanReveal, character?: boolean }} PlanObject
+ * @typedef {{ word?: number | null, reveal?: PlanReveal, character?: boolean }} PlanObject
  * @typedef {{
  *   id: string,
  *   name?: string,
@@ -118,7 +119,11 @@ export function validatePlan(doc) {
       }
       if (scene.cueWord !== undefined && !isCount(scene.cueWord)) fail('plan.cue-word', `${at}/cueWord`, 'cueWord must be a word index (a whole number, 0 or more).');
       if (scene.cueTicks !== undefined && !isCount(scene.cueTicks)) fail('plan.cue-ticks', `${at}/cueTicks`, 'cueTicks must be a whole number of ticks, 0 or more.');
-      if (scene.phrase !== undefined && !isText(scene.phrase)) fail('plan.phrase', `${at}/phrase`, 'phrase must be the scene\'s opening words.');
+      if (scene.phrase !== undefined && !isText(scene.phrase)) {
+        fail('plan.phrase', `${at}/phrase`, 'phrase must be the scene\'s opening words.');
+      } else if (scene.phrase !== undefined && phraseTokens(/** @type {string} */ (scene.phrase)).length < PHRASE_MIN_WORDS) {
+        fail('plan.phrase-short', `${at}/phrase`, `A phrase needs at least ${PHRASE_MIN_WORDS} words (decision 0047); a shorter one is too easy to match in the wrong place.`);
+      }
       if (scene.objects !== undefined) {
         if (!isObject(scene.objects)) {
           fail('plan.objects', `${at}/objects`, 'objects must map layer names to settings.');
@@ -127,7 +132,7 @@ export function validatePlan(doc) {
             const oat = `${at}/objects/${seg(layer)}`;
             if (!isObject(settings)) { fail('plan.object', oat, `"${layer}" must map to an object of settings.`); continue; }
             unknown(settings, OBJECT_FIELDS, oat);
-            if (settings.word !== undefined && !isCount(settings.word)) fail('plan.object-word', `${oat}/word`, 'word must be a word index (a whole number, 0 or more).');
+            if (settings.word !== undefined && settings.word !== null && !isCount(settings.word)) fail('plan.object-word', `${oat}/word`, 'word must be a word index (a whole number, 0 or more), or null to keep the object untied.');
             if (settings.character !== undefined && typeof settings.character !== 'boolean') fail('plan.object-character', `${oat}/character`, 'character must be true or false.');
             if (settings.reveal !== undefined) {
               const r = settings.reveal;

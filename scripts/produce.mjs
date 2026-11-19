@@ -7,8 +7,12 @@
 // scene, and keeps everything written so far. run-log.json in the output folder
 // records every step's wall-clock and every input's SHA-256.
 //
-// A scene cue given as cueTicks is set by hand, not from the narration, and is
-// marked so in the output and the run log.
+// A scene given only its opening `phrase` gets its cue, and every object
+// without a `word` gets its word, by decision 0047. The proposal is written to
+// proposal.json and printed as a table before anything is set; a cueWord,
+// cueTicks or word in the plan is used as written. A scene cue given as
+// cueTicks is set by hand, not from the narration, and is marked so in the
+// output and the run log.
 //
 // Word timings come from the plan's `words` file when it names one, otherwise
 // the narration is transcribed on this machine (WHISPER_MODEL, decision 0039).
@@ -16,7 +20,7 @@
 // Usage:
 //   node scripts/produce.mjs <plan.json> [--out <new-or-empty-folder>]
 import { parseArgs } from 'node:util';
-import { produce } from '../src/production/index.js';
+import { formatProposal, produce } from '../src/production/index.js';
 
 const USAGE = 'Usage: node scripts/produce.mjs <plan.json> [--out <new-or-empty-folder>]';
 
@@ -41,6 +45,9 @@ const result = await produce({
     const where = entry.scene ? ` ${entry.scene}` : '';
     console.log(`${entry.ok ? 'ok  ' : 'STOP'} ${entry.step}${where} (${entry.ms} ms)`);
   },
+  onProposal: (proposal) => {
+    for (const line of formatProposal(proposal)) console.log(line);
+  },
 });
 
 for (const scene of result.handSetCues) {
@@ -53,6 +60,7 @@ if (!result.ok) {
   if (result.runLogPath) console.error(`Run log: ${result.runLogPath}`);
   process.exit(1);
 }
+console.log(`Proposal: ${result.proposalPath}`);
 console.log(`Project: ${result.projectDir}`);
 console.log(`Video: ${result.videoPath}`);
 console.log(`Report: ${result.reportDir}`);

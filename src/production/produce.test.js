@@ -13,7 +13,7 @@ import { buildPcmWav } from '../scene/wav.js';
 // C065: one command turns a production plan into an exported, scored cut.
 // These tests run it on the synthetic numbered-layers fixture (one scene, three
 // numbered layers) with a generated narration WAV and recorded word timings.
-// No transcription runs here.
+// No transcription runs here. C067 adds the proposal (decision 0047).
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'numbered-layers');
@@ -27,6 +27,12 @@ function temp(t) {
   return dir;
 }
 
+const FIXTURE_WORDS = [
+  { text: '[MUSIC]', startSeconds: 0, endSeconds: 0.4 },
+  { text: 'alpha', startSeconds: 0.5, endSeconds: 0.9 },
+  { text: 'beta', startSeconds: 1.5, endSeconds: 1.9 },
+];
+
 /**
  * Copy the fixture art, write a narration of `seconds` with word timings, and
  * write a plan whose single scene is `scene`. Returns the plan path.
@@ -34,8 +40,9 @@ function temp(t) {
  * @param {number} seconds
  * @param {Record<string, unknown>} scene
  * @param {Record<string, unknown>} [extra]
+ * @param {Array<{ text: string, startSeconds: number, endSeconds: number }>} [words]
  */
-function setUp(dir, seconds, scene, extra = {}) {
+function setUp(dir, seconds, scene, extra = {}, words = FIXTURE_WORDS) {
   cpSync(FIXTURE, join(dir, 'src'), { recursive: true });
   // The motion report finds a scene's still as <stills>/<scene>.png.
   cpSync(join(dir, 'src', 'cells', 'numbered-001.png'), join(dir, 'src', 'cells', '001.png'));
@@ -45,11 +52,7 @@ function setUp(dir, seconds, scene, extra = {}) {
     narrationSha256: createHash('sha256').update(wav).digest('hex'),
     engine: 'fixture-aligner',
     model: 'hand-timed',
-    words: [
-      { text: '[MUSIC]', startSeconds: 0, endSeconds: 0.4 },
-      { text: 'alpha', startSeconds: 0.5, endSeconds: 0.9 },
-      { text: 'beta', startSeconds: 1.5, endSeconds: 1.9 },
-    ],
+    words,
   }));
   const plan = {
     schemaVersion: 1,
@@ -84,21 +87,99 @@ test('a plan the schema refuses stops before any step runs and writes nothing', 
   assert.equal(existsSync(out), false, 'no output folder is created');
 });
 
-test('an opening phrase is refused before any step runs, naming the card that builds it', async (t) => {
+/** @param {string} dir */
+const projectScene = (dir) => {
+  const loaded = loadProject(join(dir, 'project'));
+  assert.equal(loaded.ok, true, JSON.stringify(loaded.ok ? null : loaded.errors));
+  return loaded.ok ? loaded.project.scenes[0] : null;
+};
+
+test('a scene given only its phrase gets its cue and object words from the proposal, written before any fit', async (t) => {
+  // Two seconds is too short to fit, so the run stops at the fit with the
+  // proposal applied and saved. Words 1-3 are "alpha beta gamma".
+  const dir = temp(t);
+  const words = [...FIXTURE_WORDS, { text: 'gamma', startSeconds: 1.9, endSeconds: 1.95 }];
+  const planPath = setUp(dir, 2, { phrase: 'Alpha, beta gamma', objects: { '02-torso': { word: 2 }, '10-desk': { reveal: { mode: 'wipe', direction: 'left-to-right' }, word: null } } }, {}, words);
+  const out = join(dir, 'out');
+  /** @type {unknown[]} */
+  const seen = [];
+  const result = await produce({ planPath, outDir: out, onProposal: (p) => seen.push(p) });
+  assert.deepEqual(result.stoppedAt, { step: 'fit', scene: '001' });
+  assert.deepEqual(result.handSetCues, []);
+
+  const proposal = JSON.parse(readFileSync(join(out, 'proposal.json'), 'utf8'));
+  assert.deepEqual(seen, [proposal]);
+  assert.equal(proposal.decision, '0047');
+  const [scene] = proposal.scenes;
+  assert.deepEqual(scene.cue, { ticks: 0, frame: 0, set: 'rule', step: 'first-scene', setByHand: false });
+  assert.deepEqual(scene.phrase, { text: 'Alpha, beta gamma', wordIndexes: [1, 2, 3], matchedWords: 3, of: 3 });
+  assert.deepEqual(scene.openingWord, { index: 1, text: 'alpha', startFrame: 15 });
+  assert.deepEqual(scene.objects.map((o) => [o.layer, o.word, o.set]).sort(), [
+    ['01-head', 1, 'rule'], ['02-torso', 2, 'plan'], ['10-desk', null, 'plan'],
+  ]);
+
+  const saved = projectScene(out);
+  assert.equal(saved?.cueTicks, 0);
+  const anchor = (/** @type {string} */ name) => saved?.objectCues.find((c) => c.layerId === `lyr_001_${name}`)?.anchor ?? null;
+  assert.deepEqual([anchor('01-head'), anchor('02-torso'), anchor('10-desk')], [{ wordIndex: 1 }, { wordIndex: 2 }, null]);
+
+  const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
+  assert.deepEqual(log.cues, [{ scene: '001', form: 'phrase', value: 'Alpha, beta gamma', setByHand: false }]);
+  const step = log.steps.find((s) => s.step === 'propose');
+  assert.deepEqual({ ...step.detail, sha256: undefined }, { sha256: undefined, cuesByRule: 1, objectsByRule: 1, objectsInPlan: 2 });
+  assert.equal(step.detail.sha256, sha(join(out, 'proposal.json')));
+});
+
+test('a phrase that is not in the narration is refused at the proposal, before any fit, with its candidates', async (t) => {
+  const dir = temp(t);
+  const planPath = setUp(dir, 3.5, { phrase: 'alpha gamma delta' });
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.deepEqual(result.stoppedAt, { step: 'propose', scene: null });
+  assert.equal(result.errors?.[0].code, 'phrase.not-found');
+  assert.match(result.errors?.[0].message ?? '', /Best positions: word 1 "alpha beta" \(1 of 3 words in place\)/);
+  assert.equal(existsSync(join(out, 'proposal.json')), false);
+  const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
+  assert.equal(log.steps.some((s) => s.step === 'cues' || s.step === 'fit'), false);
+});
+
+test('a phrase shorter than three words is refused before any step runs', async (t) => {
   const dir = temp(t);
   const planPath = setUp(dir, 3.5, { phrase: 'alpha beta' });
   const out = join(dir, 'out');
   const result = await produce({ planPath, outDir: out });
-  assert.equal(result.ok, false);
-  assert.deepEqual(result.errors?.map((e) => e.code), ['plan.phrase-not-built']);
-  assert.match(result.errors?.[0].message ?? '', /not built yet \(C067\)/);
+  assert.deepEqual(result.errors?.map((e) => e.code), ['plan.phrase-short']);
   assert.equal(existsSync(out), false);
+});
+
+test('a fully specified plan is unchanged: every cue and word is the plan\'s, and nothing else is anchored', async (t) => {
+  const dir = temp(t);
+  const planPath = setUp(dir, 2, {
+    cueTicks: 0,
+    objects: { '10-desk': { reveal: { mode: 'wipe', direction: 'left-to-right' }, word: 2 }, '01-head': { word: 1, character: true }, '02-torso': { word: null } },
+  });
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  const proposal = JSON.parse(readFileSync(join(out, 'proposal.json'), 'utf8'));
+  assert.equal(proposal.scenes[0].cue.set, 'plan');
+  assert.ok(proposal.scenes[0].objects.every((/** @type {{ set: string }} */ o) => o.set === 'plan'));
+  // The project's anchors are exactly the plan's: the desk on word 2, the head
+  // on word 1, and the torso untied.
+  const saved = projectScene(out);
+  assert.deepEqual(saved?.objectCues.map((c) => [c.layerId, c.anchor, c.reveal.mode]).sort(), [
+    ['lyr_001_01-head', { wordIndex: 1 }, 'draw'],
+    ['lyr_001_02-torso', null, 'draw'],
+    ['lyr_001_10-desk', { wordIndex: 2 }, 'wipe'],
+  ]);
 });
 
 test('a refused fit stops at that scene, keeps what earlier steps wrote, and leaves the last valid project; a cueTicks cue is marked set by hand', async (t) => {
   // Two seconds cannot hold the 2 s end hold plus any drawing, so the fit refuses.
   const dir = temp(t);
-  const planPath = setUp(dir, 2, { cueTicks: 0, objects: OBJECTS });
+  // The torso and the desk are untied in the plan, so only the head waits for its word.
+  const untied = { ...OBJECTS, '02-torso': { character: true, word: null }, '10-desk': { ...OBJECTS['10-desk'], word: null } };
+  const planPath = setUp(dir, 2, { cueTicks: 0, objects: untied });
   const out = join(dir, 'out');
   const result = await produce({ planPath, outDir: out });
   assert.equal(result.ok, false);
@@ -116,6 +197,7 @@ test('a refused fit stops at that scene, keeps what earlier steps wrote, and lea
   assert.equal(scene?.cueTicks, 0);
   assert.equal(loaded.ok && loaded.project.narration?.words?.length, 3);
   assert.deepEqual(scene?.objectCues.find((c) => c.layerId === 'lyr_001_01-head')?.anchor, { wordIndex: 1 });
+  assert.equal(scene?.objectCues.find((c) => c.layerId === 'lyr_001_02-torso')?.anchor ?? null, null);
 
   const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
   assert.equal(log.result, 'stopped');
@@ -136,11 +218,11 @@ test('a layer name the scene does not have stops at the object step and lists th
   assert.match(result.errors?.[0].message ?? '', /no layer named "09-lamp"\. Its layers are: .*01-head/);
 });
 
-test('a scene cue on a transcriber marker is refused at the cue step', async (t) => {
+test('a scene cue on a transcriber marker is refused at the proposal step', async (t) => {
   const dir = temp(t);
   const planPath = setUp(dir, 3.5, { cueWord: 0 });
   const result = await produce({ planPath, outDir: join(dir, 'out') });
-  assert.deepEqual(result.stoppedAt, { step: 'cues', scene: null });
+  assert.deepEqual(result.stoppedAt, { step: 'propose', scene: null });
   assert.equal(result.errors?.[0].code, 'cue.word-marker');
 });
 
@@ -180,8 +262,10 @@ test('a plan runs end to end from the command line, logs every step and input, a
   assert.equal(a.code, 0, a.stderr + a.stdout);
   assert.equal(b.code, 0, b.stderr + b.stdout);
   assert.doesNotMatch(a.stdout, /set by hand/);
+  assert.match(a.stdout, /Proposed cues and object words \(decision 0047; values in the plan win\):\n {2}scene .*\n {2}001 +15 +plan: cueWord +1 "alpha" \(frame 15\) +2 on word 1\n/);
+  assert.match(a.stdout, /Proposal: .*proposal\.json/);
 
-  for (const file of ['project/project.json', 'scenes.json', 'report/motion-report.json']) {
+  for (const file of ['proposal.json', 'project/project.json', 'scenes.json', 'report/motion-report.json']) {
     assert.equal(sha(join(dir, 'run1', file)), sha(join(dir, 'run2', file)), `${file} is byte-identical across runs`);
   }
   assert.equal(existsSync(join(dir, 'run1', 'fixture_cut.mp4')), true);
@@ -190,7 +274,7 @@ test('a plan runs end to end from the command line, logs every step and input, a
   assert.equal(log.result, 'ok');
   assert.deepEqual(log.cues, [{ scene: '001', form: 'cueWord', value: 1, setByHand: false }]);
   assert.deepEqual(log.steps.map((s) => s.step), [
-    'intake', 'handoff', 'paths', 'assemble', 'project', 'words', 'cues', 'objects', 'save', 'fit',
+    'intake', 'handoff', 'paths', 'assemble', 'project', 'words', 'propose', 'cues', 'objects', 'save', 'fit',
     'freeze', 'export', 'scene-starts', 'report',
   ]);
   for (const s of log.steps) {

@@ -18,6 +18,7 @@ import { ProjectSession, remasterScene } from '../project/index.js';
 import { transcribeToFile } from '../providers/stt.js';
 import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
+import { layersInDrawOrder, proposeTimings } from './propose.js';
 
 /**
  * @typedef {import('./plan.js').PlanError} PlanError
@@ -40,12 +41,14 @@ import { resolvePlan } from './plan.js';
  *   runFilter?: (request: unknown) => unknown,
  *   now?: () => Date,
  *   onStep?: (entry: StepEntry) => void,
+ *   onProposal?: (proposal: import('./propose.js').Proposal) => void,
  * }} ProduceInput
  * @typedef {{
  *   ok: boolean,
  *   outDir: string,
  *   runLogPath: string | null,
  *   projectDir?: string,
+ *   proposalPath?: string,
  *   videoPath?: string,
  *   scenesPath?: string,
  *   reportDir?: string,
@@ -63,8 +66,6 @@ const sha256File = (file) => createHash('sha256').update(readFileSync(file)).dig
 const sha256Text = (text) => createHash('sha256').update(text).digest('hex');
 /** @param {string} id */
 const sceneIdOf = (id) => `scn_${id}`;
-/** @param {string} text */
-const isMarker = (text) => /^\[[^\]]+\]$/.test(text.trim());
 
 function repoCommit() {
   const r = spawnSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
@@ -98,8 +99,10 @@ function approval(scene, planSha256, regionsResolved) {
 
 /**
  * Turn a production plan into an exported, scored cut: intake, handoffs,
- * path proposals, assembly, project with narration, words and cues, reveals,
- * anchors, the paced fit for each scene, freeze, export and the motion report.
+ * path proposals, assembly, project with narration and words, the proposed
+ * cues and object words (decision 0047, written to proposal.json), cues,
+ * reveals, anchors, the paced fit for each scene, freeze, export and the
+ * motion report.
  * Stops at the first refusal and leaves everything done so far in the output
  * folder, with the project saved at its last valid state.
  * @param {ProduceInput} input
@@ -124,17 +127,6 @@ export async function produce(input) {
   const resolved = resolvePlan(doc, planPath);
   if (!resolved.ok) return { ok: false, outDir: '', runLogPath: null, handSetCues, errors: resolved.errors };
   const { plan, paths } = resolved;
-  const phraseScenes = plan.scenes.filter((s) => s.phrase !== undefined).map((s) => s.id);
-  if (phraseScenes.length > 0) {
-    return {
-      ok: false, outDir: '', runLogPath: null, handSetCues,
-      errors: [{
-        code: 'plan.phrase-not-built',
-        path: '/scenes',
-        message: `Scene ${phraseScenes.join(', ')} gives an opening phrase. Finding a scene's cue from its phrase is not built yet (C067); give cueWord or cueTicks.`,
-      }],
-    };
-  }
   for (const [role, file] of /** @type {Array<[string, string | null]>} */ ([['psd', paths.psd], ['narration', paths.narration], ['words', paths.words], ['hand', paths.hand]])) {
     if (file !== null && !existsSync(file)) {
       return { ok: false, outDir: '', runLogPath: null, handSetCues, errors: [{ code: 'input.missing', path: `/${role}`, message: `The ${role} file "${file}" does not exist.` }] };
@@ -174,8 +166,8 @@ export async function produce(input) {
     folders: { cells: paths.cells, components: paths.components },
     cues: plan.scenes.map((s) => ({
       scene: s.id,
-      form: s.cueTicks !== undefined ? 'cueTicks' : 'cueWord',
-      value: s.cueTicks ?? s.cueWord,
+      form: s.cueTicks !== undefined ? 'cueTicks' : (s.cueWord !== undefined ? 'cueWord' : 'phrase'),
+      value: s.cueTicks ?? s.cueWord ?? s.phrase,
       setByHand: s.cueTicks !== undefined,
     })),
     steps,
@@ -331,57 +323,98 @@ export async function produce(input) {
     }
     const r = session.importNarrationWords(wordsPath);
     if (!r.ok) return { ok: false, errors: r.errors };
-    return { ok: true, value: null, detail: { source, words: session.project?.narration?.words?.length ?? 0, sha256: sha256File(wordsPath) } };
+    const sha256 = sha256File(wordsPath);
+    return { ok: true, value: { sha256 }, detail: { source, words: session.project?.narration?.words?.length ?? 0, sha256 } };
   });
   if (!words.ok) return stop('words', null, words.errors);
 
+  // Decision 0047: each scene's cue and each object's word, proposed from the
+  // narration before anything is set. A value in the plan is used as written.
+  const proposalPath = join(outDir, 'proposal.json');
+  const proposal = await run('propose', null, () => {
+    const r = proposeTimings({
+      plan,
+      words: session.project?.narration?.words ?? [],
+      scenes: plan.scenes.map((s) => {
+        const entry = session.project?.scenes.find((e) => e.scene.id === sceneIdOf(s.id));
+        return { id: s.id, layers: entry ? layersInDrawOrder(entry.scene) : [] };
+      }),
+      wordsSha256: words.value.sha256,
+    });
+    if (!r.ok) return { ok: false, errors: r.errors };
+    const text = `${JSON.stringify(r.proposal, null, 2)}\n`;
+    writeFileSync(proposalPath, text);
+    input.onProposal?.(r.proposal);
+    const objects = r.proposal.scenes.flatMap((s) => s.objects);
+    return {
+      ok: true,
+      value: r.proposal,
+      detail: {
+        sha256: sha256Text(text),
+        cuesByRule: r.proposal.scenes.filter((s) => s.cue.set === 'rule').length,
+        objectsByRule: objects.filter((o) => o.set === 'rule').length,
+        objectsInPlan: objects.filter((o) => o.set === 'plan').length,
+      },
+    };
+  });
+  if (!proposal.ok) return stop('propose', null, proposal.errors);
+  const proposedScenes = proposal.value.scenes;
+
   // Scene cues, in plan order.
   const cues = await run('cues', null, () => {
-    const narrationWords = session.project?.narration?.words ?? [];
-    /** @type {Array<{ scene: string, cueTicks: number, cueFrame: number, setByHand: boolean, word?: string }>} */
+    /** @type {Array<{ scene: string, cueTicks: number, cueFrame: number, set: string, step: string, setByHand: boolean }>} */
     const set = [];
-    for (const s of plan.scenes) {
-      let ticks;
-      if (s.cueTicks !== undefined) {
-        ticks = s.cueTicks;
-      } else {
-        const w = narrationWords[/** @type {number} */ (s.cueWord)];
-        if (!w) return { ok: false, errors: [{ code: 'cue.word-missing', path: `/scenes/${s.id}/cueWord`, message: `Scene ${s.id}: word ${s.cueWord} is not in the narration's ${narrationWords.length} words.` }] };
-        if (isMarker(w.text)) return { ok: false, errors: [{ code: 'cue.word-marker', path: `/scenes/${s.id}/cueWord`, message: `Scene ${s.id}: word ${s.cueWord} is "${w.text}", a transcriber marker, not a spoken word.` }] };
-        ticks = w.startTicks;
-      }
-      const r = session.setSceneCue(sceneIdOf(s.id), ticks);
-      if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id}: ${e.message}` })) };
-      set.push({ scene: s.id, cueTicks: ticks, cueFrame: ticks / TICKS_PER_FRAME, setByHand: s.cueTicks !== undefined, ...(s.cueWord !== undefined ? { word: narrationWords[s.cueWord].text } : {}) });
+    for (const p of proposedScenes) {
+      const r = session.setSceneCue(sceneIdOf(p.id), p.cue.ticks);
+      if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${p.id}: ${e.message}` })) };
+      set.push({ scene: p.id, cueTicks: p.cue.ticks, cueFrame: p.cue.frame, set: p.cue.set, step: p.cue.step, setByHand: p.cue.setByHand });
     }
     return { ok: true, value: set, detail: set };
   });
   if (!cues.ok) return stop('cues', null, cues.errors);
 
-  // Object reveals and anchors, by layer name.
+  // Object reveals and anchors, by layer name: the plan's objects in the plan's
+  // order (as before decision 0047), then the scene's other layers in draw
+  // order. Each takes the plan's word when it gives one, else the proposal's.
   const objects = await run('objects', null, () => {
-    /** @type {Array<{ scene: string, layer: string, reveal?: string, word?: number, character?: boolean }>} */
+    /** @type {Array<{ scene: string, layer: string, reveal?: string, word?: number, wordSet?: 'rule' | 'plan', character?: boolean }>} */
     const applied = [];
     for (const s of plan.scenes) {
       const entry = session.project?.scenes.find((e) => e.scene.id === sceneIdOf(s.id));
       if (!entry) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${s.id} is not in the project.` }] };
-      for (const [name, settings] of Object.entries(s.objects ?? {})) {
-        const layer = entry.scene.layers.find((l) => l.name === name);
-        if (!layer) {
+      const proposed = new Map((proposedScenes.find((p) => p.id === s.id)?.objects ?? []).map((o) => [o.layer, o]));
+      const planned = s.objects ?? {};
+      for (const [name, settings] of Object.entries(planned)) {
+        if (!entry.scene.layers.some((l) => l.name === name)) {
           return { ok: false, errors: [{ code: 'object.unknown-layer', path: `/scenes/${s.id}/objects/${name}`, message: `Scene ${s.id} has no layer named "${name}". Its layers are: ${entry.scene.layers.map((l) => l.name).join(', ')}.` }] };
         }
+      }
+      const names = [
+        ...Object.keys(planned),
+        ...layersInDrawOrder(entry.scene).map((l) => l.name).filter((n) => !Object.hasOwn(planned, n)),
+      ];
+      for (const name of names) {
+        const layer = /** @type {{ id: string }} */ (entry.scene.layers.find((l) => l.name === name));
+        const settings = planned[name] ?? {};
         if (settings.reveal) {
           const r = session.setObjectReveal(entry.scene.id, layer.id, settings.reveal);
           if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}": ${e.message}` })) };
         }
-        if (settings.word !== undefined) {
-          const r = session.setObjectAnchor(entry.scene.id, layer.id, settings.word);
-          if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}": ${e.message}` })) };
+        const word = proposed.get(name);
+        if (word && word.word !== null) {
+          const r = session.setObjectAnchor(entry.scene.id, layer.id, word.word);
+          if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}" (word ${word.word}, set by the ${word.set}): ${e.message}` })) };
         }
-        applied.push({ scene: s.id, layer: name, ...(settings.reveal ? { reveal: settings.reveal.mode } : {}), ...(settings.word !== undefined ? { word: settings.word } : {}), ...(settings.character ? { character: true } : {}) });
+        applied.push({
+          scene: s.id,
+          layer: name,
+          ...(settings.reveal ? { reveal: settings.reveal.mode } : {}),
+          ...(word && word.word !== null ? { word: word.word, wordSet: word.set } : {}),
+          ...(settings.character ? { character: true } : {}),
+        });
       }
     }
-    return { ok: true, value: applied, detail: { objects: applied.length } };
+    return { ok: true, value: applied, detail: { objects: applied.length, anchored: applied.filter((a) => a.word !== undefined).length } };
   });
   if (!objects.ok) return stop('objects', null, objects.errors);
 
@@ -448,5 +481,5 @@ export async function produce(input) {
 
   runLog.result = 'ok';
   writeLog();
-  return { ok: true, outDir, runLogPath, projectDir, videoPath, scenesPath, reportDir, handSetCues };
+  return { ok: true, outDir, runLogPath, projectDir, proposalPath, videoPath, scenesPath, reportDir, handSetCues };
 }
