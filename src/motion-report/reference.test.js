@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  decideMatch, isSteadyFrame, measureWindowsFromBlanks, referenceSegments, runMotionReport,
+  BLANK_SCENE_MAX_DISTANCE_FRAMES, REFERENCE_MATCH_MARGIN,
+} from './index.js';
+import { BOXES, buildSceneCut, encodeCut, SEGMENT_FRAMES } from './testing/whole-video-fixture.js';
+
+// C069: --reference puts an approved cut beside the video. It is read only:
+// it never sets a result. The production here is a three-scene cut (scenes
+// 001-003 drawing boxes a, b, c), run without a project.
+
+const SCENES = [{ id: '001', boxes: [BOXES.a] }, { id: '002', boxes: [BOXES.b] }, { id: '003', boxes: [BOXES.c] }];
+
+/** A temp folder removed after the test. */
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'reference-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('the reference finds its blank runs, matches each segment to its still, prints the start differences and baselines, and sets no result', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  // The reference opens on an empty segment, so its blank page runs 66 frames
+  // and scenes 002 and 003 start 60 frames later than in the production.
+  const referencePath = join(dir, 'approved.mp4');
+  encodeCut(referencePath, [[], [BOXES.a], [BOXES.b], [BOXES.c]]);
+  const base = { videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir };
+  const withRef = await runMotionReport({ ...base, outDir: join(dir, 'with'), referencePath });
+  assert.equal(withRef.ok, true, JSON.stringify(withRef.ok ? null : withRef.errors));
+  if (!withRef.ok) return;
+  const reference = /** @type {any} */ (withRef.json).reference;
+  assert.equal(reference.path, 'approved.mp4');
+  assert.equal(reference.frameCount, 4 * SEGMENT_FRAMES);
+  assert.deepEqual(reference.blankRuns, [{ startFrame: 0, endFrame: 65 }, { startFrame: 120, endFrame: 125 }, { startFrame: 180, endFrame: 185 }]);
+  assert.deepEqual(reference.segments.map((/** @type {any} */ s) => [s.index, s.startFrame, s.endFrame, s.finalFrame, s.match, s.reason]), [
+    [0, 0, 120, 119, '001', 'matched'],
+    [1, 120, 180, 179, '002', 'matched'],
+    [2, 180, 240, 239, '003', 'matched'],
+  ]);
+  assert.ok(reference.segments.every((/** @type {any} */ s) => s.margin >= REFERENCE_MATCH_MARGIN));
+  assert.deepEqual(reference.scenes.map((/** @type {any} */ s) => [s.id, s.segment, s.referenceStartFrame, s.productionStartFrame, s.differenceFrames]), [
+    ['001', 0, 0, 0, 0], ['002', 1, 120, 60, -60], ['003', 2, 180, 120, -60],
+  ]);
+  // The baseline is the same measures on the reference segment.
+  assert.deepEqual(Object.keys(reference.scenes[0].referenceMeasures).sort(), [
+    'drawingShare', 'handCentroidSpeedP50', 'handCentroidSpeedP90', 'handOnScreenShare', 'holdSeconds', 'longestStallSeconds', 'medianHandHeightShare',
+  ]);
+  assert.equal(reference.scenes[1].referenceMeasures.holdSeconds, /** @type {any} */ (withRef.json).scenes[1].video.holdSeconds);
+  assert.deepEqual([reference.unmatchedSegments, reference.stillsMatchedMoreThanOnce, reference.unmatchedScenes], [[], [], []]);
+
+  // Every result field is the same as without --reference.
+  const without = await runMotionReport({ ...base, outDir: join(dir, 'without') });
+  assert.equal(without.ok, true);
+  const plain = JSON.parse(readFileSync(join(dir, 'without', 'motion-report.json'), 'utf8'));
+  const { reference: kept, ...rest } = JSON.parse(readFileSync(join(dir, 'with', 'motion-report.json'), 'utf8'));
+  assert.ok(kept);
+  assert.deepEqual(rest, plain);
+  const md = readFileSync(join(dir, 'with', 'motion-report.md'), 'utf8');
+  const plainMd = readFileSync(join(dir, 'without', 'motion-report.md'), 'utf8');
+  assert.equal(md.startsWith(plainMd.slice(0, -1)), true, 'the reference section is added after the report');
+  const section = md.slice(plainMd.length - 1);
+  assert.match(section, /## Approved-cut reference\n\nReference: `approved\.mp4`, 240 frames\. It is read only and sets no result/);
+  assert.match(section, /\| 002 \| 120 \| 60 \| -60 \|  \|/);
+  assert.match(section, /\| 002 \| reference \(segment 1\) \|/);
+});
+
+test('a segment that matches no still, and a still that two segments match, are listed, not guessed', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  // Segments: a, a again, b and c together (no clear match), c.
+  const referencePath = join(dir, 'approved.mp4');
+  encodeCut(referencePath, [[BOXES.a], [BOXES.a], [BOXES.b, BOXES.c], [BOXES.c]]);
+  const r = await runMotionReport({ videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'out'), referencePath });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.deepEqual(reference.segments.map((/** @type {any} */ s) => [s.index, s.match, s.reason]), [
+    [0, '001', 'still-matched-more-than-once'],
+    [1, '001', 'still-matched-more-than-once'],
+    [2, null, 'no-clear-match'],
+    [3, '003', 'matched'],
+  ]);
+  assert.ok(reference.segments[2].margin < REFERENCE_MATCH_MARGIN);
+  assert.deepEqual(reference.stillsMatchedMoreThanOnce, [{ scene: '001', segments: [0, 1] }]);
+  assert.deepEqual(reference.unmatchedSegments, [2]);
+  assert.deepEqual(reference.unmatchedScenes, ['001', '002']);
+  assert.deepEqual(reference.scenes.map((/** @type {any} */ s) => [s.id, s.segment, s.differenceFrames, s.note]), [
+    ['001', null, null, "segments 0 and 1 both matched this scene's still"],
+    ['002', null, null, "no reference segment matched this scene's still"],
+    ['003', 3, 120 - 180, null],
+  ]);
+  const md = readFileSync(join(dir, 'out', 'motion-report.md'), 'utf8');
+  assert.match(md, /Listed, not guessed: segments with no match: 2; still 001 matched by segments 0 and 1; scenes with no reference segment: 001, 002\./);
+  assert.match(md, /\| 2 \| 120–179 \| 179 \| .* \| —, no clear match \(margin 0\.0\d\d\) \|/);
+});
+
+test('reference rules: segments start at blank runs, the finished picture is the last steady frame, and a match needs a margin', () => {
+  assert.deepEqual(referenceSegments([{ startFrame: 133, endFrame: 140 }, { startFrame: 403, endFrame: 415 }], 600), [
+    { startFrame: 0, endFrame: 133, blank: null },
+    { startFrame: 133, endFrame: 403, blank: { startFrame: 133, endFrame: 140 } },
+    { startFrame: 403, endFrame: 600, blank: { startFrame: 403, endFrame: 415 } },
+  ]);
+  assert.deepEqual(referenceSegments([], 50), [{ startFrame: 0, endFrame: 50, blank: null }]);
+
+  // Ten frames within 0.5% of the last one, and not a blank page.
+  const dark = [0, 0, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1003, 1004, 1000, 990, 500, 0];
+  assert.equal(isSteadyFrame(dark, 11), true);
+  assert.equal(isSteadyFrame(dark, 10), false, 'only nine frames since the page was blank');
+  assert.equal(isSteadyFrame(dark, 12), false, 'a 1% drop: the erase has started');
+  assert.equal(isSteadyFrame(dark, 13), false);
+  assert.equal(isSteadyFrame(new Array(12).fill(0), 11), false, 'a blank page is not a picture');
+
+  const scored = (/** @type {number[]} */ gains) => gains.map((gain, i) => ({ scene: `00${i}`, ssim: 0.5, gain }));
+  assert.deepEqual(decideMatch(scored([0.08, -0.2, 0.02])).match, '000');
+  assert.equal(decideMatch(scored([0.08, -0.2, 0.04])).reason, 'no-clear-match');
+  assert.equal(decideMatch(scored([0.3])).reason, 'too-few-stills');
+});
+
+test("a blank run counts as a scene's page clear only within 45 frames of its start (C069)", () => {
+  assert.equal(BLANK_SCENE_MAX_DISTANCE_FRAMES, 45);
+  const scenes = (/** @type {Array<[string, number, number]>} */ list) => list.map(([id, startFrame, endFrame]) => ({ id, startFrame, endFrame }));
+  // C066's cue D probe: only frame 0 has a blank page. Scenes 004 and 005 used
+  // to borrow it; now each is measured from its own start.
+  const cueD = measureWindowsFromBlanks(scenes([['003', 0, 417], ['004', 417, 753], ['005', 753, 986]]), [{ startFrame: 0, endFrame: 9 }], 986);
+  assert.deepEqual(cueD.map((w) => [w.id, w.measureStartFrame, w.measureEndFrame, w.blankStartFrame]), [
+    ['003', 0, 417, 0], ['004', 417, 753, null], ['005', 753, 986, null],
+  ]);
+  // The approved excerpt keeps every pairing: 27, 15 and 12 frames away.
+  const excerpt = measureWindowsFromBlanks(
+    scenes([['003', 0, 396], ['004', 396, 690], ['005', 690, 986]]),
+    [{ startFrame: 27, endFrame: 39 }, { startFrame: 381, endFrame: 394 }, { startFrame: 702, endFrame: 719 }, { startFrame: 971, endFrame: 985 }],
+    986,
+  );
+  assert.deepEqual(excerpt.map((w) => [w.measureStartFrame, w.measureEndFrame, w.blankStartFrame]), [[27, 381, 27], [381, 702, 381], [702, 971, 702]]);
+  // 45 frames away still counts; 46 does not.
+  const at = (/** @type {number} */ blank) => measureWindowsFromBlanks(scenes([['001', 100, 300]]), [{ startFrame: blank, endFrame: blank + 6 }], 300)[0].blankStartFrame;
+  assert.deepEqual([at(55), at(145), at(54), at(146)], [55, 145, null, null]);
+  // A scene with no page clear of its own ends the window before it.
+  const mixed = measureWindowsFromBlanks(scenes([['001', 0, 200], ['002', 200, 400], ['003', 400, 600]]), [{ startFrame: 0, endFrame: 6 }, { startFrame: 395, endFrame: 401 }], 600);
+  assert.deepEqual(mixed.map((w) => [w.id, w.measureStartFrame, w.measureEndFrame]), [['001', 0, 200], ['002', 200, 395], ['003', 395, 600]]);
+});
+
+test('the reference must run at the video\'s frame rate', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  mkdirSync(join(dir, 'ref'), { recursive: true });
+  // A reference re-encoded at 25 fps is refused before anything is written.
+  const { spawnSync } = await import('node:child_process');
+  const { resolveBinary } = await import('../project/export-ffmpeg.js');
+  const ffmpeg = /** @type {string} */ (resolveBinary('ffmpeg'));
+  const ref25 = join(dir, 'ref', 'approved-25.mp4');
+  const enc = spawnSync(ffmpeg, ['-y', '-v', 'error', '-i', cut.videoPath, '-r', '25', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', ref25]);
+  assert.equal(enc.status, 0, enc.stderr?.toString());
+  const out = join(dir, 'out');
+  const r = await runMotionReport({ videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: out, referencePath: ref25 });
+  assert.deepEqual(r.ok ? [] : r.errors.map((e) => e.code), ['reference.fps-mismatch']);
+  assert.throws(() => readFileSync(join(out, 'motion-report.json')), /ENOENT/);
+});
