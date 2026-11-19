@@ -78,6 +78,44 @@ export const BLANK_MAX_INK_PIXELS = 15;
 /** Ignore speck blank flashes shorter than this. */
 export const BLANK_MIN_RUN_FRAMES = 5;
 
+/**
+ * A blank run is a scene's page clear only when its start is within this many
+ * frames (1.5 s) of the scene's start (C069). Farther away, the scene's object
+ * starts are measured from its own start instead of another scene's blank page.
+ * Every pairing on the 31 reports measured before C069 is 0–27 frames, and the
+ * approved cut's erases take 31–34 frames to reach a blank page.
+ */
+export const BLANK_SCENE_MAX_DISTANCE_FRAMES = 45;
+
+/** Whole-video runs (C069): the video may differ from the narration by this many frames. */
+export const WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES = 1;
+
+/**
+ * Approved-cut reference (C069). A segment's finished picture is the last frame
+ * before its page clear whose blank-detector dark count has stayed within
+ * REFERENCE_STEADY_TOLERANCE of its own for REFERENCE_STEADY_FRAMES frames. The
+ * approved cut's held pictures vary by 0.36% at most, and its erases take out
+ * more than that in their first frames.
+ */
+export const REFERENCE_STEADY_FRAMES = 10;
+export const REFERENCE_STEADY_TOLERANCE = 0.005;
+
+/**
+ * Matching compares the finished picture with each still on the blank
+ * detector's 240×135 grid, each cell the average of the pixels it covers. A
+ * hand-drawn cut never lines up with a digital still pixel for pixel, so the
+ * full-size SSIM of the final-frame gate cannot tell its pictures apart.
+ */
+export const REFERENCE_MATCH_WIDTH = BLANK_ANALYSIS_WIDTH;
+export const REFERENCE_MATCH_HEIGHT = BLANK_ANALYSIS_HEIGHT;
+
+/**
+ * A reference segment matches a still when that still's gain (the SSIM against
+ * the still minus the SSIM a blank page scores against it) beats every other
+ * still's by at least this much. Below it the segment is listed as unmatched.
+ */
+export const REFERENCE_MATCH_MARGIN = 0.05;
+
 /** Jump gate: tip travel in canvas pixels. */
 export const JUMP_PX_MIN = 150;
 

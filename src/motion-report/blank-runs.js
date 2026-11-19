@@ -5,6 +5,7 @@ import {
   BLANK_INK_LUMA_MAX,
   BLANK_MAX_INK_PIXELS,
   BLANK_MIN_RUN_FRAMES,
+  BLANK_SCENE_MAX_DISTANCE_FRAMES,
 } from './targets.js';
 
 /**
@@ -65,11 +66,15 @@ export function detectBlankRuns(darkPerFrame, opts = {}) {
 /**
  * Assign each scene a measurement window that starts on its page-clear blank.
  * Window start is the blank run whose start is nearest the scene's narration
- * start; window end is the next blank's start (exclusive) or the video length.
+ * start, when it is within `maxDistance` frames of it (C069); otherwise the
+ * scene has no page clear of its own and its window starts at its own start.
+ * Window end is the next blank's start (exclusive) or the next scene's start
+ * or the video length, and never past the next scene's window start.
  *
  * @param {ReadonlyArray<{ id: string, startFrame: number, endFrame: number }>} scenes
  * @param {ReadonlyArray<BlankRun>} blanks
  * @param {number} frameCount
+ * @param {number} [maxDistance]
  * @returns {Array<{
  *   id: string,
  *   narrationStartFrame: number,
@@ -80,9 +85,10 @@ export function detectBlankRuns(darkPerFrame, opts = {}) {
  *   blankEndFrame: number | null,
  * }>}
  */
-export function measureWindowsFromBlanks(scenes, blanks, frameCount) {
+export function measureWindowsFromBlanks(scenes, blanks, frameCount, maxDistance = BLANK_SCENE_MAX_DISTANCE_FRAMES) {
   const ordered = [...scenes].sort((a, b) => a.startFrame - b.startFrame);
-  return ordered.map((scene, index) => {
+  // Each scene's own page clear: the nearest blank run, if it is close enough.
+  const paired = ordered.map((scene) => {
     let best = null;
     let bestDist = Infinity;
     for (const blank of blanks) {
@@ -92,13 +98,21 @@ export function measureWindowsFromBlanks(scenes, blanks, frameCount) {
         best = blank;
       }
     }
-    const nextBlank = best
-      ? blanks.find((b) => b.startFrame > best.startFrame)
-      : null;
-    const measureStart = best ? best.startFrame : scene.startFrame;
-    const measureEnd = nextBlank
+    return bestDist <= maxDistance ? best : null;
+  });
+  const starts = ordered.map((scene, index) => paired[index]?.startFrame ?? scene.startFrame);
+  return ordered.map((scene, index) => {
+    const best = paired[index];
+    const measureStart = starts[index];
+    const nextBlank = blanks.find((b) => b.startFrame > measureStart);
+    let measureEnd = nextBlank
       ? nextBlank.startFrame
       : (index + 1 < ordered.length ? ordered[index + 1].startFrame : frameCount);
+    // A later scene with no page clear of its own starts a window of its own,
+    // so this window stops there. With every scene on its own blank this never
+    // moves the end: the next window starts on a later blank.
+    const nextStart = starts.slice(index + 1).find((s) => s > measureStart);
+    if (nextStart !== undefined) measureEnd = Math.min(measureEnd, nextStart);
     return {
       id: scene.id,
       narrationStartFrame: scene.startFrame,
