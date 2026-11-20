@@ -19,7 +19,7 @@ import { PHRASE_MIN_WORDS, phraseTokens } from './phrase.js';
  *   name?: string,
  *   cueWord?: number,
  *   cueTicks?: number,
- *   phrase?: string,
+ *   phrase?: string | null,
  *   objects?: Record<string, PlanObject>,
  * }} PlanScene
  * @typedef {{
@@ -119,8 +119,19 @@ export function validatePlan(doc) {
       }
       if (scene.cueWord !== undefined && !isCount(scene.cueWord)) fail('plan.cue-word', `${at}/cueWord`, 'cueWord must be a word index (a whole number, 0 or more).');
       if (scene.cueTicks !== undefined && !isCount(scene.cueTicks)) fail('plan.cue-ticks', `${at}/cueTicks`, 'cueTicks must be a whole number of ticks, 0 or more.');
-      if (scene.phrase !== undefined && !isText(scene.phrase)) {
-        fail('plan.phrase', `${at}/phrase`, 'phrase must be the scene\'s opening words.');
+      if (scene.phrase === null) {
+        // Decision 0048: a closing scene with no narration of its own starts
+        // when the narration's last spoken word ends. So it can only be the
+        // plan's last scene, and never its first, which starts at 0.
+        const last = doc.scenes.length - 1;
+        if (i !== last || i === 0) {
+          const name = typeof id === 'string' ? id : String(i);
+          fail('plan.no-words-position', `${at}/phrase`, i !== last
+            ? `Scene ${name} has "phrase": null, but only the plan's last scene can have no words of its own (decision 0048).`
+            : `Scene ${name} has "phrase": null, but it is the plan's first scene. A scene with no words of its own starts when the narration's last spoken word ends, so it must follow another scene (decision 0048).`);
+        }
+      } else if (scene.phrase !== undefined && !isText(scene.phrase)) {
+        fail('plan.phrase', `${at}/phrase`, 'phrase must be the scene\'s opening words, or null for a closing scene with no words of its own.');
       } else if (scene.phrase !== undefined && phraseTokens(/** @type {string} */ (scene.phrase)).length < PHRASE_MIN_WORDS) {
         fail('plan.phrase-short', `${at}/phrase`, `A phrase needs at least ${PHRASE_MIN_WORDS} words (decision 0047); a shorter one is too easy to match in the wrong place.`);
       }

@@ -84,6 +84,39 @@ test('a phrase needs at least three words, and a null word keeps an object untie
   assert.equal(validatePlan(untied).ok, true);
 });
 
+test('a closing scene with "phrase": null is accepted only as the last scene, never the first (decision 0048)', () => {
+  // Regression caught: a wordless scene placed where the after-narration rule
+  // cannot hold (first, only, or between narrated scenes) slipping through.
+  const plan = valid();
+  plan.scenes = [{ id: '006', phrase: 'A prototype proves the idea works' }, { id: '007', phrase: null, objects: { '20-circles': { reveal: { mode: 'fade' } } } }];
+  assert.equal(validatePlan(plan).ok, true);
+
+  const notLast = valid();
+  notLast.scenes = [{ id: '005', phrase: 'On first run, every new task' }, { id: '007', phrase: null }, { id: '006', phrase: 'A prototype proves the idea works' }];
+  const r = validatePlan(notLast);
+  assert.deepEqual(codes(r), ['plan.no-words-position']);
+  assert.deepEqual(paths(r), ['/scenes/1/phrase']);
+  assert.match(!r.ok ? r.errors[0].message : '', /Scene 007 .*only the plan's last scene/);
+
+  const twoInARow = valid();
+  twoInARow.scenes = [{ id: '005', phrase: 'On first run, every new task' }, { id: '006', phrase: null }, { id: '007', phrase: null }];
+  assert.deepEqual(paths(validatePlan(twoInARow)), ['/scenes/1/phrase']);
+
+  const only = valid();
+  only.scenes = [{ id: '007', phrase: null }];
+  const o = validatePlan(only);
+  assert.deepEqual(codes(o), ['plan.no-words-position']);
+  assert.match(!o.ok ? o.errors[0].message : '', /first scene/);
+
+  // Unchanged: a scene with no cue form, or null beside another form, is still a cue-form refusal.
+  const none = valid();
+  none.scenes = [{ id: '006', phrase: 'A prototype proves the idea works' }, { id: '007' }];
+  assert.deepEqual(codes(validatePlan(none)), ['plan.cue-form']);
+  const both = valid();
+  both.scenes = [{ id: '006', phrase: 'A prototype proves the idea works' }, { id: '007', phrase: null, cueTicks: 37980 }];
+  assert.deepEqual(codes(validatePlan(both)), ['plan.cue-form']);
+});
+
 test('cue values, scene ids and object settings are typed', () => {
   const bad = valid();
   bad.scenes = [

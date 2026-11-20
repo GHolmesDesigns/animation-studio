@@ -152,6 +152,16 @@ test('a phrase shorter than three words is refused before any step runs', async 
   assert.equal(existsSync(out), false);
 });
 
+test('a plan whose only scene has no words of its own is refused before any step runs (decision 0048)', async (t) => {
+  const dir = temp(t);
+  const planPath = setUp(dir, 3.5, { phrase: null });
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.errors?.map((e) => e.code), ['plan.no-words-position']);
+  assert.equal(existsSync(out), false, 'no output folder is created');
+});
+
 test('a fully specified plan is unchanged: every cue and word is the plan\'s, and nothing else is anchored', async (t) => {
   const dir = temp(t);
   const planPath = setUp(dir, 2, {
