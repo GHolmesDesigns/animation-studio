@@ -979,3 +979,34 @@ The run logs' input hashes match the manifest: PSD `F8BB498A…`, narration `673
 - **Export repeatability.** The export was made once, and the report was run twice on it.
 - **The density probe** ran the fit in memory and saved nothing. Run 3 is the evidence that option B fits.
 - **Scenes 001, 002 and 006 have no sync targets**, so their object starts are not graded.
+
+## Wave 6 dense-scene fit choice (C073) — **B80 accepted (2026-11-20)**
+
+C073 measured how to make room for Week 1 scenes whose line art needs more drawing time than the paced fit allows. Probe: `Documents/Animation Studio/pilot-eval-c073/probe/` on C070 run 2's project (`project.json` SHA-256 `21182b480dc2d759d27a32d2989f34a12c114ca28b3b35b59c4976ca9ccee217`). Decision [0051](../decisions/0051-dense-scene-fit-drawing-share.md).
+
+### Choice
+
+**B80:** raise `PACED_DRAWING_SHARE_MAX` from 0.65 to 0.80. Short-hop floor (C048) and chain distance stay. Build is a follow-on card; this card changed no code.
+
+### Wipes still needed out of C070 option B's ten
+
+| Option | Wipes left | 003 whiteboard wiped? | C067 / C065 cuts |
+| --- | ---: | --- | --- |
+| baseline | 10 | yes | identical |
+| A | 7 | no | move 003–005 |
+| B75 | 9 | no | identical |
+| **B80** | **8** | **no** | **identical** |
+| C12 / C16 | 10 | yes | move (C16: 003–005) |
+| A+B80 (best wipe cut) | 6 | no | move 003–005 |
+
+Full need / available / wipe-name tables for every option and combination are in decision 0051 and `pilot-eval-c073/probe/out/fit-options.md`.
+
+### Probe hashes (outside the repository)
+
+| File | SHA-256 |
+| --- | --- |
+| `probe/fit-options.mjs` | `9E1B3473048124FC42D4D12ADC12EFDF965E8F2119612533BF88E293571F0A1A` |
+| `probe/override-hook.mjs` | `3F7F202896BCAF96D160FB5C09A68BC1A92957087189A17E3903F7AB6840E0E3` |
+| `probe/register-override.mjs` | `C99A21213859AF481D21B863B010EE743E19A81EA579734012D6B4D5E4271984` |
+| `probe/out/fit-options.json` | `7EB7871F7957441C295B1F975B309D907A6F68D0556D18041FD8FD26E3689E03` |
+| `probe/out/fit-options.md` | `EECC71DE1DA4C7A09A0A9A51017A8DE3FDD5A6C25EA47008156EFC052E7A6C2A` |
