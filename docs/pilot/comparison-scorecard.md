@@ -10,7 +10,7 @@ Target: 20% less active revision time — **Approved**
 
 Evaluation date: 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0049-c070-week1-full-production-first-run-stopped.md`](../decisions/0049-c070-week1-full-production-first-run-stopped.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -344,7 +344,7 @@ Owner review 2026-11-11 failed all five visual rows on the C021 MP4s (decision 0
 
 ## Re-score after Wave 4 (C055) — **Fail as run; Pass under decision 0045 (2026-11-17)**
 
-Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) records both results (accepted; the owner signed off on 2026-11-18). [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) (accepted) sets the grading rules the re-score used. [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records the as-run Fail (accepted 2026-11-18) and stays the as-run record. [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record (accepted 2026-11-18) and stays as history. The rules the as-run result followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
+Decision records: [`0049-c070-week1-full-production-first-run-stopped.md`](../decisions/0049-c070-week1-full-production-first-run-stopped.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) records both results (accepted; the owner signed off on 2026-11-18). [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) (accepted) sets the grading rules the re-score used. [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) records the as-run Fail (accepted 2026-11-18) and stays the as-run record. [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) is the first run's stop record (accepted 2026-11-18) and stays as history. The rules the as-run result followed are [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md) (the word start is the gate target at 15 frames), [0042](../decisions/0042-wave4-pen-busy-wait-rule.md) (a later anchored object waits for the pen; a start more than 15 frames after its word is a miss) and [0043](../decisions/0043-anchored-fit-spare-time-between-runs.md) (no spare-time fills in anchored fits). The results it is compared with are [0037](../decisions/0037-wave3-motion-result-pass.md) (Wave 3) and [0029](../decisions/0029-c029-wave2-matched-comparison-pass.md) (Wave 2). Neither is changed.
 
 **Result as run: Fail.** The same exports re-scored under decision 0045 read **Pass** (next subsection). The card's stop rule applied twice under the rules then in force. Seven of 24 gated first-cut start rows fail, and five of 14 gated revised-cut start rows outside scene 005 fail. Ten Wave 3 rows that passed in the C049 re-score now fail. Nothing was tuned to rescue them. Final-frame SSIM is at least 0.95 in every scene, and the motion reports repeat byte for byte. Running the motion report a second time on the same exports gave byte-identical files for both cuts.
 
@@ -721,3 +721,75 @@ Candidate anchor table (non-speech `[MUSIC]` transcript markers are excluded; fr
 | 005 | `40-whiteboard` | and | 847 | 854 | −7 | Set | Anchor |
 
 Non-gated objects (`003` `06-screen-windows` and `30-whiteboard`) receive no anchor and keep numbered draw order. The next step for the conflicts is decided in decision 0041: C057 scores starts against the word anchors, and C058 handles tied objects and the scene-window overrun. This card re-runs to exported cuts after both land.
+
+## Wave 5 full Week 1 production (C070) — **first run stopped at scene 007's path proposals (2026-11-20)**
+
+Card: [C070 - Produce the whole Week 1 video and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/143). Decision record: [`0049-c070-week1-full-production-first-run-stopped.md`](../decisions/0049-c070-week1-full-production-first-run-stopped.md) (proposed). Inputs: [`week1-full-manifest.md`](week1-full-manifest.md) (C063).
+
+**Result as run: Fail.** The produce command stopped at the `paths` step for scene 007. The tracer found no ink in layer `20-circles`, three yellow outlines at luminance 202–221 against an ink limit of 128 (`input.no-line-art`). Nothing after `paths` ran, so this run gives no cut, proposal, scene row, sync row, final-frame SSIM, whole-video check or render wait. Nothing was changed to get past the refusal. C070 stays open until a new card lets scene 007 through and the run is repeated (decision 0049, consequences).
+
+### What ran
+
+- **Command.** `node scripts/produce.mjs ../pilot-eval-c070/week1-full/production-plan.json --out ../pilot-eval-c070/week1-full/run1`, on `main` at `6ee292a`, with `WHISPER_MODEL` set to `models/ggml-base.en.bin`. It ran 2026-11-20 at 15:05:18–15:05:34 UTC and exited 1.
+- **The plan.**
+  - **Phrases.** Scenes 001–006 have the opening phrases from the manifest. Scene 007 has `"phrase": null` (decision 0048).
+  - **Nothing set by hand.** No `cueTicks`, `cueWord` or object `word`. The run log's `cues` list 7 phrase cues, none set by hand.
+  - **Character flags.** `01-character` (001, 002), `01-character-desk` (006), and the head, torso, arm and leg layers of 003–005.
+  - **Reveals.** The plan sets 14, all wipes, all on scenes 003–005, as in the C067 and C071 phrase-only plans: 003 `07-laptop`, `10-chair-desk` and `20-shelf-plant-mug`; 004 `10-chair-desk-laptop`, `20-whiteboard`, `30-calendar-plant-files` and `31-window-plant-stack`; 005 `10-chair`, `11-laptop`, `12-desk`, `13-desk-cards`, `20-window-stacks`, `30-calendar-plant-files` and `40-whiteboard`. They come from the Wave 3 plans (decision 0031), not from the approved cut. Every other layer is drawn by the pen.
+  - **Words.** The plan names no words file, so the narration would have been transcribed in the run.
+- **Approved-cut input.** None. The run's inputs are the plan, the PSD, the narration and the hand art (run log `inputs`).
+
+### Steps
+
+| Step | Scenes | Result | Wall-clock |
+| --- | --- | --- | ---: |
+| `intake` | 001–007 | ok | 2.7 s |
+| `handoff` | 001–007 | ok | 2.0 s |
+| `paths` | 001–006 | ok; regions resolved automatically: 133 / 98 / 49 / 123 / 165 / 94 | 10.7 s |
+| `assemble` | 001–006 | ok; 805 / 586 / 503 / 643 / 991 / 492 paths | 0.3 s |
+| `paths` | 007 | **refused**: `input.no-line-art`, layer `20-circles` | 0.3 s |
+| `project`, `words`, `propose`, `cues`, `objects`, `fit`, `freeze`, `export`, `scene-starts`, `report` | — | not reached | — |
+
+A read-only probe (`pilot-eval-c070/probe/probe-007-layers.mjs`) ran `proposePaths` on scene 007's three handoff layers:
+
+| Layer | Opaque pixels | At luminance ≤ 128 | Luminance p10 / p50 / p90 | Paths |
+| --- | ---: | ---: | --- | --- |
+| `10-whiteboard-chair` | 72,742 | 67,252 | 0 / 7 / 120 | traced |
+| `20-circles` | 21,314 | 0 | 202 / 209 / 221 | refused, `input.no-line-art` |
+| `30-title-words` | 32,954 | 32,646 | 0 / 0 / 0 | traced |
+
+### Time
+
+From `run1/time-summary.md` (`log-time.mjs --summary`, written from `run-log.json` and an empty time log):
+- **Hands-on:** 0 minutes entered for this run.
+- **Render wait:** 0 s, because transcription, the fits, freeze, export and the report did not run.
+- **Other command steps:** 16.0 s.
+
+C063's 15 minutes of artwork preparation will be entered in the output folder of the run that completes, so they are counted once.
+
+### Evidence and hashes
+
+Paths are under `Documents/Animation Studio/pilot-eval-c070/`. SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `week1-full/production-plan.json` | `5A9E83F43B1AAA0F1F27C11E0DBCF5139DE51C88387572F64A9869B384A840CE` |
+| `week1-full/run1/run-log.json` (`"result": "stopped"`) | `014873EE4AF56D2E2AD4B54EC9C3230517FE2FBD16EAFC40A7D786FF25BC9EC6` |
+| `week1-full/run1.log` (the command's output) | `FC0C8B40D86D31BFCB8D0AB51EA7C5B915E82DF2D0BF67DD824A71A4D118ADAA` |
+| `week1-full/run1/time-summary.md` | `B5653129A7029ED08F787FFC5A18F4013347C85AEC1413664DA74AB526061B83` |
+| `20-circles.png`, in `Assets/Pilot Assets/007/` and in the run's handoff (the same bytes) | `335BB23D04D6775370F2B3E88611DE66B0ACD7F4A5EC184CDE0B94DE6A20649C` |
+| `probe/probe-007-layers.mjs` | `F409AADB63A2698C6765C33F1ACFD3F75A05B7BFE9A571D6C5BF20AEB0ED4ABD` |
+| `probe/probe-007-layers.out` | `1352F40E7E7DE812BBF2E6F279F55544EDAE8C840FB31CA85E7DEE7F0A54A258` |
+
+The PSD, narration and hand art are the manifest's files. The run log's input hashes match the manifest: PSD `F8BB498A…`, narration `673074C2…`. `proposal.json` does not exist, because the run stopped before the `propose` step.
+
+### Card #143 acceptance criteria, as they stand
+
+| Criterion | Status |
+| --- | --- |
+| Plan, run log and proposal recorded with hashes; no cue set by hand; no approved-cut input | Partly met. The plan and run log are recorded, no cue is set by hand, and the approved cut was not used. There is no proposal yet |
+| The cut covers every scene; duration within one frame of the narration | **Not met**: no cut |
+| Each scene's graded rows, sync rows, pen waits, report-only rows, final-frame SSIM and reference columns on the scorecard | **Not met**: no report |
+| Time summary by category and render wait, traced to the time log and run log | Partly met. This run's summary is above, but the measurement needs a run that completes |
+| Decision record states Pass or Fail, names any refusal, leaves 0029, 0037 and 0046 unchanged | Met for this run: decision 0049 |
+| No code, threshold, rule or art changes | Met |
