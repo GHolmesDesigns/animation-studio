@@ -1,6 +1,6 @@
 # Week 1 full production manifest
 
-Card: [C063 - Prepare and verify the full Week 1 inputs](https://github.com/GHolmesDesigns/animation-studio/issues/136). Recorded 2026-11-20.
+Card: [C063 - Prepare every Week 1 scene and the full narration for production](https://github.com/GHolmesDesigns/animation-studio/issues/136). Recorded 2026-11-20.
 
 This manifest lists the inputs the full Week 1 production (C070, [#143](https://github.com/GHolmesDesigns/animation-studio/issues/143)) starts from: the layered PSD, the scene stills and per-scene exports, the narration and its word timings, with their hashes. It also records the owner's answers about scenes 000 and 007, and the owner's hands-on minutes. It follows [`baseline-manifest.md`](baseline-manifest.md), which it does not change. Status words are the ones defined there.
 
