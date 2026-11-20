@@ -62,11 +62,11 @@ A scene with no word-anchored object grades all ten rows as the table above says
 
 Issue: [C069 - Score a whole video against the approved full cut](https://github.com/GHolmesDesigns/animation-studio/issues/142)
 
-The report already scores every scene listed in its scene-starts file, so a whole video of any number of scenes needs no new scoring. Two options are new, and a run without them writes the same report as before. Neither adds a gate, and neither changes a threshold, the sync gate or decision 0045's grading.
+The report already scores every scene listed in its scene-starts file. Two options are added, and a run without them writes the same report as before. Neither adds a threshold. `--reference` changes no scene result. `--whole-video` adds the six checks below, which sit beside the scene results, and grades every word-anchored object's start (C075, decision 0052). See "Object starts on a whole video".
 
 ### `--whole-video`
 
-It checks the video as a whole, beside the scene results and without changing any of them. It needs `--project` and `--stills`. The JSON gains a `wholeVideo` block, and the Markdown gains a "Whole video" table under the summary.
+It checks the video as a whole, beside the scene results. The six checks below change none of the scene rows. Object-start rows are the exception: with this flag they follow "Object starts on a whole video" rather than the excerpt table. It needs `--project` and `--stills`. The JSON gains a `wholeVideo` block, and the Markdown gains a "Whole video" table under the summary.
 
 | Check | Passes when |
 | --- | --- |
@@ -78,6 +78,16 @@ It checks the video as a whole, beside the scene results and without changing an
 | `final-frames` | Every scene with a still ends at SSIM 0.95 or more, the existing gate |
 
 A failing check names the scenes, and the run's result is Fail if any check fails.
+
+### Object starts on a whole video (C075)
+
+Issue: [C075 - Grade every word-anchored object's start in a whole video](https://github.com/GHolmesDesigns/animation-studio/issues/158)
+
+Decision: [0052](../decisions/0052-whole-video-grades-every-word-anchored-start.md)
+
+With `--whole-video`, the report grades the start of every object that has a word anchor, in every scene. The comparison is decision 0041's: the video start against that word's start, within 15 frames. A drawing that waited for the pen is listed and not graded (decision 0045). An object too small to measure stays N/A. An object with no word reads "not tied to a word" and is not graded. The excerpt table in [`sync-targets.md`](sync-targets.md) is not used, and the approved-start columns are left off, because a scene's reference start comes from `--reference`.
+
+Without `--whole-video` the report is unchanged, including those columns and which objects are gated. No gate value changes.
 
 ### `--reference <approved.mp4>`
 

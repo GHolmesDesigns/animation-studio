@@ -177,34 +177,39 @@ export function formatMarkdown(report) {
     }
     const starts = scene.objectStarts ?? [];
     if (starts.length > 0) {
+      // A whole-video run leaves the excerpt's approved-start columns out
+      // (decision 0052). Every other run keeps them, byte for byte.
+      const whole = Boolean(report.wholeVideo);
       lines.push('');
-      lines.push(
-        `Object starts: Pass when the video start is within ${OBJECT_START_GATE_FRAMES} frames of the selected word's start (decision 0041). `
-        + 'The approved-start columns are reference only and never set the result. Drift is video minus target, so + is late.'
-        + (scene.anchoredGrading
-          ? ' A drawn object that waited for the pen is not graded and is listed under Pen waits.'
-          : ''),
-      );
+      lines.push(whole ? wholeVideoStartIntro(scene) : excerptStartIntro(scene));
       lines.push('');
-      lines.push('| Object | Selected word | Target: word start | Video start | Word drift | Result | Approved start (reference) | Approved drift (reference) | Timeline |');
-      lines.push('| --- | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |');
-      for (const row of starts) {
+      const cells = (row) => {
         const note = row.note ? ` (${cell(row.note)})` : '';
         const word = row.selectedWord
           ? `${cell(row.selectedWord.text)} (word ${row.selectedWord.index})`
           : '—';
-        lines.push([
+        const values = [
           cell(row.name),
           word,
           row.wordStartFrame ?? '—',
           row.videoStartFrame ?? '—',
           signed(row.wordDriftFrames),
           `${cap(row.result)}${note}`,
-          row.approvedStartFrame ?? '—',
-          signed(row.approvedDriftFrames),
-          row.timelineStartFrame ?? '—',
-        ].join(' | ').replace(/^/, '| ').concat(' |'));
+        ];
+        if (!whole) {
+          values.push(row.approvedStartFrame ?? '—', signed(row.approvedDriftFrames));
+        }
+        values.push(row.timelineStartFrame ?? '—');
+        return `| ${values.join(' | ')} |`;
+      };
+      if (whole) {
+        lines.push('| Object | Selected word | Target: word start | Video start | Word drift | Result | Timeline |');
+        lines.push('| --- | --- | ---: | ---: | ---: | --- | ---: |');
+      } else {
+        lines.push('| Object | Selected word | Target: word start | Video start | Word drift | Result | Approved start (reference) | Approved drift (reference) | Timeline |');
+        lines.push('| --- | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |');
       }
+      for (const row of starts) lines.push(cells(row));
     }
     if (scene.anchoredGrading) lines.push(...penWaitLines(scene.anchoredGrading, scene.penWaits ?? []));
     lines.push('');
@@ -405,6 +410,32 @@ function penWaitLines(grading, waits) {
     ].join(' | ').replace(/^/, '| ').concat(' |'));
   }
   return lines;
+}
+
+/**
+ * Object-start introduction for a run that uses the excerpt table.
+ * Kept as one string so a report without `--whole-video` stays byte-identical.
+ * @param {{ anchoredGrading?: unknown }} scene
+ */
+function excerptStartIntro(scene) {
+  return `Object starts: Pass when the video start is within ${OBJECT_START_GATE_FRAMES} frames of the selected word's start (decision 0041). `
+    + 'The approved-start columns are reference only and never set the result. Drift is video minus target, so + is late.'
+    + (scene.anchoredGrading
+      ? ' A drawn object that waited for the pen is not graded and is listed under Pen waits.'
+      : '');
+}
+
+/**
+ * Object-start introduction for a `--whole-video` run (decision 0052).
+ * The excerpt's approved-start columns are not part of this report.
+ * @param {{ anchoredGrading?: unknown }} scene
+ */
+function wholeVideoStartIntro(scene) {
+  return `Object starts: Pass when the video start is within ${OBJECT_START_GATE_FRAMES} frames of the selected word's start (decision 0041). `
+    + 'A whole video grades every object tied to a narration word. An object with no word reads "not tied to a word". The excerpt\'s approved-start table is not used. Drift is video minus the word start, so + is late.'
+    + (scene.anchoredGrading
+      ? ' A drawn object that waited for the pen is not graded and is listed under Pen waits.'
+      : '');
 }
 
 /**
