@@ -59,6 +59,8 @@ Date: 2026-11-12
 
 Card C036: decision 0024 §3 packs drawing across the whole narration window, so lifts shrink below one frame and tip travel exceeds the C034 pen-speed gate. Add a paced fit beside the compressed pack. `drawDurationTicks: null` keeps decision 0005 unchanged.
 
+Decision [0051](0051-dense-scene-fit-drawing-share.md) amends §2's 65% cap to 80%. The sentences below stay the C036 record.
+
 1. **Pace source.** Drawing and lift travel use tip speed at most `PACE_CEILING_PX_PER_SECOND` = 5,700 px/s (the C034 p50 gate in `docs/pilot/motion-targets.md`). Constants live in `src/scene/timeline.js`.
 2. **Drawing band.** Paced fit draws for at least `PACED_DRAWING_SHARE_MIN` = 30% and at most `PACED_DRAWING_SHARE_MAX` = 65% of the window. When the art would finish sooner than 30% at the ceiling, strokes slow down to fill 30%. When the ceiling needs more than 65%, the fit is refused and timing stays unchanged. The refusal names each object, its path length, and the seconds it needs at the ceiling.
 3. **Real lifts.** When the next stroke starts more than `PACED_CHAIN_DISTANCE_PX` = 8 px from the previous end, the pen lifts for at least `PACED_MIN_LIFT_FRAMES` = 2 frames and travels in that time at no more than the pace ceiling. Starts within 8 px chain with no lift.

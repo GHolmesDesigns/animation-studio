@@ -63,7 +63,7 @@ Re-fitting the saved C067 phrases project and the C065 regression project under 
 1. **Choose option B80.** `PACED_DRAWING_SHARE_MAX` becomes **0.80**. The paced fit may use up to 80% of the narration window for drawing, matching the top of the drawing-share gate. Decision 0024 C036 addendum §2's 65% cap is amended to 80%. The 30% floor is unchanged.
 2. **Do not take A or C in this card.** Dropping the 1-frame short-hop floor (A) or widening the chain distance (C) moves the C067 phrases and C065 regression cuts. A+B80 would cut the remaining wipes from eight to six, but that cost is left for a later choice if the next Week 1 run still needs too many wipes.
 3. **C048's short-hop floor and the 2-frame floor for moves over 150 px stay as they are.** This record changes only the drawing-share cap.
-4. **No code in this card.** The build card implements §1.
+4. **No code in this card.** The build card implements §1. Built by C078 ([#165](https://github.com/GHolmesDesigns/animation-studio/issues/165)): `PACED_DRAWING_SHARE_MAX` is 0.80, and a refusal names 80% of the window.
 
 ## Consequences
 
