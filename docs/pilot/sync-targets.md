@@ -72,7 +72,7 @@ In Wave 4 every anchor was chosen by hand from the approved cut. A new project h
 - **Scene cue.** The plan gives each scene's opening phrase, and the command finds it in the narration words. The first scene starts at 0. A later scene starts 15 frames (the gate's tolerance) before its opening word, but never before the previous spoken word ends.
 - **Selected word.** Every object without a `word` in the plan is anchored to its scene's opening word. The single pen draws them in draw order, so only the first object in a scene is really timed to the word; each later drawn object is a pen wait (below) and is listed, not graded. A drawing that should land on a particular word needs its `word` in the plan.
 - **Plan values win.** A `cueWord`, `cueTicks` or `word` in the plan is used as written, and `"word": null` keeps an object untied.
-- **A closing scene with no words.** A last scene with `"phrase": null` starts where the narration's last spoken word ends, by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md) (C071, [#150](https://github.com/GHolmesDesigns/animation-studio/issues/150)). Its objects are untied, so it has no anchors and is graded like any unanchored scene. A gated object in such a scene would fail as `word-anchor.missing`; Week 1's scene 007 has no sync targets, so none of its objects is gated.
+- **A closing scene with no words.** A last scene with `"phrase": null` starts where the narration's last spoken word ends, by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md) (C071, [#150](https://github.com/GHolmesDesigns/animation-studio/issues/150)). Its objects are untied, so it has no anchors and is graded like any unanchored scene. A gated object in such a scene would fail as `word-anchor.missing`. Week 1's scene 007 has no sync targets, so without `--whole-video` none of its objects is gated. With `--whole-video` each of them reads "not tied to a word" and is still not graded ([decision 0052](../decisions/0052-whole-video-grades-every-word-anchored-start.md)).
 
 The proposal is written to `proposal.json` in the produce output, with what set each cue and word. The report reads the anchors from the project as before: it grades a proposed word exactly as a hand-chosen one. The rule, the matching and the refusals are in [production-plan.md](production-plan.md).
 
@@ -132,14 +132,25 @@ Only gated objects are scored. A gated object with no usable selected word is a 
 | `within-gate` | Pass | Video start is within 15 frames of the word start. |
 | `late` / `early` | Fail | Video start is more than 15 frames after / before the word start, for an object the pen was free for at its word. The note gives the frame count and the word. |
 | `pen-wait` | N/A | A drawn object whose word arrived while the pen was drawing another object (decision 0045). Not graded, however long the wait; listed under "Pen waits". |
-| `word-anchor.missing` | Fail | The object has no word anchor, the project has no narration words, or the anchor does not reach a word with a start frame. |
+| `word-anchor.missing` | Fail | The object is gated and has no usable word: no narration words were supplied, or the anchor does not reach a word with a start frame. With `--whole-video`, an object that simply has no word is `not-tied` instead. |
 | `word-anchor.ambiguous` | Fail | The object is tied to more than one different word. The note names them. |
 | `video-start.missing` | Fail | The object has a word but no start could be measured in the video. |
 | `not-gated` | N/A | Listed as not gated below. Approved drift is still shown. |
 | `too-small` | N/A | Under the minimum measured pixels. |
 | `no-sync-target` | N/A | The object is not in the table for its scene. |
+| `not-tied` | N/A | `--whole-video` only. The object has no word anchor. The note reads "not tied to a word". |
 
 The report JSON also carries an `objectStartPolicy` block (decision, gate frames, and which field is gated), so a saved report says which comparison it used.
+
+## Whole video (`--whole-video`)
+
+[Decision 0052](../decisions/0052-whole-video-grades-every-word-anchored-start.md) (C075, [#158](https://github.com/GHolmesDesigns/animation-studio/issues/158)). Only a run with `--whole-video` uses this rule. Without the flag the report is unchanged, byte for byte, and the sections above still describe it.
+
+- Every object with a word anchor is gated. Its start is compared with its word's start at 15 frames (decision 0041). The excerpt table is not what decides that.
+- A drawing that waited for the pen is listed and not graded (decision 0045).
+- An object too small to measure stays N/A.
+- An object with no word reads "not tied to a word" (`not-tied`) and is not graded. A missing video start, or a tie to more than one word, still fails.
+- The excerpt table is not used. The approved-start columns are left out of the Markdown, and `approvedStartFrame` and `approvedDriftFrames` are null, because each scene's reference start comes from `--reference` (C069). `objectStartPolicy` keeps decision 0041's gate and sets `excerptTable` to `not used`; it has no `reference` comparison.
 
 ## Blank page clears (approved excerpt)
 
