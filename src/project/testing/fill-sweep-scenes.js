@@ -5,9 +5,11 @@
 // C059's small scenes put the spare ticks on ink strokes. The symptom C055's
 // scenes 003 and 004 show needs spare ticks that land on fill sweeps, so this
 // scene has two objects that each form their own run when they are tied to two
-// words, and the second object carries many short fill sweeps. Each fill sweep
-// is a separate path far from the next one, so a sweep that takes one tick is a
-// pen jump with no lift.
+// words, and the second object carries many short fill sweeps. With
+// `sweeps: 'distant'` each sweep is a separate path far from the next one, so a
+// sweep that takes one tick is a pen jump with no lift. The default `near`
+// layout keeps the sweeps within one hop of each other, which C060's snapshots
+// pin (C074).
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,16 +40,27 @@ const FILL_SPACING_PX = 8;
 const HOP_PX = { far: 186, short: 60 };
 
 /**
+ * How the fill sweeps sit. `near` (the default, and what C060's snapshots were
+ * taken with) is one back-and-forth pass: each sweep starts where the one before
+ * it ended, so no move into, between or out of the sweeps is over 150 px. In
+ * `distant` each sweep starts about 200 px from the last one, so every move
+ * between sweeps is over 150 px and needs a lift when the sweep takes pen time
+ * (C074).
+ * @typedef {'near' | 'distant'} SweepKind
+ */
+
+/**
  * Two drawn objects: `lyr_first` is one ink contour, `lyr_second` is one ink
  * contour and `FILL_COUNT` fill sweeps. Tied to two different words they are
  * two runs; the lift between them is the whole difference between the two
  * counts decision 0043 describes.
  * @param {string} parent
- * @param {{ hop?: HopKind }} [options]
+ * @param {{ hop?: HopKind, sweeps?: SweepKind }} [options]
  * @returns {import('../../scene/import-prepared-scene.js').Scene}
  */
 export function fillSweepScene(parent, options = {}) {
   const hop = options.hop ?? 'far';
+  const sweeps = options.sweeps ?? 'near';
   const dir = join(parent, 'src_fill_sweeps');
   mkdirSync(join(dir, 'layers'), { recursive: true });
 
@@ -59,20 +72,27 @@ export function fillSweepScene(parent, options = {}) {
   const shiftX = firstEnd[0] - 10;
   const secondInk = pathOfLength(lengthForTicks(SECOND_OBJECT_TICKS), secondTop)
     .map(([x, y]) => /** @type {[number, number]} */ ([x + shiftX, y]));
-  const left = firstEnd[0];
-  const fillTop = secondTop + 60;
+  const secondEnd = /** @type {[number, number]} */ (secondInk.at(-1));
+  const left = sweeps === 'near' ? secondEnd[0] : firstEnd[0];
+  const fillTop = sweeps === 'near' ? secondEnd[1] + FILL_SPACING_PX : secondTop + 60;
   /** @type {Array<Array<[number, number]>>} */
   const fills = [];
+  let cursor = left;
   for (let k = 0; k < FILL_COUNT; k += 1) {
     const length = FILL_LENGTHS[k % FILL_LENGTHS.length];
     const y = fillTop + k * FILL_SPACING_PX;
-    // Even sweeps hug the left edge and odd ones the right, so each sweep
-    // starts far from where the one before it ended.
-    fills.push(k % 2 === 0
-      ? [[left, y], [left + length, y]]
-      : [[left + STRIP_PX, y], [left + STRIP_PX - length, y]]);
+    if (sweeps === 'distant') {
+      // Even sweeps hug the left edge and odd ones the right, so each sweep
+      // starts far from where the one before it ended.
+      fills.push(k % 2 === 0
+        ? [[left, y], [left + length, y]]
+        : [[left + STRIP_PX, y], [left + STRIP_PX - length, y]]);
+    } else {
+      const end = k % 2 === 0 ? cursor + length : cursor - length;
+      fills.push([[cursor, y], [end, y]]);
+      cursor = end;
+    }
   }
-
   const width = Math.ceil(Math.max(left + STRIP_PX, 310)) + 30;
   const height = Math.ceil(fillTop + FILL_COUNT * FILL_SPACING_PX) + 30;
   const blank = new Uint8Array(width * height * 4);

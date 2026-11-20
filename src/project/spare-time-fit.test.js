@@ -38,9 +38,10 @@ const cleanup = (dir) => rmSync(dir, { recursive: true, force: true });
  * A session with the fill-sweep scene, both objects tied to a word.
  * @param {string} dir
  * @param {import('./testing/fill-sweep-scenes.js').HopKind} hop
+ * @param {import('./testing/fill-sweep-scenes.js').SweepKind} [sweeps]
  */
-function anchoredSession(dir, hop) {
-  const session = sessionWithWords(dir, SPARE_TIME_WORDS, [{ scene: fillSweepScene(dir, { hop }) }]);
+function anchoredSession(dir, hop, sweeps = 'near') {
+  const session = sessionWithWords(dir, SPARE_TIME_WORDS, [{ scene: fillSweepScene(dir, { hop, sweeps }) }]);
   assert.equal(session.setObjectAnchor('scn_wait', 'lyr_first', 0).ok, true);
   assert.equal(session.setObjectAnchor('scn_wait', 'lyr_second', 1).ok, true);
   return session;
@@ -246,5 +247,34 @@ test('with the band above the pen minimum, two anchored runs, an unanchored scen
     assert.equal(fills.length, FILL_COUNT, name);
     assert.ok(fills.every(([, start, end]) => end > start), `${name}: every fill sweep takes pen time`);
     assert.equal(fresh[name].result.drawingTicks, Math.ceil(PACED_DRAWING_SHARE_MIN * 6000), `${name}: the 30% band is spent`);
+  }
+});
+
+test('an anchored fit with a few spare ticks does not jump the pen into or between distant sweeps (C074)', () => {
+  // The pen minimum (1,640) sits just below the band (1,656 of 5,520). The
+  // 16 ticks above it, and the 40-tick lift between the runs that decision 0043
+  // leaves counted as spare in this range, reached the sweeps about 200 px
+  // apart. Each got two or three ticks with no lift before it. Now the first
+  // sweep pays the 40-tick lift out of that time, and the sweeps it cannot pay
+  // for take none. The starts and waits stay where they were.
+  const dir = mkdtempSync(join(tmpdir(), 'spare-time-distant-'));
+  try {
+    const session = anchoredSession(dir, 'far', 'distant');
+    const fitted = session.fitSceneDrawWindow('scn_wait', 5520);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = /** @type {import('./io.js').Project} */ (session.project).scenes[0];
+    assert.equal(fillsOf(entry).length, FILL_COUNT);
+    assert.equal(liftAndJumpMetrics(entry.timeline).jumps.length, 0);
+    const drawn = fillsOf(entry).filter((stroke) => ticksOf(stroke) > 0);
+    assert.equal(drawn.length, 1);
+    assert.equal(drawn[0].startTicks - strokeOf(entry, 'pth_second_ink').endTicks, 2 * TICKS_PER_FRAME);
+    assert.equal(symptoms(entry).strokesOverPaceCeiling, 0);
+    assert.deepEqual(
+      fitted.waits.map((wait) => [wait.layerId, wait.startTicks]),
+      [['lyr_second', 2040]],
+    );
+    assert.equal(fitted.drawingTicks, 1656, 'the pen time is unchanged');
+  } finally {
+    cleanup(dir);
   }
 });

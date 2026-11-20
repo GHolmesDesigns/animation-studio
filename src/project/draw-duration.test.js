@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PACE_CEILING_PX_PER_SECOND, PACED_CHAIN_DISTANCE_PX, PACED_DRAWING_SHARE_MAX,
-  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, PACED_SHORT_HOP_PX,
+  PACED_DRAWING_SHARE_MIN, PACED_MIN_LIFT_FRAMES, PACED_MIN_LIFT_TICKS, PACED_SHORT_HOP_PX,
   TICKS_PER_FRAME, TICKS_PER_SECOND,
   importPreparedScene, objectPathIds, renderFrameToBitmap, resolveTimeline,
 } from '../scene/index.js';
@@ -24,7 +24,7 @@ import {
   saveProject, setObjectDrawDuration, setObjectReveal, setSceneCue, setSceneHold,
 } from './index.js';
 import {
-  FILL_TIME_CAP, pacedLiftTicks, pacedSequenceMinimums, pacedStrokeMinimumTicks,
+  FILL_TIME_CAP, pacedLiftTicks, pacedSequenceMinimums, pacedStrokeMinimumTicks, pointDistance,
   scheduleObjectDrawing, schedulePacedDrawing,
 } from './draw-duration.js';
 import {
@@ -1221,6 +1221,115 @@ test('fill dabs do not raise the paced minimum, so a window the old dab minimum 
   } finally {
     cleanup(dir);
   }
+});
+
+/**
+ * Fill sweeps alternating between a left strip and a right strip, so every move
+ * between them is over 150 px.
+ * @param {number} count
+ * @param {number} top
+ * @returns {Array<Array<[number, number]>>}
+ */
+function distantSweeps(count, top) {
+  return Array.from({ length: count }, (_, index) => /** @type {Array<[number, number]>} */ (
+    index % 2 === 0
+      ? [[10, top + index * 10], [60, top + index * 10]]
+      : [[330, top + index * 10], [280, top + index * 10]]
+  ));
+}
+
+test('a distant fill sweep after a tight fit lifts for two frames', () => {
+  // Plausible regression (C070 run 3, scene 006): a few spare ticks reached
+  // sweeps over 150 px apart, and the pen "drew" each of them in a tick or two
+  // straight after the last stroke: a jump with no lift, over the jump gate.
+  const dir = mkdtempSync(join(tmpdir(), 'paced-distant-fill-'));
+  try {
+    const scene = writeInkDabsScene(dir, {
+      inkPoints: pathOfLength(7600, 8),
+      fills: distantSweeps(3, 200),
+      canvas: { width: 380, height: 280 },
+    });
+    const created = createProject('prj_distant', 'Distant', [{ scene }]);
+    assert.equal(created.ok, true, JSON.stringify(created.errors));
+    // The ink needs 800 ticks. The 30% band of this window is 831, so 31 ticks
+    // are spare, and the fills' share of them goes to three sweeps.
+    const windowTicks = 2770;
+    const fitted = fitSceneDrawWindow(created.project, 'scn_dabs', windowTicks);
+    assert.equal(fitted.ok, true, JSON.stringify(fitted.errors));
+    const entry = fitted.project.scenes[0];
+    assert.deepEqual(liftAndJumpMetrics(entry.timeline).jumps, []);
+    assertNoShortLiftOnLongMove(entry);
+    assert.equal(fitted.drawingTicks, Math.ceil(PACED_DRAWING_SHARE_MIN * windowTicks), 'the pen time is unchanged');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+/**
+ * Every move over 150 px between two strokes that take pen time has at least
+ * two frames of lift.
+ * @param {import('./io.js').ProjectScene} entry
+ */
+function assertNoShortLiftOnLongMove(entry) {
+  const byId = new Map(entry.scene.paths.map((path) => [path.id, path]));
+  const strokes = entry.timing.strokes
+    .filter((stroke) => stroke.endTicks > stroke.startTicks)
+    .sort((a, b) => a.startTicks - b.startTicks);
+  for (let i = 1; i < strokes.length; i += 1) {
+    const from = byId.get(strokes[i - 1].pathId)?.points.at(-1);
+    const to = byId.get(strokes[i].pathId)?.points[0];
+    assert.ok(from && to);
+    if (pointDistance(from, to) <= PACED_SHORT_HOP_PX) continue;
+    const lift = strokes[i].startTicks - strokes[i - 1].endTicks;
+    assert.ok(lift >= PACED_MIN_LIFT_TICKS, `${strokes[i].pathId}: lift ${lift} ticks`);
+  }
+}
+
+test('fills between distant sweeps lift for two frames', () => {
+  // Plausible regression: lifts were only counted between contour strokes, so a
+  // contour, two distant sweeps and a second contour got no lift at the sweeps.
+  const ink = (start, end) => ({
+    lengthPx: 400, pass: /** @type {const} */ ('ink'), start, end,
+  });
+  const sweep = (start, end) => ({
+    lengthPx: 50, pass: /** @type {const} */ ('fill'), start, end,
+  });
+  const strokes = [
+    ink([0, 0], [100, 0]),
+    sweep([300, 0], [350, 0]), // 200 px from the ink end
+    sweep([20, 10], [70, 10]), // 330 px from the first sweep
+    sweep([90, 10], [140, 10]), // 20 px: no lift
+    ink([140, 20], [240, 20]), // 10 px from the last sweep
+  ];
+  const { minimumTicks } = pacedSequenceMinimums(strokes);
+  const spare = 400;
+  const scheduled = schedulePacedDrawing(strokes, minimumTicks + spare);
+  assert.equal(scheduled.ok, true);
+  if (!scheduled.ok) return;
+  const ticks = scheduled.spans.map((span) => span.endTicks - span.startTicks);
+  assert.ok(ticks[1] > 0 && ticks[2] > 0 && ticks[3] > 0, `the sweeps take time: ${ticks}`);
+  for (const i of [0, 1]) {
+    assert.ok(
+      scheduled.spans[i + 1].startTicks - scheduled.spans[i].endTicks >= PACED_MIN_LIFT_TICKS,
+      `lift before stroke ${i + 1}`,
+    );
+  }
+  assert.equal(scheduled.spans[3].startTicks, scheduled.spans[2].endTicks, 'a 20 px move needs no lift');
+  assert.equal(scheduled.spans.at(-1)?.endTicks, minimumTicks + spare, 'the lifts come out of the spare time');
+  assert.equal(scheduled.liftTicks[0], PACED_MIN_LIFT_TICKS);
+  assert.equal(scheduled.liftTicks[1], PACED_MIN_LIFT_TICKS);
+  assert.equal(scheduled.liftTicks[2], 0);
+
+  // With too little spare for the lifts, the sweeps take no time and add no lift.
+  const tight = schedulePacedDrawing(strokes, minimumTicks + 30);
+  assert.equal(tight.ok, true);
+  if (!tight.ok) return;
+  assert.deepEqual(
+    tight.spans.slice(1, 4).map((span) => span.endTicks - span.startTicks),
+    [0, 0, 0],
+  );
+  assert.deepEqual(tight.liftTicks, pacedSequenceMinimums(strokes).liftMins);
+  assert.equal(tight.spans.at(-1)?.endTicks, minimumTicks + 30);
 });
 
 test('with no spare time the paced fit still accepts and the final frame is unchanged', () => {
