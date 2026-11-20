@@ -1010,3 +1010,21 @@ Full need / available / wipe-name tables for every option and combination are in
 | `probe/register-override.mjs` | `C99A21213859AF481D21B863B010EE743E19A81EA579734012D6B4D5E4271984` |
 | `probe/out/fit-options.json` | `7EB7871F7957441C295B1F975B309D907A6F68D0556D18041FD8FD26E3689E03` |
 | `probe/out/fit-options.md` | `EECC71DE1DA4C7A09A0A9A51017A8DE3FDD5A6C25EA47008156EFC052E7A6C2A` |
+
+## Wave 6 hand-height gate (C076) — **43–66% on a whole video (2026-11-20)**
+
+C076 measured four ways to grade median hand height once the video is a whole Week 1 cut. The 45–65% row came from the approved excerpt. The approved full cut itself reads 52.8%, 65.1%, 54.4%, 48.6% and 43.6%, so two of those five miss it. Probe: `Documents/Animation Studio/pilot-eval-c076/probe/`, read only, on the C070 run 3 report, the reference column in `report-whole-1`, the C049 excerpt baseline and the C055 re-score. Decision [0053](../decisions/0053-whole-video-hand-height-band.md).
+
+### Choice
+
+**43–66% of the frame, on a `--whole-video` report.** That is the approved full cut's range, 43.6% to 65.1%, taken out to the next whole percent. A report that is not a whole video keeps 45–65%. C055 and C070 stay as scored. Week 1 scenes 003 (42.9%), 006 (75.6%) and 007 (32.2%) are still outside the new band. The build card applies the band. This card changed no code and no threshold.
+
+The full table, the ink-height method and the other three options are in decision 0053 and `pilot-eval-c076/probe/out/hand-height-options.md`.
+
+### Probe hashes (outside the repository)
+
+| File | SHA-256 |
+| --- | --- |
+| `probe/hand-height-options.mjs` | `F9840F3CF23853AF80DA31A0F86734A05539CFF033FA42E1753CAF4FC6A85EE8` |
+| `probe/out/hand-height-options.json` | `9B93CDD471C57C9D2AB04EF374A37502C1C056CAAF73D514D39C015978D24202` |
+| `probe/out/hand-height-options.md` | `3EB5CBFF74533B417DBC10817D8BA9302F857E6905B25147E8E07409FCCACB2C` |
