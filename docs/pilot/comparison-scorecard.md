@@ -10,7 +10,7 @@ Target: 20% less active revision time — **Approved**
 
 Evaluation date: 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0049-c070-week1-full-production-result.md`](../decisions/0049-c070-week1-full-production-result.md) · [`0050-trace-a-layer-drawn-only-in-coloured-lines.md`](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -721,3 +721,261 @@ Candidate anchor table (non-speech `[MUSIC]` transcript markers are excluded; fr
 | 005 | `40-whiteboard` | and | 847 | 854 | −7 | Set | Anchor |
 
 Non-gated objects (`003` `06-screen-windows` and `30-whiteboard`) receive no anchor and keep numbered draw order. The next step for the conflicts is decided in decision 0041: C057 scores starts against the word anchors, and C058 handles tied objects and the scene-window overrun. This card re-runs to exported cuts after both land.
+
+## Wave 5 full Week 1 production (C070) — **Fail (2026-11-20)**
+
+Card: [C070 - Produce the whole Week 1 video and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/143). Decision record: [`0049-c070-week1-full-production-result.md`](../decisions/0049-c070-week1-full-production-result.md) (proposed). Inputs: [`week1-full-manifest.md`](week1-full-manifest.md) (C063). The tracing fix between runs 1 and 2 is C072 ([#154](https://github.com/GHolmesDesigns/animation-studio/issues/154), decision [0050](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md)).
+
+**Result: Fail.** The whole Week 1 video was produced on the third run. Three of its seven scenes fail a graded Wave 3 row:
+- **003:** median hand height 42.9%;
+- **006:** 3 lift-less jumps, and median hand height 75.6%;
+- **007:** median hand height 32.2%.
+
+Everything else in the card's Pass condition passes:
+- scenes 001, 002, 004 and 005 pass every graded row;
+- every graded object start (17, in 003–005) is within 15 frames of its word, with 7 pen waits listed;
+- final-frame SSIM is 0.9962 or more in every scene;
+- all six whole-video checks pass;
+- no cue was set by hand, and no approved-cut timing went in.
+
+Nobody has watched the video. Every row is the report's.
+
+### The three runs
+
+All three ran `node scripts/produce.mjs <plan> --out <run folder>` from the repository, with `WHISPER_MODEL` set to `models/ggml-base.en.bin`. Folders are under `Documents/Animation Studio/pilot-eval-c070/week1-full/`.
+
+| Run | Code (`main`) | Plan | Where it ended | Wall-clock (UTC) |
+| --- | --- | --- | --- | --- |
+| `run1/` | `6ee292a` | `production-plan.json` (v1) | **Stopped at `paths`, scene 007.** `20-circles` is three yellow outlines at luminance 202–221 against the tracer's ink limit of 128 (`input.no-line-art`) | 15:05:18–15:05:34 |
+| `run2/` | `a20351c` (C072 merged) | v1, unchanged | **Stopped at `fit`, scene 001** (`duration.too-dense`). 25.17 s of drawing at the pace ceiling, against 8.71 s available: 65% of the 13.40 s window | 15:52:02–15:52:35 |
+| `run3/` | `a20351c` | `production-plan-v2.json` (v2) | **Completed** (`"result": "ok"`) | 15:58:27–16:15:36 |
+
+**Run 2, in detail.** It got through:
+- every scene's path proposals, 007 included. `20-circles` was read by colour into 3 closed paths;
+- transcription of the full narration, in 5.2 s. `words.json` came out byte-identical to C063's `week1-narration-words.json` (`774B74F9…`, 126 entries);
+- the proposal, the cues and the objects.
+
+Before asking the owner, a read-only probe (`probe/fit-density.mjs`) tried each scene's fit in memory on run 2's saved project. It saved nothing:
+
+| Scene | Window | Drawing at the pace ceiling | Available (65% of the window) | Fit |
+| --- | ---: | ---: | ---: | --- |
+| 001 | 13.40 s | 25.17 s | 8.71 s | refused |
+| 002 | 11.20 s | 20.29 s | 7.28 s | refused |
+| 003 | 11.90 s | 8.07 s | 7.74 s | refused |
+| 004 | 10.67 s | | | fits |
+| 005 | 9.03 s | | | fits |
+| 006 | 7.10 s | 17.81 s (`01-character-desk` alone 7.18 s) | 4.62 s | refused |
+| 007 | 8.57 s | | | fits |
+
+`probe/fit-with-reveals.mjs` then tried two sets of wipes, and with either one all seven scenes fit. The owner chose **option B**, which keeps 006's whiteboard drawn by the pen. Option A wiped all of 006. Plan v2 is v1 with those 10 wipes added and nothing else changed. Run 3's `proposal.json` is byte-identical to run 2's.
+
+### What the plan sets
+
+| Setting | Plan v1 (runs 1–2) | Plan v2 (run 3) |
+| --- | --- | --- |
+| Scene cues | Opening phrases for 001–006 from the manifest; `"phrase": null` for 007. No `cueTicks` or `cueWord` | Same |
+| Object words | None (every anchor from decision 0047) | Same |
+| Character flags | `01-character` (001, 002), `01-character-desk` (006), and the head, torso, arm and leg layers of 003–005 | Same |
+| Reveals | 14 wipes on 003–005, carried over from the Wave 3 plans (decision 0031) | Those 14, plus 10 the owner chose after run 2: 001 `10-desk-laptop`, `11-papers-phone`, `20-calendar-shelf`; 002 `10-desk-front`, `20-whiteboard`, `30-calendar-plant-shelf`; 003 `30-whiteboard`; 006 `01-character-desk`, `30-window`, `31-calendar-plant-shelf-chair` |
+
+All 24 reveals are wipes, left to right. None comes from the approved cut.
+
+### Cues, path proposals and fits (run 3)
+
+| Scene | Cue frame | Set by | Opening word | Regions resolved automatically | Fit window | Fit waits / pauses |
+| --- | ---: | --- | --- | ---: | ---: | --- |
+| 001 | 0 | rule: first scene | 1 "The" (142.8) | 133 | 402 frames | 1 / 1 |
+| 002 | 402 | rule: 15 frames before the opening word | 17 "So" (417.6) | 98 | 336 | 0 / 0 |
+| 003 | 738 | rule: 15 frames before | 41 "The" (753.6) | 49 | 357 | 3 / 0 |
+| 004 | 1095 | rule: 15 frames before | 68 "So" (1110.0) | 123 | 320 | 3 / 0 |
+| 005 | 1415 | rule: 15 frames before | 89 "On" (1430.4) | 165 | 271 | 2 / 0 |
+| 006 | 1686 | rule: 15 frames before | 108 "A" (1701.6) | 94 | 213 | 0 / 0 |
+| 007 | 1899 | rule: after the last spoken word (decision 0048) | none | 11 | 257 | 0 / 0 |
+
+No cue is set by hand. 39 of the 42 objects are tied to their scene's opening word. 007's three objects are untied.
+
+### Scene rows (run 3)
+
+From `run3/report/motion-report.json`. **RO** marks a row that is report-only under decision 0045: the scene is tied to narration words, so the row cannot fail it. Every RO value here would also read Pass at its Wave 3 gate. 007 has no words of its own, so all its rows grade.
+
+| Row (gate) | 001 | 002 | 003 | 004 | 005 | 006 | 007 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Drawing share (30–80%) | 34.8% RO | 43.8% RO | 61.9% RO | 42.8% RO | 41.0% RO | 32.4% RO | 62.3% Pass |
+| Hold on the finished picture (≥ 2.0 s) | 4.10 RO | 5.90 RO | 4.13 RO | 5.73 RO | 4.93 RO | 4.40 RO | 3.20 Pass |
+| Longest stall (≤ 1.5 s) | 0.27 RO | 0.20 RO | 0.20 RO | 0.27 RO | 0.20 RO | 0.17 RO | 0.13 Pass |
+| Speed p50 (≤ 5,700 px/s) | 1,847 Pass | 2,454 Pass | 2,372 Pass | 1,722 Pass | 2,027 Pass | 3,813 Pass | 2,347 Pass |
+| Speed p90 (≤ 12,600 px/s) | 4,286 Pass | 5,508 Pass | 5,480 Pass | 3,784 Pass | 4,001 Pass | 5,706 Pass | 5,693 Pass |
+| Jumps > 150 px, lift < 2 frames (0) | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass | **3 Fail** | 0 Pass |
+| Hand on screen (≥ 55%) | 99.3% RO | 98.6% RO | 97.3% RO | 98.6% RO | 99.1% RO | 97.1% RO | 92.5% Pass |
+| Median hand height (45–65%) | 54.9% Pass | 51.7% Pass | **42.9% Fail** | 57.8% Pass | 55.6% Pass | **75.6% Fail** | **32.2% Fail** |
+| Character first | Pass | Pass | Pass | Pass | Pass | Pass | N/A (no character) |
+| Final-frame SSIM (≥ 0.95) | 0.9989 | 0.9987 | 0.9982 | 0.9975 | 0.9962 | 0.9979 | 0.9997 |
+| **Scene result** | Pass | Pass | **Fail** | Pass | Pass | **Fail** | **Fail** |
+
+What the report names for each hand-height Fail:
+- **003:** `05-arms-hands` holds the hand low, at 22.2% for 83 frames. Its whiteboard, drawn by the pen in Waves 3 and 4, is wiped in plan v2.
+- **006:** `20-whiteboard`, the only drawn layer, holds the hand high, at 76.4% for 65 frames.
+- **007:** `30-title-words` holds the hand low, at 27.2% for 78 frames.
+
+### Start rows (run 3, scenes 003–005)
+
+Scored under decision 0045. **Gap** is the video start minus the word start, in frames. The sync targets in `sync-targets.md` cover scenes 003–005 only. In 001, 002 and 006 every object reads "no sync target" and none is graded.
+
+| Scene | Object | Word (index) | Word frame | Video start | Gap | Row |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 003 | `10-chair-desk` | The (41) | 753 | 754 | +1 | Pass |
+| 003 | `07-laptop` | The (41) | 753 | 760 | +7 | Pass |
+| 003 | `20-shelf-plant-mug` | The (41) | 753 | 767 | +14 | Pass |
+| 003 | `02-head` | The (41) | 753 | 768 | +15 | Pass |
+| 003 | `04-torso` | The (41) | 753 | 787 | +34 | Pen wait |
+| 003 | `05-arms-hands` | The (41) | 753 | 824 | +71 | Pen wait |
+| 003 | `06-screen-windows` | — | — | 906 | — | Not gated |
+| 003 | `30-whiteboard` | — | — | — | — | Too small to measure |
+| 004 | `30-calendar-plant-files` | So (68) | 1110 | 1111 | +1 | Pass |
+| 004 | `01-head` | So (68) | 1110 | 1112 | +2 | Pass |
+| 004 | `10-chair-desk-laptop` | So (68) | 1110 | 1112 | +2 | Pass |
+| 004 | `20-whiteboard` | So (68) | 1110 | 1120 | +10 | Pass |
+| 004 | `31-window-plant-stack` | So (68) | 1110 | 1122 | +12 | Pass |
+| 004 | `02-arm-mug` | So (68) | 1110 | 1127 | +17 | Pen wait |
+| 004 | `03-torso` | So (68) | 1110 | 1162 | +52 | Pen wait |
+| 004 | `04-legs` | So (68) | 1110 | 1216 | +106 | Pen wait |
+| 005 | `30-calendar-plant-files` | On (89) | 1430 | 1431 | +1 | Pass |
+| 005 | `10-chair` | On (89) | 1430 | 1432 | +2 | Pass |
+| 005 | `12-desk` | On (89) | 1430 | 1432 | +2 | Pass |
+| 005 | `01-head` | On (89) | 1430 | 1433 | +3 | Pass |
+| 005 | `13-desk-cards` | On (89) | 1430 | 1434 | +4 | Pass |
+| 005 | `11-laptop` | On (89) | 1430 | 1437 | +7 | Pass |
+| 005 | `40-whiteboard` | On (89) | 1430 | 1439 | +9 | Pass |
+| 005 | `20-window-stacks` | On (89) | 1430 | 1441 | +11 | Pass |
+| 005 | `02-arms-mug` | On (89) | 1430 | 1449 | +19 | Pen wait |
+| 005 | `03-torso` | On (89) | 1430 | 1469 | +39 | Pen wait |
+
+**Totals.** 17 graded rows, all Pass. 7 pen waits, none a miss.
+
+**Pen waits.** Each lists the object it waited for:
+
+| Object | Waited | For |
+| --- | --- | --- |
+| 003 `04-torso` | 1.13 s | `02-head` |
+| 003 `05-arms-hands` | 2.37 s | `04-torso` |
+| 004 `02-arm-mug` | 0.57 s | `01-head` |
+| 004 `03-torso` | 1.73 s | `02-arm-mug` |
+| 004 `04-legs` | 3.53 s | `03-torso` |
+| 005 `02-arms-mug` | 0.63 s | `01-head` |
+| 005 `03-torso` | 1.30 s | `02-arms-mug` |
+
+**The report's "approved start" column** for these objects comes from the excerpt's sync targets, on the excerpt's timeline. It says nothing about Week 1, and it is not reproduced here.
+
+### Whole video (run 3)
+
+`motion-report.mjs --whole-video --reference`, run twice into `run3/report-whole-1/` and `report-whole-2/`. **Whole video: Pass.**
+
+| Check | Result |
+| --- | --- |
+| The first scene starts at frame 0 | Pass |
+| The video runs as long as the narration | Pass: 2,156 frames against the narration's 2,156; ffprobe reads 1920×1080, 30 fps, 71.866667 s |
+| Every project scene is in the scene starts | Pass: 7 of 7 |
+| Every scene in the starts is in the project | Pass: 7 of 7 |
+| Every scene has its still | Pass |
+| Every scene's final frame is at SSIM 0.95 or more | Pass |
+
+### Approved-cut reference (read only, never a target)
+
+The reference is the approved cut, `3BC8A06E…`. Its blank runs are 133–140, 403–415, 738–750, 1092–1105, 1413–1430 and 1682–1696. Segments 1–5 match stills 001–005, with margins of 0.355 to 0.751. Segments 0 (the title card) and 6 (006 fading into the end card) match no still, because the stills folder has no 000. So 006 and 007 have no reference start.
+
+| Scene | Reference start | Production start | Difference (frames) |
+| --- | ---: | ---: | ---: |
+| 001 | 133 | 0 | −133. The produced video has no title card (decision 0047 starts 001 at 0) |
+| 002 | 403 | 402 | −1 |
+| 003 | 738 | 738 | 0 |
+| 004 | 1092 | 1095 | +3 |
+| 005 | 1413 | 1415 | +2 |
+| 006 | — | 1686 | — |
+| 007 | — | 1899 | — |
+
+Baseline column: the same measures on the approved segment. They are not gates. Production values are in the scene rows above.
+
+| Scene | Drawing share | Hold (s) | Stall (s) | Hand on screen | Hand height | Speed p50 / p90 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 001 | 69.6% | 2.43 | 0.17 | 65.6% | 52.8% | 3,489 / 10,285 |
+| 002 | 56.1% | 4.43 | 0.17 | 70.9% | 65.1% | 2,965 / 9,761 |
+| 003 | 58.2% | 4.47 | 0.17 | 58.5% | 54.4% | 3,795 / 10,531 |
+| 004 | 69.2% | 2.80 | 0.17 | 73.1% | 48.6% | 2,987 / 8,403 |
+| 005 | 47.2% | 4.10 | 0.17 | 71.1% | 43.6% | 3,305 / 13,628 |
+
+On these measures, the approved cut would read outside the hand-height gate in 002 (65.1%) and 005 (43.6%), and over the p90 speed cap in 005.
+
+### Time (decision 0002)
+
+From `run3/time-summary.md` (`log-time.mjs --summary`, from `run3/time-log.json` and `run3/run-log.json`):
+
+| Category | Minutes | Entries | Source |
+| --- | ---: | ---: | --- |
+| Artwork preparation | 15 | 1 | Carried over from C063: the owner's Photoshop work, reported in chat |
+| Cue timing | 0 | 0 | No cue or word was set by hand |
+| Motion cleanup | 5 | 1 | Choosing the 10 wipes of plan v2 (option B) after run 2: the owner's estimate, given in chat |
+| Revision | 0 | 0 | |
+| **Total hands-on** | **20** | **2** | |
+
+- **Render wait (16.85 minutes).** Transcription 0.08, the seven fits 0.33, freeze 0.03, export 10.67 and the report 5.74. The command's other steps took 0.29 minutes and are in neither total.
+- **Outside the run log.** The two `--whole-video --reference` reports took 9.38 and 9.41 minutes (`run-stats.json`; peak memory about 1.2 GiB). They are not in the run log, so they are not in the render-wait total.
+- **The stopped runs.** Run 1 has no render wait and 0.27 minutes of other steps. Run 2 has 0.27 minutes of render wait (transcription and the refused fit) and 0.28 minutes of other steps. Each folder has its own `time-summary.md`.
+- **Not counted.** The owner's answers about the C072 fix and the option, and the C072 card's own work, are not counted here. C072 has its own pull request.
+
+There is no pass threshold for time: decision 0002 has no earlier Week 1 production time to compare with.
+
+### Report repeatability
+
+The two `--whole-video --reference` passes are byte-identical in all five report files. Only `run-stats.json`, the wall-clock, differs. Without its `wholeVideo` and `reference` blocks, `motion-report.json` is identical to the produce command's own report in `run3/report/`. `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json` are byte-identical across all three.
+
+### Evidence and hashes
+
+Paths are under `Documents/Animation Studio/pilot-eval-c070/`. SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `week1-full/production-plan.json` (v1, runs 1–2) | `5A9E83F43B1AAA0F1F27C11E0DBCF5139DE51C88387572F64A9869B384A840CE` |
+| `week1-full/production-plan-v2.json` (run 3) | `2AF11AE0286534133EC33285724FCD394C443354DCC513EDCB878D3E7269EF4B` |
+| `week1-full/run1/run-log.json` (`stopped`) | `014873EE4AF56D2E2AD4B54EC9C3230517FE2FBD16EAFC40A7D786FF25BC9EC6` |
+| `week1-full/run1.log` | `FC0C8B40D86D31BFCB8D0AB51EA7C5B915E82DF2D0BF67DD824A71A4D118ADAA` |
+| `week1-full/run2/run-log.json` (`stopped`) | `ADBFB42E687093732260E7B7AA07BCA20116125C07FA4FA0AB13ADC92849D1B6` |
+| `week1-full/run2.log` | `D7B4C10ECE59B56D71660850DB142962D8F6861FA80727CCC6DBFDDB27133475` |
+| `week1-full/run2/words.json` and `run3/words.json` (the same bytes as C063's words) | `774B74F91A7385C6BBC511A5F2C04718F303256067E4515ED43C710C9E23890B` |
+| `week1-full/run2/proposal.json` and `run3/proposal.json` (the same bytes) | `E2A333E0CCF5102D8A4E1A5605FDD483C5F738BAA0C5475F8BDECB8D373445BC` |
+| `week1-full/run3/run-log.json` (`ok`) | `7E76AE02EEFE3C0BB20BCD5CDD18F263069DFF5200C531D6A756A7E5CC11F514` |
+| `week1-full/run3.log` | `7AADD60B932E14281DF8F9C66CEEDFC686379C9DC930310ABEA497800D649953` |
+| `week1-full/run3/week1_full.mp4` | `EB43BCE6AD118A012A3098BB93F2F97FAE7CDDCE95A0EDD79B6FD2CFB250B0F9` |
+| `week1-full/run3/project/project.json` | `D970DE373C61167D2616FAB67AC735709850A8A9C13B140AA11058B5ECEF9660` |
+| `week1-full/run3/scenes.json` | `65910B8D0616D4150F117818F34D4F9BA4B8F430C979951797D4EF414AAAA7A9` |
+| `week1-full/run3/report/motion-report.json` | `F01C2C2D8BFDC1A046597268AAA7C3D0E78400B0E5BED4FFA3F065EAA01DE6BC` |
+| `week1-full/run3/report/motion-report.md` | `5033F982D6028FDC955C9F748A04B9AAB7338DA715CA4BCC6AEE61C743974FDD` |
+| `week1-full/run3/report-whole-{1,2}/motion-report.json` | `3EF576A4A91EE4CDE9ECB9E05ACC2D867D3C1855DBE22BFA5DC6D5A532B67F56` |
+| `week1-full/run3/report-whole-{1,2}/motion-report.md` (the one-page report the owner reads) | `C0DB925AF8A60DB7DFA1308C6FB5A9756FBBECD564CA8DC7514E87F6D77DFC8F` |
+| `contact-sheet.png` (all three reports) | `6C99DA45A9627857FF078513C5C8F148C96C4055DEFE88ACEB17444C5D7F4748` |
+| `flagged-frames.png` (all three) | `9820F34A6E2F9285797D03C7C701F2BDE7B0D4A5531EDB2476B3B3BA2087DA33` |
+| `flagged-frames.json` (all three) | `D4F5381F957B5F2DF3B8925555533E3F870D6CE1FDDAF87B7ADC704C36F9F92E` |
+| `week1-full/run3/time-log.json` (2 entries) | `7646964F71F1A122659805D4BFAB2CA054C6B7588D3D85363CEDE9C7A5F04228` |
+| `week1-full/run3/time-summary.md` | `1733AB4F0B3AE7B874C9952499710FA3AE05FC61CF3F55A2262F467B1F7DC38B` |
+| `probe/fit-density.mjs` / `.out` | `DA1FBD9D0ECD3D02EF55B76F4212BF25F3DC969A5CC9DFDEEC8DDD7D81AEF40F` / `BAF763002EF768B31C7A59094025FCF641BF543F898FA91E087D24336A87BEA3` |
+| `probe/fit-with-reveals.mjs` / `.out` / `candidates.json` | `D1D8036ACE55DBC6A82BBEC8426E39182662DE05BD9B059123F781B2C6B76655` / `21ED81706F2703AF66AC15B0A16FF9A5A00C59582B42F53D8A90E3C502726835` / `D19D1138A59B5DE5D6FC8EA8EC3A95E79D5207AFF6A8FFA389591D7FA0C73076` |
+| `probe/probe-007-layers.mjs` / `.out` (run 1) | `F409AADB63A2698C6765C33F1ACFD3F75A05B7BFE9A571D6C5BF20AEB0ED4ABD` / `1352F40E7E7DE812BBF2E6F279F55544EDAE8C840FB31CA85E7DEE7F0A54A258` |
+
+The run logs' input hashes match the manifest: PSD `F8BB498A…`, narration `673074C2…`, hand `82224226…`.
+
+### Card #143 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| Plan, run log and proposal recorded with hashes; no cue set by hand; no approved-cut input but the report's reference | **Met.** Both plans, all three run logs and the proposal are above. All 21 cue entries across the three runs are phrase cues, with none set by hand, and the approved cut was read only by `--reference` |
+| The cut covers every scene in the manifest; duration within one frame of the narration | **Met.** Scenes 001–007. 2,156 frames against 2,156 |
+| Each scene's graded rows, sync rows, pen waits, report-only rows, final-frame SSIM and reference columns on the scorecard | **Met**, above |
+| Time summary by category and in total, render wait apart, traced to `time-log.json` and `run-log.json` | **Met**, above |
+| Decision record states Pass or Fail, names refusals and failing rows, leaves 0029, 0037 and 0046 unchanged | **Met.** Decision 0049: Fail. It names both refusals and the four failing rows in three scenes |
+| No code, threshold, rule or art changes in this card | **Met.** The tracing fix is C072's own pull request, with decision 0050 |
+
+### Not verified
+
+- **How the video looks.** Nobody has watched it, and the result is the report's.
+- **Export repeatability.** The export was made once, and the report was run twice on it.
+- **The density probe** ran the fit in memory and saved nothing. Run 3 is the evidence that option B fits.
+- **Scenes 001, 002 and 006 have no sync targets**, so their object starts are not graded.
