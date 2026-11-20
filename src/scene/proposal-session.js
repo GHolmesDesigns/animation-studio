@@ -16,7 +16,7 @@ import { StrokeEditor } from './stroke-editor.js';
  * @typedef {{
  *   proposalVersion: 1, status: 'review-required' | 'ready-for-review', approved: false,
  *   source: { file: string, sha256: string, bytes: number, width: number, height: number },
- *   method: { name: string, version: number }, stats: Record<string, number>,
+ *   method: { name: string, version: number }, inkReading?: 'colour', stats: Record<string, number>,
  *   paths: Array<{ id: string, closed: boolean, review: 'required' | 'none', regionIds: string[] }>,
  *   regions: Array<{ id: string, kind: 'junction', reason: string, point: [number, number], radius: number, branches: number, pathIds: string[], message: string }>,
  * }} Proposal

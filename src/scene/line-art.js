@@ -3,7 +3,10 @@
 //
 // Input class: an 8-bit RGB or RGBA bitmap of dark ink strokes on a transparent
 // or light background. A sheet that is mostly solid black still counts when thin
-// strokes sit apart from that solid (decision 0033). The analysis cleans
+// strokes sit apart from that solid (decision 0033). A sheet with no dark ink
+// at all is read again with its strongly coloured strokes as the ink, so a
+// layer drawn only in coloured lines is traced too (decision 0050). A sheet
+// with dark ink is never read by colour. The analysis cleans
 // anti-aliased fringe on large sheets,
 // thins the ink to one-pixel centerlines, prunes spurs, heals short
 // junction–junction bridges, follows strokes into polylines, and marks places
@@ -32,6 +35,11 @@ export const LINE_ART = Object.freeze({
   inkLuminanceMax: 128,
   /** Luminance at or above which an opaque pixel is paper. Between the two is "tone". */
   paperLuminanceMin: 200,
+  /**
+   * Chroma (largest minus smallest of R, G and B) at or above which an opaque
+   * pixel is ink when a sheet has no dark ink and is read by colour (decision 0050).
+   */
+  colourInkChromaMin: 64,
   /** Ink above this share is not thin line art. Solid areas can still pass (decision 0033). */
   maxInkFraction: 0.35,
   /** Ink above this share is a filled sheet even when thin strokes are present. */
@@ -69,6 +77,7 @@ export const LINE_ART = Object.freeze({
  * @typedef {{ id: string, kind: 'junction', reason: 't-junction' | 'crossing', point: [number, number], radius: number, branches: number, pathIds: string[], message: string }} ReviewRegion
  * @typedef {{
  *   ok: true, width: number, height: number, ink: string,
+ *   inkReading?: 'colour',
  *   paths: ProposedPath[], regions: ReviewRegion[],
  *   stats: { inkPixels: number, skeletonPixels: number, strokeWidthPx: number, spursPruned: number, bridgesHealed: number, specksDropped: number, penTravel: number },
  *   tracePenTravel: number,
@@ -555,31 +564,22 @@ export function analyzeLineArt(bitmap, tuning = {}) {
     inkCloseRadius: tuning.inkCloseRadius ?? LINE_ART.inkCloseRadius,
     inkMorphMinPixels: tuning.inkMorphMinPixels ?? LINE_ART.inkMorphMinPixels,
   };
-  const { width, height, channels, data } = bitmap;
+  const { width, height } = bitmap;
   if (width * height > LINE_ART.maxPixels) {
     return refuse('input.too-large', `The image has ${width * height} pixels; at most ${LINE_ART.maxPixels} are supported.`);
   }
   const W = width + 2;
   const H = height + 2;
-  const grid = new Uint8Array(W * H);
-  let ink = 0; let tone = 0; let sr = 0; let sg = 0; let sb = 0; let solid = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const at = (y * width + x) * channels;
-      if (channels === 4 && data[at + 3] < LINE_ART.alphaMin) continue;
-      const r = data[at]; const g = data[at + 1]; const b = data[at + 2];
-      const lum = Math.floor((r * 299 + g * 587 + b * 114) / 1000);
-      if (lum <= LINE_ART.inkLuminanceMax) {
-        grid[(y + 1) * W + x + 1] = 1;
-        ink += 1;
-        if (channels === 3 || data[at + 3] >= 250) { sr += r; sg += g; sb += b; solid += 1; }
-      } else if (lum < LINE_ART.paperLuminanceMin) tone += 1;
-    }
-  }
+  // Dark ink first. A sheet with no dark ink is read again by colour (decision 0050).
+  let reading = readInk(bitmap, W, H, false);
+  const byColour = reading.ink < LINE_ART.minInkPixels;
+  if (byColour) reading = readInk(bitmap, W, H, true);
+  const { grid, tone, sr, sg, sb, solid } = reading;
+  let { ink } = reading;
   const total = width * height;
-  if (ink < LINE_ART.minInkPixels) return refuse('input.no-line-art', 'No ink lines were found: the image has no dark strokes on a transparent or light background.');
+  if (ink < LINE_ART.minInkPixels) return refuse('input.no-line-art', 'No ink lines were found: the image has no dark or strongly coloured strokes on a transparent or light background.');
   if (tone / total > LINE_ART.maxToneFraction || !inkClassIsSupported(grid, W, width, height, ink, total)) {
-    return refuse('input.not-line-art', 'The image is not ink line art: it is shaded or photographic, or it is a solid fill without thin strokes. Dark strokes on a transparent or light background are supported, including large solid-black areas when thin strokes sit apart from the solid.');
+    return refuse('input.not-line-art', 'The image is not ink line art: it is shaded or photographic, or it is a solid fill without thin strokes. Dark strokes on a transparent or light background are supported, including large solid-black areas when thin strokes sit apart from the solid, and strongly coloured strokes on a sheet with no dark ink.');
   }
 
   // Clean anti-aliased fringe on large sheets after the input-class check so
@@ -769,6 +769,7 @@ export function analyzeLineArt(bitmap, tuning = {}) {
     width,
     height,
     ink: `#${hex2(sr / Math.max(1, solid))}${hex2(sg / Math.max(1, solid))}${hex2(sb / Math.max(1, solid))}`,
+    ...(byColour ? { inkReading: /** @type {const} */ ('colour') } : {}),
     paths: ordered.paths.map((p) => ({ id: p.id, points: p.points, closed: p.closed, regionIds: p.regionIds })),
     regions,
     tracePenTravel: ordered.tracePenTravel,
@@ -782,6 +783,34 @@ export function analyzeLineArt(bitmap, tuning = {}) {
       penTravel: ordered.penTravel,
     },
   };
+}
+
+/**
+ * One reading of the sheet into a padded binary ink grid. An opaque pixel is ink
+ * when it is dark; when `byColour` is set, also when it is strongly coloured
+ * (decision 0050). Opaque pixels that are not ink count as tone between the ink
+ * and paper luminances. The colour sums cover fully opaque ink only.
+ * @param {Bitmap} bitmap @param {number} W @param {number} H @param {boolean} byColour
+ */
+function readInk(bitmap, W, H, byColour) {
+  const { width, height, channels, data } = bitmap;
+  const grid = new Uint8Array(W * H);
+  let ink = 0; let tone = 0; let sr = 0; let sg = 0; let sb = 0; let solid = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * channels;
+      if (channels === 4 && data[at + 3] < LINE_ART.alphaMin) continue;
+      const r = data[at]; const g = data[at + 1]; const b = data[at + 2];
+      const lum = Math.floor((r * 299 + g * 587 + b * 114) / 1000);
+      const coloured = byColour && Math.max(r, g, b) - Math.min(r, g, b) >= LINE_ART.colourInkChromaMin;
+      if (lum <= LINE_ART.inkLuminanceMax || coloured) {
+        grid[(y + 1) * W + x + 1] = 1;
+        ink += 1;
+        if (channels === 3 || data[at + 3] >= 250) { sr += r; sg += g; sb += b; solid += 1; }
+      } else if (lum < LINE_ART.paperLuminanceMin) tone += 1;
+    }
+  }
+  return { grid, ink, tone, sr, sg, sb, solid };
 }
 
 /** @param {number} strokeWidthPx */

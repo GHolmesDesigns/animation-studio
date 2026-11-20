@@ -139,6 +139,8 @@ function buildProposal(a, source) {
     approved: false,
     source: { file: SOURCE_FILE, sha256: source.sha256, bytes: source.bytes, width: source.width, height: source.height },
     method: { ...METHOD },
+    // Only a sheet read by colour says so (decision 0050); a dark-ink proposal is unchanged.
+    ...(a.inkReading === 'colour' ? { inkReading: a.inkReading } : {}),
     stats: a.stats,
     paths: a.paths.map((p) => ({ id: p.id, closed: p.closed, review: p.regionIds.length > 0 ? /** @type {const} */ ('required') : /** @type {const} */ ('none'), regionIds: p.regionIds })),
     regions: a.regions,
@@ -216,6 +218,7 @@ export function checkAnalysis(a, width, height) {
   if (typeof a !== 'object' || a === null || a.ok !== true) return 'not an analysis';
   if (a.width !== width || a.height !== height) return 'wrong image size';
   if (typeof a.ink !== 'string' || !HEX.test(a.ink)) return 'bad ink color';
+  if (a.inkReading !== undefined && a.inkReading !== 'colour') return 'bad ink reading';
   if (!Array.isArray(a.paths) || a.paths.length === 0 || a.paths.length > LIMITS.paths) return 'bad path count';
   if (!Array.isArray(a.regions) || a.regions.length > LIMITS.paths) return 'bad region count';
   if (typeof a.stats !== 'object' || a.stats === null || !['inkPixels', 'skeletonPixels', 'strokeWidthPx', 'spursPruned', 'bridgesHealed', 'specksDropped', 'penTravel'].every((k) => isNum(a.stats[k]))) return 'bad statistics';
