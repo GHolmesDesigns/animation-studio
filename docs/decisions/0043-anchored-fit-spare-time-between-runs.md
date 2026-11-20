@@ -185,7 +185,7 @@ Measured by refitting each scene of C070 run 3's saved project in memory (window
 | 001, 002, 003, 004, 005, 007 | equal | 0 and 0 | identical |
 | 006 | 1,278 and 1,278 | **3 → 0** | changed: the three sweeps and the ink |
 
-All seven scenes still fit. The seven pinned cases in `fixtures/anchored-fit/free-pen-timing.json`, `no-anchor-timing.json` and `spare-time-timing.json` match byte for byte.
+All seven scenes still fit. The C067 phrases plan (scenes 003–005, `produce`) gives the same `project.json` (sha256 `031ec7b0…`) and the same MP4 (sha256 `2636aa09…`) on `main` and on this branch. The seven pinned cases in `fixtures/anchored-fit/free-pen-timing.json`, `no-anchor-timing.json` and `spare-time-timing.json` match byte for byte.
 
 ### Test scenes
 
