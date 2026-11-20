@@ -1,6 +1,6 @@
 # Production plan and the produce command
 
-Issues: [C065 - Produce an exported, scored cut from a production plan with one command](https://github.com/GHolmesDesigns/animation-studio/issues/138) · [C067 - Propose each scene's cue and object words from its opening phrase](https://github.com/GHolmesDesigns/animation-studio/issues/140)
+Issues: [C065 - Produce an exported, scored cut from a production plan with one command](https://github.com/GHolmesDesigns/animation-studio/issues/138) · [C067 - Propose each scene's cue and object words from its opening phrase](https://github.com/GHolmesDesigns/animation-studio/issues/140) · [C071 - Start a closing scene that has no narration by rule](https://github.com/GHolmesDesigns/animation-studio/issues/150)
 
 `node scripts/produce.mjs <plan.json> [--out <folder>]` turns a production plan into an exported, scored cut. It joins steps that each had their own script, so a multi-scene cut no longer needs a runner written for its card.
 
@@ -14,7 +14,7 @@ Issues: [C065 - Produce an exported, scored cut from a production plan with one 
 | `assemble` | Assembles the scene in its numbered draw order | `assembleScene`, `remasterScene` |
 | `project` | Creates the project and imports the narration WAV | `ProjectSession` |
 | `words` | Imports the plan's word timings, or transcribes the narration on this machine when the plan names none (`WHISPER_MODEL`, decision 0039) | `importNarrationWords`, `transcribeToFile` |
-| `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), with the plan's own values kept as written. Writes `proposal.json` and prints it as a table. A phrase it cannot place is refused here, before any cue is set | `proposeTimings` |
+| `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), with the plan's own values kept as written, and starts a closing scene with no words by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md). Writes `proposal.json` and prints it as a table. A phrase it cannot place, or a closing scene with no time left, is refused here, before any cue is set | `proposeTimings` |
 | `cues` | Sets each scene's cue from the proposal, in plan order | `setSceneCue` |
 | `objects` | Sets each object's reveal from the plan and its word anchor from the proposal: the plan's objects in plan order, then the scene's other layers in draw order | `setObjectReveal`, `setObjectAnchor` |
 | `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end) | `fitSceneDrawWindow` |
@@ -59,12 +59,12 @@ The plan is JSON, checked in full before anything runs. A field the schema does 
 | `words` | Optional. A word-timings file whose `narrationSha256` matches the WAV. A re-run uses it instead of transcribing again |
 | `hand` | Optional. The hand art the pen draws with |
 | `scenes[].id` | The three-digit scene number, in the order the scenes play |
-| `scenes[].phrase` | The scene's opening words, typed from the script (at least 3). The command finds them in the narration and places the cue by decision 0047 (see below) |
+| `scenes[].phrase` | The scene's opening words, typed from the script (at least 3). The command finds them in the narration and places the cue by decision 0047 (see below). `null` on the last scene marks a closing scene with no words of its own, which starts where the narration's last spoken word ends (decision 0048, see below) |
 | `scenes[].cueWord` | The scene starts at this narration word's start (an index into the project's words, `[MUSIC]` markers included; a marker is refused) |
 | `scenes[].cueTicks` | The scene starts at this tick, **set by hand**. The command's output and `run-log.json` mark every such cue, so a reader can see which timings did not come from the narration |
 | `scenes[].objects` | Per layer, by its name: `word` (the anchor word index, as `anchor-object.mjs` uses it, or `null` to keep the object untied to any word), `reveal` (`draw`, `wipe`, `fade` or `pop`, with a `direction` for a wipe) and `character` (true for the character's parts) |
 
-Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase`. An object with no `word` in the plan, named in `objects` or not, takes the scene's opening word (decision 0047); one not named is drawn.
+Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase` (`"phrase": null` counts as one). An object with no `word` in the plan, named in `objects` or not, takes the scene's opening word (decision 0047); one not named is drawn.
 
 ## Proposed cues and object words (decision 0047)
 
@@ -85,7 +85,7 @@ The opening word is the phrase's first word, or the plan's `cueWord`, or for a `
 
 The refusal names the scene and lists the three best-scoring positions by word index and text, with how many words were in place. Every refused phrase in the plan is reported in one run.
 
-`proposal.json` is the same bytes for the same plan and words. Per scene it records the cue (`ticks`, `frame`, `set`, `step`: `first-scene`, `lead`, `previous-end`, `cueWord` or `cueTicks`, `setByHand`, and for a rule cue the opening word's start and the previous word's end), the matched phrase with its word indexes, the opening word, and each object in draw order with its word, text, start frame and `set`. The command prints it like this:
+`proposal.json` is the same bytes for the same plan and words. Per scene it records the cue (`ticks`, `frame`, `set`, `step`: `first-scene`, `lead`, `previous-end`, `after-narration`, `cueWord` or `cueTicks`, `setByHand`, and for a rule cue the opening word's start and the previous word's end; a closing scene has only the previous word's end), the matched phrase with its word indexes, the opening word, and each object in draw order with its word, text, start frame and `set`. The command prints it like this:
 
 ```
 Proposed cues and object words (decision 0047; values in the plan win):
@@ -96,6 +96,23 @@ Proposed cues and object words (decision 0047; values in the plan win):
 ```
 
 A line under the table lists, per scene, the objects whose word the plan set.
+
+## A closing scene with no words (decision 0048)
+
+A video can end on a scene that has no narration of its own, such as Week 1's scene 007, which plays over the music after the last sentence. The plan marks it with `"phrase": null`:
+
+```json
+{ "id": "007", "phrase": null }
+```
+
+- **Only last.** Only the plan's last scene can have `"phrase": null`, and never the first scene, which starts at 0. Anywhere else the plan is refused before anything runs (`plan.no-words-position`). A scene that gives no cue form at all is still refused (`plan.cue-form`), so a forgotten phrase never becomes a scene with no words.
+- **Its start.** It starts where the narration's last spoken word ends, skipping `[MUSIC]` markers, rounded down to a whole frame. This is cue E's "never before the previous spoken word ends", with no opening word to lead. The proposal marks it `"set": "rule"`, `"step": "after-narration"`, `"setByHand": false`, with the word's end as `previousEndFrame`; the table prints it as "rule: after the last spoken word (no words)".
+- **Its objects** are untied, since the scene has no opening word, and the proposal notes "untied: the scene has no words of its own". A `word` set in the plan is used as written.
+- **Refusals**, at the `propose` step, before any cue is set: the start is at or before the previous scene's cue (`cue.no-words-order`); the last word ends at or after the narration's end, leaving no time (`cue.no-words-no-time`); or the narration has no spoken word (`cue.no-words-no-speech`).
+
+The scene is then fitted like any last scene, into the window from its cue to the narration's end. The motion report grades it like any scene with no word anchors: the Wave 3 pacing rows gate, because decision 0045's report-only rows apply only to anchored scenes.
+
+With the full Week 1 words (C063), phrases for 001–006 and `"phrase": null` for 007 give cues 0 / 402 / 738 / 1095 / 1415 / 1686 / 1899, none set by hand.
 
 ## Output folder
 

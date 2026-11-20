@@ -12,7 +12,8 @@
 // proposal.json and printed as a table before anything is set; a cueWord,
 // cueTicks or word in the plan is used as written. A scene cue given as
 // cueTicks is set by hand, not from the narration, and is marked so in the
-// output and the run log.
+// output and the run log. A last scene with "phrase": null has no words of its
+// own and starts where the narration's last spoken word ends (decision 0048).
 //
 // Word timings come from the plan's `words` file when it names one, otherwise
 // the narration is transcribed on this machine (WHISPER_MODEL, decision 0039).
