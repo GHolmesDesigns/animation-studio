@@ -818,7 +818,7 @@ function writeInkFillScene(parent, opts) {
   return remasterScene(imported.scene, 'scn_obj', 'Object');
 }
 
-test('paced fit finishes inside the 30–65% band and holds the finished picture', () => {
+test('paced fit finishes inside the 30–80% band and holds the finished picture', () => {
   const scene = fixtureScene();
   const created = createProject('prj_paced', 'Paced', [{ scene }]);
   assert.equal(created.ok, true, JSON.stringify(created.errors));
@@ -1021,7 +1021,7 @@ test('preview and export share one raw frame hash on a paced fixture scene', () 
   }
 });
 
-test('pacedDrawingBudget refuses above the 65% ceiling and slows to the 30% floor', async () => {
+test('pacedDrawingBudget refuses above the 80% ceiling and slows to the 30% floor', async () => {
   const { pacedDrawingBudget } = await import('./draw-duration.js');
   const window = 1000;
   const floor = pacedDrawingBudget(window, 100);
@@ -1029,6 +1029,23 @@ test('pacedDrawingBudget refuses above the 65% ceiling and slows to the 30% floo
   if (floor.ok) assert.equal(floor.drawingTicks, Math.ceil(PACED_DRAWING_SHARE_MIN * window));
   const refuse = pacedDrawingBudget(window, Math.floor(PACED_DRAWING_SHARE_MAX * window) + 1);
   assert.equal(refuse.ok, false);
+});
+
+test('a fit between 65% and 80% of the window succeeds', async () => {
+  const { pacedDrawingBudget } = await import('./draw-duration.js');
+  const window = 10_000;
+  const minimum = Math.floor(0.65 * window) + 1;
+  assert.ok(minimum < Math.floor(0.80 * window));
+  const result = pacedDrawingBudget(window, minimum);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  if (result.ok) assert.equal(result.drawingTicks, minimum);
+});
+
+test('a fit over 80% of the window is refused', async () => {
+  const { pacedDrawingBudget } = await import('./draw-duration.js');
+  const window = 10_000;
+  const result = pacedDrawingBudget(window, Math.floor(0.80 * window) + 1);
+  assert.equal(result.ok, false);
 });
 
 /**
@@ -1477,7 +1494,7 @@ test('the shared wipe interval is the longest wipe, and each object keeps its ow
   }
 });
 
-test('ink longer than 65% of the window is refused and fill dabs are not what the message names', () => {
+test('ink longer than 80% of the window is refused and fill dabs are not what the message names', () => {
   const dir = mkdtempSync(join(tmpdir(), 'paced-ink-refuse-'));
   try {
     const scene = writeInkDabsScene(dir, {
@@ -1492,6 +1509,7 @@ test('ink longer than 65% of the window is refused and fill dabs are not what th
     const fitted = fitSceneDrawWindow(created.project, 'scn_dabs', 60 * TICKS_PER_FRAME);
     assert.equal(fitted.ok, false);
     assert.equal(fitted.errors[0].code, 'duration.too-dense');
+    assert.match(fitted.errors[0].message, /within 80% of the window/);
     assert.match(fitted.errors[0].message, /lyr_obj/);
     const named = /([\d.]+) px needs/.exec(fitted.errors[0].message);
     assert.ok(named);

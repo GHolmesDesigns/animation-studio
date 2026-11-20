@@ -6,7 +6,7 @@
 // of the object's drawing ticks; near-white fills and paths that uncover no
 // new visible pixels take none. The compressed fit scales lifts with the
 // window and may shrink them to zero. The paced fit keeps a tip-speed ceiling,
-// real lifts between contours, a 30–65% drawing band, and a finished-picture
+// real lifts between contours, a 30–80% drawing band, and a finished-picture
 // hold. Its minimum is ink and shading only: a fill sweep adds neither travel
 // nor a lift, and the 25% fill cap spends only time left after that minimum.
 // Hops of at most 150 px lift for one frame; longer moves keep two (C048).

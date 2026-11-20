@@ -786,7 +786,7 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
 /**
  * Pack a scene's objects into a drawing window.
  * - `paced` (default): tip-speed ceiling on ink, real lifts between contours,
- *   fills only from spare time, one shared wipe interval, a 30–65% pen band,
+ *   fills only from spare time, one shared wipe interval, a 30–80% pen band,
  *   then hold the finished picture (decisions 0024 C036 and 0031 C043).
  * - `compressed`: decision 0024 §3 pack that fills the whole window.
  * Omitting the window uses the gap from this scene's cue to the next scene's
@@ -1177,7 +1177,7 @@ function pacedTooDense(drawInputs, wallSlots, availableTicks, minimumTicks, reas
     .join('; ');
   const lead = reason === 'hold'
     ? `Too dense to leave 2 s of hold after the pen and one wipe interval (${availableSeconds.toFixed(2)} s available for the pen)`
-    : `Too dense to fit at the pace ceiling within 65% of the window (${availableSeconds.toFixed(2)} s available for drawing)`;
+    : `Too dense to fit at the pace ceiling within ${Math.round(PACED_DRAWING_SHARE_MAX * 100)}% of the window (${availableSeconds.toFixed(2)} s available for drawing)`;
   return {
     ok: false,
     errors: [{
