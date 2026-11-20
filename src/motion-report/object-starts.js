@@ -218,6 +218,11 @@ export function objectHandMask(rgb, width, height) {
  * `reason: 'pen-wait'`, drift still shown (decision 0045). Wipes, fades and
  * pops take no pen turn and are absent from `penBusy`, so they grade as before.
  *
+ * `wholeVideo` (decision 0052) does not read `targets`. Every object with a
+ * word anchor is gated against that word. An object with no word reads
+ * "not tied to a word" and is not graded. Approved starts stay unset. Omit
+ * `wholeVideo` and `targets` decides who is gated, as before.
+ *
  * @param {ReadonlyArray<ObjectVideoStart>} videoStarts
  * @param {ReadonlyArray<{
  *   layerId?: string,
@@ -233,6 +238,7 @@ export function objectHandMask(rgb, width, height) {
  *   wordAnchors?: ReadonlyArray<import('./word-anchors.js').WordAnchor> | null,
  *   wordAnchorsUnavailable?: string,
  *   penBusy?: ReadonlyMap<string, import('./pen-waits.js').PenBusyAtWord> | null,
+ *   wholeVideo?: boolean,
  * }} opts `wordAnchors` are matched to objects by layer id. When it is null or
  *   omitted, every gated object is missing its word; `wordAnchorsUnavailable`
  *   says why (for example, no project was supplied). `penBusy`, by layer id, is
@@ -242,6 +248,7 @@ export function objectHandMask(rgb, width, height) {
  */
 export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
   const gateFrames = opts.gateFrames ?? OBJECT_START_GATE_FRAMES;
+  const wholeVideo = opts.wholeVideo === true;
   const timelineByName = new Map(
     (timelineObjects ?? []).map((o) => [o.name, o]),
   );
@@ -253,7 +260,8 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
   /** @type {ObjectStartRow[]} */
   const rows = [];
   for (const video of videoStarts) {
-    const target = targetByName.get(video.name);
+    // A whole video does not consult the excerpt table (decision 0052).
+    const target = wholeVideo ? undefined : targetByName.get(video.name);
     const timeline = timelineById.get(video.layerId) ?? timelineByName.get(video.name);
     const timelineAbs = timeline
       ? opts.sceneNarrationStart + timeline.startFrame
@@ -290,11 +298,21 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
       continue;
     }
 
-    if (target?.gated !== true) {
+    if (!wholeVideo && target?.gated !== true) {
       rows.push({
         ...row,
         reason: target ? 'not-gated' : 'no-sync-target',
         note: target?.ungatedReason ?? (target ? 'not gated' : 'no sync target'),
+      });
+      continue;
+    }
+
+    if (wholeVideo && !hasWordTie(video, opts.wordAnchors)) {
+      rows.push({
+        ...row,
+        result: 'na',
+        reason: 'not-tied',
+        note: 'not tied to a word',
       });
       continue;
     }
@@ -366,6 +384,20 @@ export function scoreObjectStarts(videoStarts, targets, timelineObjects, opts) {
     return a.name.localeCompare(b.name) || a.layerId.localeCompare(b.layerId);
   });
   return rows;
+}
+
+/**
+ * Whether the object has a word anchor at all. A whole video gates those
+ * objects and reads every other object as not tied to a word (decision 0052).
+ * A tie that does not resolve to one word still fails later; this only
+ * separates "no word" from "a word the report cannot use".
+ *
+ * @param {ObjectVideoStart} video
+ * @param {ReadonlyArray<import('./word-anchors.js').WordAnchor> | null | undefined} anchors
+ */
+function hasWordTie(video, anchors) {
+  if (!anchors) return false;
+  return anchors.some((anchor) => anchor.layerId === video.layerId);
 }
 
 /** @param {number} frames A frame count with its sign: +35, -8, 0. */

@@ -22,12 +22,18 @@
 // its start, when it is within 45 frames (1.5 s, C069). A scene with no page clear
 // of its own is measured from its own start, not from another scene's blank page.
 //
-// --whole-video (C069) checks a video of any number of scenes as a whole, beside
-// the scene results and changing none of them: it starts at frame 0, it runs as
-// long as the project's narration to within one frame, every project scene is in
-// the starts and every scene in the starts is in the project, every scene has
-// its still, and every final frame is at SSIM 0.95 or more. It needs --project
-// and --stills. A scene with no still is named instead of refusing the run.
+// --whole-video (C069, C075) checks a video of any number of scenes as a whole,
+// beside the scene results. The six checks (it starts at frame 0, it runs as
+// long as the project's narration to within one frame, every project scene is
+// in the starts and every scene in the starts is in the project, every scene
+// has its still, and every final frame is at SSIM 0.95 or more) change none of
+// the scene rows. It also grades every object tied to a narration word, in
+// every scene, against that word's start (decision 0041, 15 frames). A drawing
+// that waited for the pen is listed and not graded (decision 0045). An object
+// with no word reads "not tied to a word". The excerpt's approved-start table
+// is not used, so those columns are left off. It needs --project and --stills.
+// A scene with no still is named instead of refusing the run. A run without
+// --whole-video scores object starts from the excerpt table, as before.
 //
 // --reference <approved.mp4> (C069) puts an approved cut beside the video. It is
 // read only and never sets a result. The report finds the reference's scene

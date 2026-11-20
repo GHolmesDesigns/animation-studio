@@ -22,7 +22,7 @@ import {
   blanksFromSamples, measureObjectStartsFromVideo, pushBlankSample,
 } from './measure-object-video.js';
 import { latestObjectStartFrame, scoreObjectStarts } from './object-starts.js';
-import { SYNC_POLICY, syncTargetsForScene } from './sync-targets.js';
+import { SYNC_POLICY, WHOLE_VIDEO_SYNC_POLICY, syncTargetsForScene } from './sync-targets.js';
 import { wordAnchorsFromCues } from './word-anchors.js';
 import { analyzePenBusy, anchoredGrading, penWaitsFromRows } from './pen-waits.js';
 import { createReferenceTracker, summarizeReference } from './reference.js';
@@ -421,6 +421,9 @@ export async function runMotionReport(input) {
             wordAnchorsUnavailable,
             // Only an anchored scene whose pen-busy test ran can exempt a wait.
             penBusy: penBusy?.ok ? penBusy.byLayer : null,
+            // Decision 0052: a whole video grades every word-anchored object
+            // and does not read the excerpt table.
+            wholeVideo: input.wholeVideo === true,
           },
         ),
       );
@@ -735,7 +738,9 @@ export async function runMotionReport(input) {
     blankRuns: reportedBlanks,
     // Only reports that scored object starts say how: the gate target and the
     // reference-only comparison (decision 0041).
-    ...(objectStartRowsByScene.size > 0 ? { objectStartPolicy: SYNC_POLICY } : {}),
+    ...(objectStartRowsByScene.size > 0 ? {
+      objectStartPolicy: input.wholeVideo === true ? WHOLE_VIDEO_SYNC_POLICY : SYNC_POLICY,
+    } : {}),
     scenes: sceneReports.map((s) => ({
       id: s.id,
       startFrame: s.startFrame,

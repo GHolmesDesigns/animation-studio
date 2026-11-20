@@ -97,6 +97,17 @@ export const SYNC_POLICY = Object.freeze({
 });
 
 /**
+ * How a `--whole-video` run scores object starts (decision 0052). The gate is
+ * decision 0041's 15-frame comparison with the selected word. The excerpt
+ * table is not used, so there is no approved-start reference comparison.
+ */
+export const WHOLE_VIDEO_SYNC_POLICY = Object.freeze({
+  decision: '0041',
+  gate: SYNC_POLICY.gate,
+  excerptTable: 'not used',
+});
+
+/**
  * @param {string} sceneId
  * @returns {readonly SyncTarget[]}
  */

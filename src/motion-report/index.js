@@ -33,6 +33,7 @@ export {
 } from './object-starts.js';
 export {
   syncTargetsForScene, SYNC_POLICY, SYNC_TARGETS_BY_SCENE, SYNC_GATE_FRAMES,
+  WHOLE_VIDEO_SYNC_POLICY,
 } from './sync-targets.js';
 export { wordAnchorsFromCues } from './word-anchors.js';
 export {

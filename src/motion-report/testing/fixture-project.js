@@ -38,24 +38,29 @@ export function readFixtureFlags(inputDir) {
  *   characterCueTicks?: number,
  *   propGapTicks?: number,
  *   sceneCueTicks?: number,
+ *   sceneId?: string,
  * }} options `anchors` are word indexes. `words: false` saves a project with no
  *   narration at all (nothing can be anchored). `characterCueTicks` is where
  *   Character starts in the scene (Prop follows it); the default is 0.
  *   `propGapTicks` is the pen's lift between Character and Prop; the default 0
  *   makes the fixture's 300 px jump with no lift, which fails the jump row, and
  *   40 (two frames) clears it. `sceneCueTicks` puts the scene at that tick on the narration clock; the
- *   default is 0.
+ *   default is 0. `sceneId` is the id in the scene-starts file. The default
+ *   `scene` is the excerpt-table fixture. Any other id is saved as `scn_<id>`,
+ *   which the report pairs with that starts-file id and which is not in the
+ *   excerpt table.
  * @returns {string} The project folder.
  */
 export function saveFixtureProject(options) {
   const {
     inputDir, workDir, anchors = { character: null, prop: null }, words = true,
-    characterCueTicks = 0, propGapTicks = 0, sceneCueTicks = 0,
+    characterCueTicks = 0, propGapTicks = 0, sceneCueTicks = 0, sceneId = 'scene',
   } = options;
+  const projectSceneId = sceneId === 'scene' ? 'scene' : `scn_${sceneId}`;
   mkdirSync(workDir, { recursive: true });
   const imported = importPreparedScene(join(inputDir, 'scene'));
   if (!imported.ok) throw new Error(JSON.stringify(imported.errors));
-  const scene = remasterScene(imported.scene, 'scene', 'Scene');
+  const scene = remasterScene(imported.scene, projectSceneId, 'Scene');
   const projectDir = join(workDir, 'project');
 
   if (!words) {
@@ -118,7 +123,7 @@ export function saveFixtureProject(options) {
     ['lyr_prop', anchors.prop],
   ]) {
     if (wordIndex === null) continue;
-    const tied = session.setObjectAnchor('scene', layerId, wordIndex);
+    const tied = session.setObjectAnchor(projectSceneId, layerId, wordIndex);
     if (!tied.ok) throw new Error(JSON.stringify(tied.errors));
   }
   const saved = session.save(projectDir);

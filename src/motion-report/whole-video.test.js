@@ -59,18 +59,44 @@ test('a whole three-scene video passes when every scene is in the starts, the pr
   assert.ok(whole.stats.wallClockMs > 0 && whole.stats.peakRssBytes > 0);
   assert.ok(readFileSync(join(dir, 'whole', 'run-stats.json'), 'utf8').includes('peakRssBytes'));
 
-  // Without --whole-video the report is the same, without the block.
+  // The six checks add a block and do not change scene gates or measurements.
+  // Object-start rows do change (decision 0052): this project ties no object
+  // to a word, so each one reads "not tied to a word" and the excerpt's
+  // approved-start columns are absent. Without the flag those rows stay
+  // "no sync target" and the columns stay.
   const plain = await runMotionReport({ ...base, outDir: join(dir, 'plain') });
   assert.equal(plain.ok, true);
   const plainJson = JSON.parse(readFileSync(join(dir, 'plain', 'motion-report.json'), 'utf8'));
   assert.equal('wholeVideo' in plainJson, false);
-  const { wholeVideo, ...rest } = JSON.parse(readFileSync(join(dir, 'whole', 'motion-report.json'), 'utf8'));
+  const { wholeVideo, objectStartPolicy, scenes, ...rest } = JSON.parse(readFileSync(join(dir, 'whole', 'motion-report.json'), 'utf8'));
+  const { objectStartPolicy: plainPolicy, scenes: plainScenes, ...plainRest } = plainJson;
   assert.ok(wholeVideo);
-  assert.deepEqual(rest, plainJson);
+  assert.equal(objectStartPolicy.excerptTable, 'not used');
+  assert.equal(objectStartPolicy.gate.gateFrames, 15);
+  assert.equal(plainPolicy.reference.gated, false);
+  assert.deepEqual(rest, plainRest);
+  const dropStarts = (/** @type {any[]} */ list) => list.map(({ objectStarts, ...scene }) => scene);
+  assert.deepEqual(dropStarts(scenes), dropStarts(plainScenes));
+  for (const scene of scenes) {
+    assert.ok(scene.objectStarts.length > 0, scene.id);
+    for (const row of scene.objectStarts) {
+      assert.equal(row.reason, 'not-tied', `${scene.id} ${row.name}`);
+      assert.equal(row.note, 'not tied to a word');
+      assert.equal(row.result, 'na');
+      assert.equal(row.approvedStartFrame, null);
+    }
+  }
+  for (const scene of plainScenes) {
+    for (const row of scene.objectStarts) assert.equal(row.reason, 'no-sync-target', `${scene.id} ${row.name}`);
+  }
   const md = readFileSync(join(dir, 'whole', 'motion-report.md'), 'utf8');
+  const plainMd = readFileSync(join(dir, 'plain', 'motion-report.md'), 'utf8');
   const section = md.slice(md.indexOf('## Whole video'), md.indexOf('## Scene 001'));
   assert.match(section, /^## Whole video\n\nResult: Pass\./);
-  assert.equal(md.replace(section, ''), readFileSync(join(dir, 'plain', 'motion-report.md'), 'utf8'));
+  assert.match(md, /not tied to a word/);
+  assert.doesNotMatch(md, /Approved start \(reference\)/);
+  assert.match(plainMd, /Approved start \(reference\)/);
+  assert.doesNotMatch(plainMd, /not tied to a word/);
   assert.throws(() => readFileSync(join(dir, 'plain', 'run-stats.json')), /ENOENT/);
 });
 
