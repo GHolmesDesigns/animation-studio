@@ -152,3 +152,45 @@ Unchanged and recorded as a known limit (answer 3). After the change none of the
 Verified on this branch: the new tests fail on the `origin/main` source and pass on the branch; the seven pinned cases and the new fixture match; the fit-only runner gives the table above; `npm run qa` and `npm run check:version-bump` pass locally.
 
 Not verified, and left to the C055 re-run ([#111](https://github.com/GHolmesDesigns/animation-studio/issues/111)): the export, the motion report, the SSIM gate and the object-start report. The counts above come from the timeline function the motion report's jump check uses, not from the motion report itself. Decision 0031 says the final frame is unchanged when fills take no ticks; nothing was rendered here to show it.
+
+## Addendum — Lifts for fill sweeps that take pen time (C074)
+
+C074 ([#157](https://github.com/GHolmesDesigns/animation-studio/issues/157)) closes the jump that C070 run 3 left in scene 006 ([0049](0049-c070-week1-full-production-result.md)). It changes no gate, pace ceiling, short-hop floor or fill cap.
+
+### What the evidence showed
+
+The card expected scene 006's fill sweeps to take zero ticks. They did not: on `main` the three sweeps in the jumps took 16, 1 and 1 ticks, each straight after the last stroke (342, 473 and 251 px away, gap 0). A sweep that takes ticks is a pen stroke to the jump gate, and the paced fit reserved no lift before it. A sweep that takes no ticks is not a pen stroke, so the gate never sees its move.
+
+The first attempt followed the card's wording: count a lift for every move over 150 px into, between or out of fill sweeps in the pen minimum. It was measured on C070 run 3's saved project and **rejected**. The minimum grew by hundreds of ticks in scenes 001 and 002 (scene 001's drawing went from 3,209 to 4,129 ticks) because those scenes hold hundreds of zero-tick sweeps, and scenes 003 and 007 were refused as `duration.too-dense`. Those lifts protect no visible move.
+
+### What was built
+
+The lifts are paid for in `schedulePacedDrawing` (`src/project/draw-duration.js`), after the spare time is shared out, and only for sweeps that take pen time:
+
+- The pen minimum, the minimum of each run and every refusal are unchanged, so no fit that was accepted is now refused.
+- Every move of more than 150 px into, between or out of a sweep that takes pen time gets `PACED_MIN_LIFT_TICKS`, never less than the lift the gap already had. Moves of 150 px or less add nothing.
+- The lifts come out of the time those sweeps were given. The pen time of the scene or run, and so every start, wait and pause, stays as it was.
+- If the sweeps' time cannot pay the lifts and leave a tick for each sweep, the last sweeps give up their time and take none, as with no spare time. What the sweeps do not use goes to the contour strokes, which only slow down.
+- Both the unanchored fit and each run of the anchored fit use `schedulePacedDrawing`, so both are covered.
+
+### Every case whose ticks change
+
+- **Fits where sweeps over 150 px from the pen or from each other received spare ticks.** Their sweeps take fewer ticks (often none), the ink may take a few ticks more, and sweeps that remain have a lift of at least 2 frames before them. Nothing else moves.
+- **Fits where every sweep move is 150 px or less, or where no sweep takes pen time:** byte-identical.
+
+Measured by refitting each scene of C070 run 3's saved project in memory (window: cue to next cue; the last scene to the narration's end), on `main` and on this branch:
+
+| Scene | Drawing ticks | Jumps over 150 px with a lift under 2 frames | Timing and cues |
+| --- | --- | --- | --- |
+| 001, 002, 003, 004, 005, 007 | equal | 0 and 0 | identical |
+| 006 | 1,278 and 1,278 | **3 → 0** | changed: the three sweeps and the ink |
+
+All seven scenes still fit. The seven pinned cases in `fixtures/anchored-fit/free-pen-timing.json`, `no-anchor-timing.json` and `spare-time-timing.json` match byte for byte.
+
+### Test scenes
+
+`fillSweepScene` (`src/project/testing/fill-sweep-scenes.js`) gained `sweeps: 'near' | 'distant'`. `near` is the default and places the sweeps in one back-and-forth pass, which keeps `spare-time-timing.json` as it was. `distant` is the layout C060's comments describe, about 200 px between sweeps, and is what the new anchored test uses.
+
+### What was and was not verified
+
+Verified: the three new tests fail on the `main` source and pass here; `npm run qa` passes; the in-memory refit above. Not verified: a new export or motion report of Week 1. Re-running Week 1 is C077 ([#160](https://github.com/GHolmesDesigns/animation-studio/issues/160)).

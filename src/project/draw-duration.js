@@ -500,6 +500,109 @@ function pacedSpareTicks(strokes, strokeMins, extra) {
 }
 
 /**
+ * Lift a move into, between or out of fill sweeps needs. Over
+ * PACED_SHORT_HOP_PX it keeps PACED_MIN_LIFT_TICKS, the lift the jump gate asks
+ * for (C074). Shorter moves, and moves with an unknown end, need none.
+ * @param {StrokeShareInput} from
+ * @param {StrokeShareInput} to
+ */
+function fillMoveLiftTicks(from, to) {
+  if (!from.end || !to.start) return 0;
+  return pointDistance(from.end, to.start) > PACED_SHORT_HOP_PX ? PACED_MIN_LIFT_TICKS : 0;
+}
+
+/**
+ * The lifts a paced sequence holds once the fill sweeps in `drawn` take pen
+ * time. A sweep with no time is not a pen stroke, so it needs none. Every move
+ * of more than PACED_SHORT_HOP_PX into, between or out of the drawn sweeps
+ * keeps PACED_MIN_LIFT_TICKS, never less than the lift the gap already has.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @param {ReadonlyArray<number>} liftMins
+ * @param {ReadonlySet<number>} drawn
+ * @returns {{ liftTicks: number[], added: number }}
+ */
+function liftsWithDrawnFills(strokes, liftMins, drawn) {
+  const liftTicks = liftMins.slice();
+  let added = 0;
+  let previous = -1;
+  for (let i = 0; i < strokes.length; i += 1) {
+    if (strokes[i].zeroTime) continue;
+    const isFill = strokes[i].pass === 'fill';
+    if (isFill && !drawn.has(i)) continue;
+    if (previous >= 0 && (isFill || strokes[previous].pass === 'fill')) {
+      const need = fillMoveLiftTicks(strokes[previous], strokes[i]);
+      if (need > liftTicks[i - 1]) {
+        added += need - liftTicks[i - 1];
+        liftTicks[i - 1] = need;
+      }
+    }
+    previous = i;
+  }
+  return { liftTicks, added };
+}
+
+/**
+ * Pay for the lifts of the fill sweeps that took pen time (C074). The lifts come
+ * out of the time the fills were given, so the scene's pen time and the minimum
+ * stay as they were. When the fills' time cannot cover the lifts and a tick for
+ * each sweep, the last sweeps give up their time (they are drawn at no cost, as
+ * with no spare), and what the fills do not use goes to the contour strokes.
+ * Moves of 150 px or less add nothing, so a fit whose sweeps sit close together
+ * is unchanged.
+ * @param {ReadonlyArray<StrokeShareInput>} strokes
+ * @param {ReadonlyArray<number>} liftMins
+ * @param {ReadonlyArray<number>} extras spare ticks per stroke from `pacedSpareTicks`
+ * @returns {{ extras: number[], liftTicks: number[] }}
+ */
+function payFillLifts(strokes, liftMins, extras) {
+  const n = strokes.length;
+  const drawn = [];
+  const contourIdx = [];
+  for (let i = 0; i < n; i += 1) {
+    if (strokes[i].zeroTime) continue;
+    if (strokes[i].pass === 'fill') {
+      if (extras[i] > 0) drawn.push(i);
+    } else contourIdx.push(i);
+  }
+  if (drawn.length === 0 || contourIdx.length === 0) {
+    return { extras: extras.slice(), liftTicks: liftMins.slice() };
+  }
+  const fillBudget = drawn.reduce((sum, i) => sum + extras[i], 0);
+  if (liftsWithDrawnFills(strokes, liftMins, new Set(drawn)).added === 0) {
+    return { extras: extras.slice(), liftTicks: liftMins.slice() };
+  }
+  let live = drawn.slice();
+  /** @type {number[]} */
+  let parts = [];
+  /** @type {number[]} */
+  let liftTicks = liftMins.slice();
+  let available = fillBudget;
+  while (live.length > 0) {
+    const lifts = liftsWithDrawnFills(strokes, liftMins, new Set(live));
+    liftTicks = lifts.liftTicks;
+    available = fillBudget - lifts.added;
+    if (available < live.length) {
+      live = live.slice(0, -1);
+      continue;
+    }
+    parts = apportion(live.map((i) => strokes[i].lengthPx), available);
+    const alive = live.filter((_, k) => parts[k] > 0);
+    if (alive.length === live.length) break;
+    live = alive;
+  }
+  const next = extras.slice();
+  for (const i of drawn) next[i] = 0;
+  if (live.length > 0) {
+    live.forEach((i, k) => { next[i] = parts[k]; });
+  } else {
+    liftTicks = liftMins.slice();
+    const give = apportion(contourIdx.map((i) => strokes[i].lengthPx), fillBudget);
+    contourIdx.forEach((i, k) => { next[i] += give[k]; });
+  }
+  return { extras: next, liftTicks };
+}
+
+/**
  * Per-object contour length and seconds needed at the pace ceiling (including
  * the lift that precedes the object's first contour when it follows another).
  * Fill sweeps are omitted: they do not raise the paced minimum.
@@ -558,12 +661,16 @@ export function schedulePacedDrawing(strokes, durationTicks) {
   }
 
   const extra = durationTicks - minimumTicks;
-  const extras = pacedSpareTicks(strokes, strokeMins, extra);
+  const paid = payFillLifts(strokes, liftMins, pacedSpareTicks(strokes, strokeMins, extra));
+  const extras = paid.extras;
+  const lifts = paid.liftTicks;
+  const addedLifts = lifts.reduce((sum, ticks) => sum + ticks, 0)
+    - liftMins.reduce((sum, ticks) => sum + ticks, 0);
   const strokeTicks = strokeMins.map((min, i) => min + extras[i]);
   // No live contour or fill: keep zero-time spans and park leftover ticks on
   // the last stroke so the sequence still ends on the budget.
   const assigned = extras.reduce((sum, ticks) => sum + ticks, 0);
-  let leftover = extra - assigned;
+  let leftover = extra - assigned - addedLifts;
 
   /** @type {Array<{ startTicks: number, endTicks: number }>} */
   const spans = [];
@@ -573,14 +680,14 @@ export function schedulePacedDrawing(strokes, durationTicks) {
     const endTicks = cursor + strokeTicks[i];
     spans.push({ startTicks, endTicks });
     cursor = endTicks;
-    if (i < n - 1) cursor += liftMins[i];
+    if (i < n - 1) cursor += lifts[i];
   }
   if (leftover > 0 && spans.length > 0) {
     const last = spans[spans.length - 1];
     last.endTicks += leftover;
     cursor += leftover;
   }
-  return { ok: true, spans, liftTicks: liftMins };
+  return { ok: true, spans, liftTicks: lifts };
 }
 
 /**
