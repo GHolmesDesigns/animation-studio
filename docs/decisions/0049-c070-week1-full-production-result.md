@@ -57,7 +57,7 @@ The produce command ran three times on 2026-11-20. The numbers, hashes and file 
 5. **Time (decision 0002).** Time has no pass threshold here, because no earlier Week 1 production time was recorded.
    - **Render wait.** The produce command measured 16.85 minutes: export 10.67, report 5.74, the fits 0.33, transcription 0.08, freeze 0.03.
    - **The two reference reports** took 9.38 and 9.41 minutes outside the produce command. They are not in the run log, so they are not in that total.
-   - **Hands-on time** is in `run3/time-log.json`. Artwork preparation is 15 minutes, carried over from C063. The owner's minutes for choosing option B are entered as motion cleanup. The total is on the scorecard.
+   - **Hands-on time** is in `run3/time-log.json`: **20 minutes**. Artwork preparation is 15, carried over from C063. Motion cleanup is 5, the owner's estimate for choosing option B. Cue timing and revision are 0, since no cue or word was set by hand.
 6. **Nothing was tuned in C070.** No code, threshold, rule or art changed in this card. The one code change, tracing coloured lines, is C072's, with its own decision record (0050). Decisions 0002, 0029, 0037 and 0046 are not changed.
 
 ## Consequences

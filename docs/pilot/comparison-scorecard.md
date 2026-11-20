@@ -913,9 +913,9 @@ From `run3/time-summary.md` (`log-time.mjs --summary`, from `run3/time-log.json`
 | --- | ---: | ---: | --- |
 | Artwork preparation | 15 | 1 | Carried over from C063: the owner's Photoshop work, reported in chat |
 | Cue timing | 0 | 0 | No cue or word was set by hand |
-| Motion cleanup | **pending** | | The owner's minutes for choosing option B after run 2 |
+| Motion cleanup | 5 | 1 | Choosing the 10 wipes of plan v2 (option B) after run 2: the owner's estimate, given in chat |
 | Revision | 0 | 0 | |
-| **Total hands-on** | **15 + motion cleanup** | | |
+| **Total hands-on** | **20** | **2** | |
 
 - **Render wait (16.85 minutes).** Transcription 0.08, the seven fits 0.33, freeze 0.03, export 10.67 and the report 5.74. The command's other steps took 0.29 minutes and are in neither total.
 - **Outside the run log.** The two `--whole-video --reference` reports took 9.38 and 9.41 minutes (`run-stats.json`; peak memory about 1.2 GiB). They are not in the run log, so they are not in the render-wait total.
@@ -954,6 +954,8 @@ Paths are under `Documents/Animation Studio/pilot-eval-c070/`. SHA-256.
 | `contact-sheet.png` (all three reports) | `6C99DA45A9627857FF078513C5C8F148C96C4055DEFE88ACEB17444C5D7F4748` |
 | `flagged-frames.png` (all three) | `9820F34A6E2F9285797D03C7C701F2BDE7B0D4A5531EDB2476B3B3BA2087DA33` |
 | `flagged-frames.json` (all three) | `D4F5381F957B5F2DF3B8925555533E3F870D6CE1FDDAF87B7ADC704C36F9F92E` |
+| `week1-full/run3/time-log.json` (2 entries) | `7646964F71F1A122659805D4BFAB2CA054C6B7588D3D85363CEDE9C7A5F04228` |
+| `week1-full/run3/time-summary.md` | `1733AB4F0B3AE7B874C9952499710FA3AE05FC61CF3F55A2262F467B1F7DC38B` |
 | `probe/fit-density.mjs` / `.out` | `DA1FBD9D0ECD3D02EF55B76F4212BF25F3DC969A5CC9DFDEEC8DDD7D81AEF40F` / `BAF763002EF768B31C7A59094025FCF641BF543F898FA91E087D24336A87BEA3` |
 | `probe/fit-with-reveals.mjs` / `.out` / `candidates.json` | `D1D8036ACE55DBC6A82BBEC8426E39182662DE05BD9B059123F781B2C6B76655` / `21ED81706F2703AF66AC15B0A16FF9A5A00C59582B42F53D8A90E3C502726835` / `D19D1138A59B5DE5D6FC8EA8EC3A95E79D5207AFF6A8FFA389591D7FA0C73076` |
 | `probe/probe-007-layers.mjs` / `.out` (run 1) | `F409AADB63A2698C6765C33F1ACFD3F75A05B7BFE9A571D6C5BF20AEB0ED4ABD` / `1352F40E7E7DE812BBF2E6F279F55544EDAE8C840FB31CA85E7DEE7F0A54A258` |
