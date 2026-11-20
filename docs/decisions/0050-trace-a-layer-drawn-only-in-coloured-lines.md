@@ -8,7 +8,7 @@ PRD sections affected: 10.2 (stroke extraction pipeline), FR-AS-1; amends decisi
 
 ## Context
 
-C070's first Week 1 run stopped at the path proposals for scene 007 (decision [0049](0049-c070-week1-full-production-first-run-stopped.md)). Layer `20-circles` is three yellow outlines. The tracer counts an opaque pixel as ink only when its luminance is 128 or below (`LINE_ART.inkLuminanceMax`). The circles' pixels are at luminance 202–221, so the layer was refused with `input.no-line-art`.
+C070's first Week 1 run stopped at the path proposals for scene 007 (decision [0049](0049-c070-week1-full-production-result.md)). Layer `20-circles` is three yellow outlines. The tracer counts an opaque pixel as ink only when its luminance is 128 or below (`LINE_ART.inkLuminanceMax`). The circles' pixels are at luminance 202–221, so the layer was refused with `input.no-line-art`.
 
 The owner was offered two fixes and chose to trace coloured lines. The other was to skip path tracing for layers that the pen does not draw.
 
