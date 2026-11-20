@@ -10,7 +10,7 @@ import { isMarker, matchPhrase, PHRASE_MIN_WORDS, phraseTokens, spokenWords } fr
  * @typedef {import('./phrase.js').NarrationWord} NarrationWord
  * @typedef {import('./phrase.js').PhraseCandidate} PhraseCandidate
  * @typedef {{ code: string, path: string, message: string, candidates?: PhraseCandidate[] }} ProposeError
- * @typedef {'first-scene' | 'lead' | 'previous-end' | 'cueWord' | 'cueTicks'} CueStep
+ * @typedef {'first-scene' | 'lead' | 'previous-end' | 'after-narration' | 'cueWord' | 'cueTicks'} CueStep
  * @typedef {{
  *   ticks: number,
  *   frame: number,
@@ -101,6 +101,22 @@ function leadCue(words, spoken, opening) {
 }
 
 /**
+ * Decision 0048: a closing scene with no words of its own (`phrase: null`)
+ * starts where the narration's last spoken word ends, rounded down to a whole
+ * frame as cue E is. It is cue E's "never before the previous spoken word
+ * ends", with no opening word to lead.
+ * @param {ReadonlyArray<NarrationWord>} words
+ * @param {ReadonlyArray<import('./phrase.js').SpokenWord>} spoken
+ * @returns {Omit<ProposedCue, 'frame' | 'setByHand'> | null} null when nothing is spoken
+ */
+function afterNarrationCue(words, spoken) {
+  const last = spoken.at(-1);
+  if (last === undefined) return null;
+  const previousEndFrame = frameOf(words[last.index].endTicks);
+  return { ticks: Math.floor(previousEndFrame) * TICKS_PER_FRAME, set: 'rule', step: 'after-narration', previousEndFrame };
+}
+
+/**
  * @param {import('./plan.js').PlanScene} scene
  * @param {string} path
  * @param {Extract<import('./phrase.js').PhraseMatch, { ok: false }>} match
@@ -125,6 +141,8 @@ function phraseError(scene, path, match, of, after) {
  * 2. the first scene starts at tick 0, a later one 15 frames before its opening
  *    word but never before the previous spoken word ends;
  * 3. every object without a `word` in the plan takes the scene's opening word.
+ * A last scene with `phrase: null` has no words of its own: it starts where the
+ * narration's last spoken word ends, and its objects are untied (decision 0048).
  * A `cueWord`, `cueTicks` or `word` (null included) in the plan is used as written.
  * Every phrase refusal is returned, not only the first.
  * @param {{
@@ -132,10 +150,12 @@ function phraseError(scene, path, match, of, after) {
  *   words: ReadonlyArray<NarrationWord>,
  *   scenes: ReadonlyArray<{ id: string, layers: ReadonlyArray<LayerRef> }>,
  *   wordsSha256?: string | null,
- * }} input layers in draw order, by plan scene id
+ *   narrationTicks?: number | null,
+ * }} input layers in draw order, by plan scene id; the narration's length,
+ *   which a scene with no words must start before
  * @returns {{ ok: true, proposal: Proposal } | { ok: false, errors: ProposeError[] }}
  */
-export function proposeTimings({ plan, words, scenes, wordsSha256 = null }) {
+export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrationTicks = null }) {
   const spoken = spokenWords(words);
   /** @type {ProposeError[]} */
   const errors = [];
@@ -153,7 +173,23 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null }) {
     let cue;
     /** @type {ProposedScene['phrase']} */
     let phrase = null;
-    if (s.phrase !== undefined) {
+    if (s.phrase === null) {
+      const rule = afterNarrationCue(words, spoken);
+      if (rule === null) {
+        errors.push({ code: 'cue.no-words-no-speech', path: `${at}/phrase`, message: `Scene ${s.id} has no words of its own and starts where the narration's last spoken word ends, but the narration has no spoken word (decision 0048).` });
+        return;
+      }
+      const previous = proposed.at(-1);
+      if (previous !== undefined && previous.id === plan.scenes[i - 1]?.id && rule.ticks <= previous.cue.ticks) {
+        errors.push({ code: 'cue.no-words-order', path: `${at}/phrase`, message: `Scene ${s.id} has no words of its own and would start at frame ${frameOf(rule.ticks)}, where the narration's last spoken word ends. That is not after scene ${previous.id}'s cue (frame ${previous.cue.frame}), so it is refused (decision 0048).` });
+        return;
+      }
+      if (narrationTicks !== null && rule.ticks >= narrationTicks) {
+        errors.push({ code: 'cue.no-words-no-time', path: `${at}/phrase`, message: `Scene ${s.id} has no words of its own and would start at frame ${frameOf(rule.ticks)}, where the narration's last spoken word ends, but the narration ends at frame ${frameOf(narrationTicks)}: no time is left to draw it (decision 0048).` });
+        return;
+      }
+      cue = rule;
+    } else if (s.phrase !== undefined) {
       const tokens = phraseTokens(s.phrase);
       const match = matchPhrase(spoken, tokens, searchAfter);
       if (!match.ok) {
@@ -199,7 +235,7 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null }) {
         text: w ? w.text : null,
         startFrame: w ? frameOf(w.startTicks) : null,
         set: fromPlan ? 'plan' : 'rule',
-        ...(word === null ? { note: fromPlan ? 'untied in the plan' : 'untied: no spoken word at or after the scene cue' } : {}),
+        ...(word === null ? { note: fromPlan ? 'untied in the plan' : (s.phrase === null ? 'untied: the scene has no words of its own' : 'untied: no spoken word at or after the scene cue') } : {}),
       };
     });
 
@@ -211,7 +247,9 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null }) {
         set: cue.set,
         step: cue.step,
         setByHand: cue.step === 'cueTicks',
-        ...(cue.openingStartFrame !== undefined ? { openingStartFrame: cue.openingStartFrame, previousEndFrame: cue.previousEndFrame } : {}),
+        ...(cue.openingStartFrame !== undefined
+          ? { openingStartFrame: cue.openingStartFrame, previousEndFrame: cue.previousEndFrame }
+          : (cue.previousEndFrame !== undefined ? { previousEndFrame: cue.previousEndFrame } : {})),
       },
       phrase,
       openingWord: opening === null ? null : { index: opening, text: words[opening].text, startFrame: frameOf(words[opening].startTicks) },
@@ -241,6 +279,7 @@ const CUE_SET_BY = {
   'first-scene': 'rule: first scene, at 0',
   lead: `rule: ${CUE_LEAD_FRAMES} frames before the opening word`,
   'previous-end': 'rule: where the previous spoken word ends',
+  'after-narration': 'rule: after the last spoken word (no words)',
   cueWord: 'plan: cueWord',
   cueTicks: 'plan: cueTicks, set by hand',
 };

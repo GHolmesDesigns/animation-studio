@@ -253,3 +253,105 @@ test('the proposal prints as a short table naming what set each cue', () => {
   assert.match(lines[4], /^ {2}005 +738 +rule: 15 frames before the opening word +41 "The" \(frame 753\.6\) +5 of 5 words +10 on word 41$/);
   assert.equal(lines[5], '  004 objects set in the plan: 03-torso word 17, 01-head untied');
 });
+
+// C071: a closing scene with no words of its own (decision 0048). The excerpt's
+// last spoken word is "tasks.", ending at 32.68 s.
+const CLOSING_LAYERS = ['30-whiteboard-chair', '20-circles'];
+const CLOSING_SCENES = [...SCENES, { id: '007', layers: CLOSING_LAYERS.map((name) => ({ id: `lyr_007_${name}`, name })) }];
+
+/**
+ * The phrase plan with a closing scene 007 after 005.
+ * @param {Record<string, unknown>} [closing] the closing scene's fields
+ * @param {Record<string, Record<string, unknown>>} [extra] per-scene overrides
+ */
+function closingPlan(closing = {}, extra = {}) {
+  const plan = phrasePlan(extra);
+  return { ...plan, scenes: [...plan.scenes, { id: '007', phrase: null, ...closing }] };
+}
+/**
+ * @param {ReturnType<typeof closingPlan>} plan
+ * @param {{ words?: typeof WORDS, narrationTicks?: number | null }} [opts]
+ */
+function proposeClosing(plan, opts = {}) {
+  return proposeTimings({
+    plan: /** @type {any} */ (plan),
+    words: opts.words ?? WORDS,
+    scenes: CLOSING_SCENES,
+    wordsSha256: 'w'.repeat(64),
+    narrationTicks: opts.narrationTicks === undefined ? 19722 : opts.narrationTicks,
+  });
+}
+
+test('a last scene with phrase null starts when the last spoken word ends, by the rule and not by hand (decision 0048)', () => {
+  // Regression caught: a wordless closing scene taking a hand-set cue, a cue
+  // inside the last word, or tying its objects to the previous scene's words.
+  // Computed here from the words alone: the end of the last word that is not
+  // a [marker], in frames, rounded down.
+  const lastSpoken = WORDS.filter((w) => !/^\[.*\]$/.test(w.text)).at(-1);
+  const endFrame = /** @type {{ endTicks: number }} */ (lastSpoken).endTicks / 20;
+  assert.equal(endFrame, 980.4, 'the excerpt ends on "tasks." at 32.68 s');
+
+  const r = proposeClosing(closingPlan());
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const closing = r.proposal.scenes[3];
+  assert.deepEqual(closing.cue, {
+    ticks: Math.floor(endFrame) * 20, frame: Math.floor(endFrame), set: 'rule', step: 'after-narration', setByHand: false, previousEndFrame: endFrame,
+  });
+  assert.equal(closing.phrase, null);
+  assert.equal(closing.openingWord, null);
+  assert.deepEqual(closing.objects, CLOSING_LAYERS.map((layer) => ({
+    layer, word: null, text: null, startFrame: null, set: 'rule', note: 'untied: the scene has no words of its own',
+  })));
+
+  // The narrated scenes are exactly what they are without the closing scene.
+  const base = propose(phrasePlan());
+  assert.equal(base.ok, true);
+  assert.deepEqual(r.proposal.scenes.slice(0, 3), base.ok ? base.proposal.scenes : null);
+
+  // A word set in the plan for one of its objects is used as written.
+  const tied = proposeClosing(closingPlan({ objects: { '20-circles': { word: 59 } } }));
+  assert.equal(tied.ok, true);
+  assert.deepEqual(tied.ok && tied.proposal.scenes[3].objects[1], { layer: '20-circles', word: 59, text: 'tasks.', startFrame: WORDS[59].startTicks / 20, set: 'plan' });
+
+  // The table says what set the cue, in words.
+  const lines = formatProposal(r.proposal);
+  assert.match(lines[5], /^ {2}007 +980 +rule: after the last spoken word \(no words\) +none +2 untied \(no opening word\)$/);
+});
+
+test('markers after the last spoken word are skipped by the closing scene rule', () => {
+  const withMusic = [...WORDS, { text: '[MUSIC]', startTicks: WORDS.at(-1).endTicks, endTicks: 19700 }];
+  const plain = proposeClosing(closingPlan());
+  const music = proposeClosing(closingPlan(), { words: withMusic });
+  assert.equal(music.ok, true, JSON.stringify(music.ok ? null : music.errors));
+  assert.deepEqual(music.ok && music.proposal.scenes[3].cue, plain.ok && plain.proposal.scenes[3].cue);
+});
+
+test('a closing scene with no time left, starting at or before the previous cue, or after no speech is refused', () => {
+  // No time left: the narration ends where the closing scene would start.
+  const noTime = proposeClosing(closingPlan(), { narrationTicks: 980 * 20 });
+  assert.equal(noTime.ok, false);
+  assert.deepEqual(!noTime.ok && noTime.errors.map((e) => [e.code, e.path]), [['cue.no-words-no-time', '/scenes/3/phrase']]);
+  assert.match(!noTime.ok ? noTime.errors[0].message : '', /Scene 007 .*frame 980.*narration ends at frame 980/);
+  // One frame left is allowed: the fit decides whether it is enough.
+  assert.equal(proposeClosing(closingPlan(), { narrationTicks: 981 * 20 }).ok, true);
+
+  // The previous scene's hand-set cue is at the closing scene's start.
+  const order = proposeClosing(closingPlan({}, { '005': { phrase: undefined, cueTicks: 980 * 20 } }));
+  assert.equal(order.ok, false);
+  assert.deepEqual(!order.ok && order.errors.map((e) => e.code), ['cue.no-words-order']);
+  assert.match(!order.ok ? order.errors[0].message : '', /Scene 007 .*not after scene 005's cue \(frame 980\)/);
+  // One frame earlier, it is after the previous cue.
+  assert.equal(proposeClosing(closingPlan({}, { '005': { phrase: undefined, cueTicks: 979 * 20 } })).ok, true);
+
+  // A narration of markers only has no last spoken word.
+  const markers = [{ text: '[MUSIC]', startTicks: 0, endTicks: 19000 }];
+  const silent = proposeTimings({
+    plan: /** @type {any} */ ({ ...closingPlan(), scenes: [{ id: '005', cueTicks: 0 }, { id: '007', phrase: null }] }),
+    words: markers,
+    scenes: CLOSING_SCENES,
+    narrationTicks: 19722,
+  });
+  assert.equal(silent.ok, false);
+  assert.deepEqual(!silent.ok && silent.errors.map((e) => e.code), ['cue.no-words-no-speech']);
+});

@@ -340,6 +340,7 @@ export async function produce(input) {
         return { id: s.id, layers: entry ? layersInDrawOrder(entry.scene) : [] };
       }),
       wordsSha256: words.value.sha256,
+      narrationTicks: session.project?.narration?.durationTicks ?? null,
     });
     if (!r.ok) return { ok: false, errors: r.errors };
     const text = `${JSON.stringify(r.proposal, null, 2)}\n`;
