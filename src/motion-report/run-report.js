@@ -520,6 +520,7 @@ export async function runMotionReport(input) {
       speedSource,
       anchoredScene: anchored,
       handByObject,
+      wholeVideo: input.wholeVideo === true,
     });
 
     const objectStarts = objectStartRowsByScene.get(scene.id) ?? null;
