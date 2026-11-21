@@ -1292,3 +1292,32 @@ The run logs' input hashes match the manifest: PSD `F8BB498A…`, narration `673
 - **How the video looks.** Nobody has watched it.
 - **Export repeatability.** The export was made once, and the report was run twice on it.
 
+## Wave 7 clear 006/007 rows (C080) — **006 D + 007 B (2026-11-21)**
+
+C080 measured how scenes 006 and 007 clear the graded rows that failed in C077. Probe: `Documents/Animation Studio/pilot-eval-c080/probe/`, read only, on C077 run 2's project (`project.json` SHA-256 `E02ADD6DFAC4E94D91BFCFE25B6A211FB31FFB40607CA0BA9F1439991815DF2D`). Decision [0055](../decisions/0055-c080-clear-006-007-rows.md). Cites decisions [0053](../decisions/0053-whole-video-hand-height-band.md) and [0054](../decisions/0054-c077-week1-rerun-result.md). It does not change 0049 or 0054.
+
+### Choice
+
+**006 D** (wipe every layer) and **007 B** (wipe `30-title-words`, keep the other two drawn). Both are plan-only reveal changes. 006 B and 006 C refuse the 80% fit (the character alone needs 7.18 s against 5.68 s). 007 C matches B's hand height; wipe is preferred over pop. 007 D stays Fail at 41.5%.
+
+| Option | Hand height | Band | Fit at 80% | Starts / waits |
+| --- | ---: | --- | --- | --- |
+| 006 A | 76.5% | Fail | fits | whiteboard Fail late by 39 |
+| 006 B | — | — | refuse | — |
+| 006 C | — | — | refuse | — |
+| **006 D** | n/a | na | fits | all four Pass |
+| 007 A | 32.4% | Fail | fits | three not-tied |
+| **007 B** | 59.5% | Pass | fits | three not-tied |
+| 007 C | 59.5% | Pass | fits | three not-tied |
+| 007 D | 41.5% | Fail | fits | three not-tied |
+
+C067 phrases and C065 regression plans stay byte-identical under every option. Full per-object tables are in decision 0055 and `pilot-eval-c080/probe/out/clear-006-007-options.md`. Two probe runs were byte-identical.
+
+### Probe hashes (outside the repository)
+
+| File | SHA-256 |
+| --- | --- |
+| `probe/clear-006-007-options.mjs` | `75AED812E12CCF8383812A634D7869BA345E0B3471674202ECF2BD9708FFA75F` |
+| `probe/out/clear-006-007-options.json` | `7916C95AE439042F54AAD9DEEB42FFCD1EDA9FE8C9FDEBF2814FA0D39675C082` |
+| `probe/out/clear-006-007-options.md` | `6E467337FBE5719DD83DA57E482BA1D11C1C67E2FC3D6476D7C1D06D64A0C419` |
+
