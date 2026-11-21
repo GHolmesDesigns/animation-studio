@@ -986,7 +986,7 @@ C073 measured how to make room for Week 1 scenes whose line art needs more drawi
 
 ### Choice
 
-**B80:** raise `PACED_DRAWING_SHARE_MAX` from 0.65 to 0.80. Short-hop floor (C048) and chain distance stay. Build is a follow-on card; this card changed no code.
+**B80:** raise `PACED_DRAWING_SHARE_MAX` from 0.65 to 0.80. Short-hop floor (C048) and chain distance stay. C073 changed no code. C078 ([#165](https://github.com/GHolmesDesigns/animation-studio/issues/165)) puts the 80% cap in force.
 
 ### Wipes still needed out of C070 option B's ten
 

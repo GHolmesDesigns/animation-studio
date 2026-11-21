@@ -23,8 +23,8 @@ export const PEN_LIFT_TICKS = PEN_LIFT_FRAMES * TICKS_PER_FRAME;
 export const PACE_CEILING_PX_PER_SECOND = 5700;
 /** Drawing must fill at least this share of the narration window. */
 export const PACED_DRAWING_SHARE_MIN = 0.30;
-/** Drawing must finish by this share; denser art is refused. */
-export const PACED_DRAWING_SHARE_MAX = 0.65;
+/** Drawing must finish by this share; denser art is refused. Decision 0051. */
+export const PACED_DRAWING_SHARE_MAX = 0.80;
 /** Strokes that start within this distance continue without a lift. */
 export const PACED_CHAIN_DISTANCE_PX = 8;
 /**
