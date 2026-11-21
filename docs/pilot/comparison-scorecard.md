@@ -1325,7 +1325,7 @@ C067 phrases and C065 regression plans stay byte-identical under every option. F
 
 Card: [C081 - Produce the whole Week 1 video again and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/171). Decision record: [`0056-c081-week1-clear-rerun-result.md`](../decisions/0056-c081-week1-clear-rerun-result.md) (accepted). It cites decisions [0054](../decisions/0054-c077-week1-rerun-result.md) and [0055](../decisions/0055-c080-clear-006-007-rows.md) and does not change them. C070's and C077's rows above stay as scored.
 
-**Result: Pass.** The video was produced on the first run, on `main` `b519b51`, with C077's gates and the two plan-only reveal changes decision 0055 chose (006 D and 007 B). Every scene passes every graded row. Against C077 run 2, scenes 001–005 are unchanged at the printed precision; 006 and 007 move from Fail to Pass. Nobody has watched the video.
+**Result: Pass.** The video was produced on the first run, on `main` `b519b51`, with C077's gates and the two plan-only reveal changes decision 0055 chose (006 D and 007 B). Every scene passes every graded row. Against C077 run 2, scenes 001–005 are unchanged at the printed precision; 006 and 007 move from Fail to Pass. The owner later watched the cut (below); that review is not a Pass gate.
 
 ### The run
 
@@ -1560,8 +1560,17 @@ The run log's input hashes match the manifest: PSD `F8BB498A…`, narration `673
 | Decision record states Pass or Fail, and names any refusal or failing row; decisions 0049 and 0054 unchanged | **Met.** Decision 0056: Pass. No refusal. No failing row. 0049 and 0054 unchanged |
 | No code, threshold, rule or art changes in this card | **Met.** Plan-only reveal changes from decision 0055 |
 
+### Owner review
+
+Reviewer: Garnie Holmes. Date: 2026-11-21. File watched: `pilot-eval-c081/week1-rerun/run1/week1_full.mp4`, SHA-256 `7B73F362C110A9E7640FDB28BBC4F6DB52A3524A22B1EB6CA0996BB75CE17717` (recomputed on this card; matches the evidence table above).
+
+Verdict, word for word: **Looks good.**
+
+Scene 006 has no pen strokes (every layer wiped, decision 0055). The owner accepts how that looks.
+
+This review is not a gate and does not change C081's Pass, any row, or its time. Decision 0056 addendum (C082).
+
 ### Not verified
 
-- **How the video looks.** Nobody has watched it.
 - **Export repeatability.** The export was made once, and the report was run twice on it.
 
