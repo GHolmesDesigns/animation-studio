@@ -45,3 +45,11 @@ The numbers, hashes and file paths are in the scorecard section "Wave 7 Week 1 r
 
 - How the cut looks. Nobody has watched it. The Pass and every row are the report's.
 - Export repeatability. The video was exported once. The report was run twice on that export.
+
+## Addendum — Owner review of the C081 cut (C082)
+
+Date: 2026-11-21
+
+Card C082 ([#174](https://github.com/GHolmesDesigns/animation-studio/issues/174)) records that the owner (Garnie Holmes) watched `pilot-eval-c081/week1-rerun/run1/week1_full.mp4` (SHA-256 `7B73F362C110A9E7640FDB28BBC4F6DB52A3524A22B1EB6CA0996BB75CE17717`) on 2026-11-21. The verdict, word for word, was **Looks good.** Scene 006 has no pen strokes (every layer wiped, decision 0055); the owner accepts how that looks.
+
+This review is not a gate. It does not change this decision's result, consequences, rows, or time. The Pass and every graded row remain the report's. Export repeatability stays not verified.
