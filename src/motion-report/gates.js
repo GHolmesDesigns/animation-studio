@@ -1,5 +1,5 @@
 // @ts-check
-import { GATES, scoreNumericGate } from './targets.js';
+import { GATES, handHeightGate, scoreNumericGate } from './targets.js';
 
 /**
  * A scored row is `report-only` when its value is printed against its gate but
@@ -58,6 +58,7 @@ export const REPORT_ONLY_GATE_IDS = Object.freeze([
  *     handFrames: number,
  *     medianHandHeightShare: number | null,
  *   }>,
+ *   wholeVideo?: boolean,
  * }} metrics
  * @returns {ScoredGate[]}
  */
@@ -147,27 +148,28 @@ export function scoreSceneGates(metrics) {
     result: scoreNumericGate(metrics.handOnScreenShare, GATES.handOnScreenShare),
   });
 
+  const heightBand = handHeightGate(metrics.wholeVideo === true);
   const heightResult = !Number.isFinite(metrics.medianHandHeightShare)
     ? /** @type {const} */ ('na')
-    : scoreNumericGate(metrics.medianHandHeightShare, GATES.medianHandHeightShare);
+    : scoreNumericGate(metrics.medianHandHeightShare, heightBand);
   /** @type {ScoredGate} */
   const heightGate = {
-    id: GATES.medianHandHeightShare.id,
-    label: GATES.medianHandHeightShare.label,
-    card: GATES.medianHandHeightShare.card,
+    id: heightBand.id,
+    label: heightBand.label,
+    card: heightBand.card,
     value: Number.isFinite(metrics.medianHandHeightShare) ? metrics.medianHandHeightShare : null,
-    unit: GATES.medianHandHeightShare.unit,
+    unit: heightBand.unit,
     result: heightResult,
   };
   if (heightResult === 'fail') {
     const named = objectHoldingHand(
       metrics.handByObject ?? [],
       metrics.medianHandHeightShare,
-      GATES.medianHandHeightShare,
+      heightBand,
     );
     if (named && named.medianHandHeightShare !== null) {
       const pct = (named.medianHandHeightShare * 100).toFixed(1);
-      const where = metrics.medianHandHeightShare > (GATES.medianHandHeightShare.max ?? Infinity)
+      const where = metrics.medianHandHeightShare > (heightBand.max ?? Infinity)
         ? 'high'
         : 'low';
       heightGate.note = `${named.name} holds the hand ${where} (${pct}%, ${named.handFrames} frames)`;

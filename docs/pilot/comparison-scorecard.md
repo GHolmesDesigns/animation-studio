@@ -1017,7 +1017,7 @@ C076 measured four ways to grade median hand height once the video is a whole We
 
 ### Choice
 
-**43–66% of the frame, on a `--whole-video` report.** That is the approved full cut's range, 43.6% to 65.1%, taken out to the next whole percent. A report that is not a whole video keeps 45–65%. C055 and C070 stay as scored. Week 1 scenes 003 (42.9%), 006 (75.6%) and 007 (32.2%) are still outside the new band. The build card applies the band. This card changed no code and no threshold.
+**43–66% of the frame, on a `--whole-video` report.** That is the approved full cut's range, 43.6% to 65.1%, taken out to the next whole percent. A report that is not a whole video keeps 45–65%. C055 and C070 stay as scored. Week 1 scenes 003 (42.9%), 006 (75.6%) and 007 (32.2%) are still outside the new band. C076 changed no code and no threshold. C079 ([#166](https://github.com/GHolmesDesigns/animation-studio/issues/166)) puts the band in force.
 
 The full table, the ink-height method and the other three options are in decision 0053 and `pilot-eval-c076/probe/out/hand-height-options.md`.
 

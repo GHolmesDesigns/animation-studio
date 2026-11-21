@@ -201,6 +201,28 @@ export const GATES = Object.freeze({
 });
 
 /**
+ * Median hand height on a `--whole-video` report (decision 0053).
+ * Inclusive: 43.0% and 66.0% pass. A report that is not a whole video
+ * keeps `GATES.medianHandHeightShare` (45–65%).
+ */
+export const WHOLE_VIDEO_HAND_HEIGHT = Object.freeze({
+  id: 'medianHandHeightShare',
+  label: 'Median hand height',
+  card: 'C039',
+  unit: 'share',
+  min: 0.43,
+  max: 0.66,
+});
+
+/**
+ * @param {boolean} wholeVideo
+ * @returns {typeof WHOLE_VIDEO_HAND_HEIGHT}
+ */
+export function handHeightGate(wholeVideo) {
+  return wholeVideo ? WHOLE_VIDEO_HAND_HEIGHT : GATES.medianHandHeightShare;
+}
+
+/**
  * @param {number} value
  * @param {{ min?: number, max?: number }} gate
  * @returns {GateResult}

@@ -78,7 +78,7 @@ Layer files: Week 1 `project.json` `D970DE373C61167D2616FAB67AC735709850A8A9C13B
 3. **Do not take option 1.** It fails approved scenes 002 and 005, which are the style this row is taken from.
 4. **Do not take option 3.** A tolerance wide enough to accept the approved cut is 22.5%. Inside that, Week 1 scenes 006 and 007 pass and scene 003 fails by less than a point past the widest approved gap. The approved hand is not that close to the median of the studio layers, so the gap is not the line the approved heights draw.
 5. **Do not take option 4.** Decision 0045 left this row graded on purpose. Making it report-only would stop 003 and 006 from counting, and the approved reference, which has no word anchors, would still fail 002 and 005.
-6. **No code, threshold or rule changes in this card.** The build card applies §1 to a `--whole-video` report. Until it lands, the report grades 45–65% as it does today.
+6. **No code, threshold or rule changes in this card.** The build card applies §1 to a `--whole-video` report. Built by C079 ([#166](https://github.com/GHolmesDesigns/animation-studio/issues/166)): a `--whole-video` report grades 43–66%, and a report that is not a whole video still grades 45–65%.
 
 ## Consequences
 
