@@ -1574,3 +1574,33 @@ This review is not a gate and does not change C081's Pass, any row, or its time.
 
 - **Export repeatability.** The export was made once, and the report was run twice on it.
 
+## Wave 8 dense-scene lift choice (C083) — **none accepted (2026-11-21)**
+
+C083 measured path-order and lift options so a dense scene could keep more layers on the pen than C081's 16. Probe: `Documents/Animation Studio/pilot-eval-c083/probe/` on C070 run 2's project (`project.json` SHA-256 `21182b480dc2d759d27a32d2989f34a12c114ca28b3b35b59c4976ca9ccee217`) and plan v3's 22 density wipes. Decision [0057](../decisions/0057-dense-scene-lift-options.md). Decision 0056 is unchanged.
+
+### Choice
+
+**None.** Keep today's path order, C048's 1-frame short-hop floor, and the 5,700 px/s ceiling. Do not take P1, P2, A, or S. Under those rules only **eight** of plan v3's 22 density wipes are required for fit (the B80 set from decision 0051), so the pen can draw 32 layers before any lift-rule change. C083 changed no code. There is no build card from this choice; decision 0051 §2 stays open if a later run still needs more on the pen.
+
+### Density wipes and regression
+
+| Option | Density wipes | Pen layers | C067 / C065 | Fewest-wipe grade Fails (named) |
+| --- | ---: | ---: | --- | --- |
+| **baseline** | **8** | **32** | **identical** | 002 character start late |
+| P1 / P2 / A | 6 | 34 | move 003–005 | hand height and/or start rows |
+| S and every +S | 6–3 | 34–37 | move 003–005 | speed p50 on 007, plus hand height |
+| P2+A+S (best wipe cut) | 3 | 37 | move 003–005 | 001/006 hand height; 007 speed p50 |
+
+Full need / wipe-name / grade tables are in decision 0057 and `pilot-eval-c083/probe/out/lift-options.md`. The wipe and regression tables from two probe runs match.
+
+### Probe hashes (outside the repository)
+
+| File | SHA-256 |
+| --- | --- |
+| `probe/lift-options.mjs` | `2BD46E72B11CB30E80A25B0D3EB4E4EE61EEABB991E6D7AFA28467A2928BC629` |
+| `probe/reorder.mjs` | `FFC489E12E556CADE000EE350AEAAD49099E47B8E65E691769ABE910BD31B3D4` |
+| `probe/override-hook.mjs` | `4DDE97DC8501524951BED41B7F95BF579320EB006B0598323DFE7B63C549BA9B` |
+| `probe/register-override.mjs` | `C99A21213859AF481D21B863B010EE743E19A81EA579734012D6B4D5E4271984` |
+| `probe/out/lift-options.json` | `229C8DE432970749323BFC9FED889A5CC102B78466BE4086B0FFDC47C0E10011` |
+| `probe/out/lift-options.md` | `8B19BC9310A2D1C86E0F8BE7103E2476ECE8030476DBAB923D150D9013826E21` |
+
