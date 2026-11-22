@@ -29,7 +29,7 @@ import { authorTiming } from './timing.js';
  * @typedef {import('./project-schema.js').AuthoredTiming} AuthoredTiming
  * @typedef {import('./project-schema.js').ObjectCue} ObjectCue
  * @typedef {import('./project-schema.js').ProjectError} ProjectError
- * @typedef {ProjectError & { minimumTicks?: number }} CueError
+ * @typedef {ProjectError & { minimumTicks?: number, availableTicks?: number }} CueError
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {'paced' | 'compressed'} FitMode
@@ -1139,6 +1139,9 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     windowTicks: window,
     mode: /** @type {const} */ ('paced'),
     drawingTicks: penBudget + revealArrivalLifts + otherRevealTicks,
+    // Need and available at the share ceiling, for density-wipe proposals (decision 0058).
+    minimumTicks: shareMinimum,
+    availableTicks: Math.floor(PACED_DRAWING_SHARE_MAX * window),
   };
   if (anchoredPlacements.length === 0) return result;
   return {
@@ -1187,6 +1190,7 @@ function pacedTooDense(drawInputs, wallSlots, availableTicks, minimumTicks, reas
         ? `${lead}. ${detail}. The timing was left unchanged.`
         : `${lead}. The timing was left unchanged.`,
       minimumTicks,
+      availableTicks,
     }],
   };
 }
@@ -1714,6 +1718,8 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
     windowTicks: window,
     mode: /** @type {const} */ ('paced'),
     drawingTicks,
+    minimumTicks: shareMinimum,
+    availableTicks: Math.floor(PACED_DRAWING_SHARE_MAX * window),
     pauses,
     coStarts: coStartsFor(project, entry, resolved.anchors, anchoredPlacements, placed),
     durationFits: [...durationFits],
