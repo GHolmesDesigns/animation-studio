@@ -1604,3 +1604,302 @@ Full need / wipe-name / grade tables are in decision 0057 and `pilot-eval-c083/p
 | `probe/out/lift-options.json` | `229C8DE432970749323BFC9FED889A5CC102B78466BE4086B0FFDC47C0E10011` |
 | `probe/out/lift-options.md` | `8B19BC9310A2D1C86E0F8BE7103E2476ECE8030476DBAB923D150D9013826E21` |
 
+## Wave 8 Week 1 fewest-wipes run (C085) — **Fail (2026-11-22)**
+
+Card: [C085 - Produce Week 1 again with the fewest wipes and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/177). Decision record: [`0059-c085-week1-fewest-wipes-result.md`](../decisions/0059-c085-week1-fewest-wipes-result.md) (proposed). It cites decisions [0056](../decisions/0056-c081-week1-clear-rerun-result.md), [0057](../decisions/0057-dense-scene-lift-options.md) and [0058](../decisions/0058-propose-fewest-density-wipes.md) and does not change 0049, 0054 or 0056. C070's, C077's and C081's rows above stay as scored.
+
+**Result: Fail.** The video was produced on `main` `8e8d4b1`. Plan v4 keeps C081 plan v3's phrases, `"phrase": null` for 007, and the character flags, and it keeps one reveal: 007's `30-title-words` wipe. The other 23 wipes are dropped, so decision 0058 proposes the density wipes. Scene 006's layers are left to the rule. Run 1 completed. Scenes 003 and 006 fail median hand height. Every other graded row passes. No plan reveal was changed after those rows.
+
+### The run
+
+Ran `node scripts/produce.mjs <plan> --out <run folder>` from the repository, with `WHISPER_MODEL` set to the studio `models/ggml-base.en.bin`. Folders are under `Documents/Animation Studio/pilot-eval-c085/week1-fewest-wipes/`.
+
+| Run | Plan | Where it ended | Wall-clock (UTC) |
+| --- | --- | --- | --- |
+| `run1/` | `production-plan-v4.json` | **Completed** (`"result": "ok"`). Two graded rows fail | 16:17:13–17:57:50 |
+| `run2/` | the same plan | **Completed.** `project.json` and the MP4 match run 1 | 17:58:30–19:32:45 |
+
+**Plan v4.** C081 plan v3 (`6055c408…`), minus 23 wipes:
+
+| Kept from plan v3 | Dropped |
+| --- | --- |
+| Opening phrases for 001–006; `"phrase": null` for 007 | Every wipe except 007 `30-title-words` |
+| The same character flags | Scene 006's four wipes, so those layers are candidates |
+| 007's `30-title-words` wipe, left to right | No `cueTicks`, no `cueWord`, no object `word` |
+
+### What the plan sets
+
+| Setting | Plan v4 (run 1) |
+| --- | --- |
+| Scene cues | Opening phrases for 001–006; `"phrase": null` for 007. No `cueTicks` or `cueWord` |
+| Object words | None |
+| Character flags | The same layers as C081 plan v3 |
+| Reveals | One: 007 `30-title-words`, wipe left to right. The other 23 plan-v3 wipes are absent |
+
+No reveal is taken from the approved cut. The run log's seven cue entries are phrase cues with `setByHand: false`.
+
+### Cues (run 1)
+
+The cue frames match C081. `scenes.json` is the same bytes as C081 run 1 (`65910B8D…`).
+
+| Scene | Cue frame | Set by | Opening word |
+| --- | ---: | --- | --- |
+| 001 | 0 | rule: first scene | 1 "The" (142.8) |
+| 002 | 402 | rule: 15 frames before the opening word | 17 "So" (417.6) |
+| 003 | 738 | rule: 15 frames before | 41 "The" (753.6) |
+| 004 | 1095 | rule: 15 frames before | 68 "So" (1110.0) |
+| 005 | 1415 | rule: 15 frames before | 89 "On" (1430.4) |
+| 006 | 1686 | rule: 15 frames before | 108 "A" (1701.6) |
+| 007 | 1899 | rule: after the last spoken word | none |
+
+### Wipes the rule proposed (run 1)
+
+From `run1/proposal.json`. Each wipe is `"setBy": "rule"`, left to right. Need and available are seconds before the wipe, then after. A scene with no block fitted with every candidate still on the pen.
+
+| Scene | Wipes | Need / available before | After |
+| --- | --- | --- | --- |
+| 001 | `02-whiteboard`, `10-desk-laptop`, `11-papers-phone` | 25.19 / 10.72 | 8.27 / 10.72 |
+| 002 | `10-desk-front`, `20-whiteboard` | 20.29 / 8.96 | 8.77 / 8.96 |
+| 003 | `06-screen-windows`, `20-shelf-plant-mug` | 14.87 / 9.52 | 8.52 / 9.52 |
+| 004 | `10-chair-desk-laptop`, `20-whiteboard`, `31-window-plant-stack` | 21.42 / 8.53 | 8.51 / 8.53 |
+| 005 | `11-laptop`, `12-desk`, `13-desk-cards`, `20-window-stacks`, `30-calendar-plant-files` | 35.16 / 7.23 | 6.52 / 7.23 |
+| 006 | `01-character-desk`, `20-whiteboard`, `30-window` | 17.81 / 5.68 | 3.94 / 5.68 |
+| 007 | none | the scene fitted | |
+
+Eighteen rule wipes. The plan adds one more, 007 `30-title-words`, which the rule does not propose and does not remove.
+
+### Layers the pen draws
+
+Reveal mode `draw` on the saved project. C081's saved project draws 18 of 42 layers. Decision 0057 calls that run 16 of 40; the counts here are the object cues.
+
+| Scene | This run draws | C081 draws |
+| --- | --- | --- |
+| 001 | 2 of 5: `01-character`, `20-calendar-shelf` | 2 of 5: `01-character`, `02-whiteboard` |
+| 002 | 2 of 4: `01-character`, `30-calendar-plant-shelf` | 2 of 4: the same two |
+| 003 | 6 of 8: `02-head`, `04-torso`, `05-arms-hands`, `07-laptop`, `10-chair-desk`, `30-whiteboard` | 5 of 8: head, torso, arms, `06-screen-windows`, `30-whiteboard` |
+| 004 | 5 of 8: `01-head`, `02-arm-mug`, `03-torso`, `04-legs`, `30-calendar-plant-files` | 4 of 8: the four character parts |
+| 005 | 5 of 10: `01-head`, `02-arms-mug`, `03-torso`, `10-chair`, `40-whiteboard` | 3 of 10: the three character parts |
+| 006 | 1 of 4: `31-calendar-plant-shelf-chair` | 0 of 4 |
+| 007 | 2 of 3: `10-whiteboard-chair`, `20-circles` | 2 of 3: the same two |
+| **Total** | **23 of 42** | **18 of 42** (the card's 16 of 40) |
+
+### Scene rows (run 1)
+
+From `run1/report-whole-1/motion-report.json`, which is byte-identical to `report-whole-2`. **RO** is report-only under decision 0045. Hand height is graded at 43–66% because the report is `--whole-video` (decision 0053).
+
+| Row (gate) | 001 | 002 | 003 | 004 | 005 | 006 | 007 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Drawing share (30–80%) | 62.9% RO | 79.8% RO | 73.1% RO | 81.6% RO | 74.2% RO | 57.7% RO | 37.0% Pass |
+| Hold on the finished picture (≥ 2.0 s) | 0.33 RO | 1.87 RO | 2.80 RO | 1.60 RO | 1.93 RO | 2.60 RO | 5.37 Pass |
+| Longest stall (≤ 1.5 s) | 0.23 RO | 0.20 RO | 0.30 RO | 0.27 RO | 0.37 RO | 0.17 RO | 0.10 Pass |
+| Speed p50 (≤ 5,700 px/s) | 1,747 Pass | 1,994 Pass | 2,990 Pass | 1,635 Pass | 1,735 Pass | 1,871 Pass | 4,627 Pass |
+| Speed p90 (≤ 12,600 px/s) | 4,128 Pass | 4,873 Pass | 5,619 Pass | 3,406 Pass | 4,748 Pass | 3,459 Pass | 5,705 Pass |
+| Jumps > 150 px, lift < 2 frames (0) | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass |
+| Hand on screen (≥ 55%) | 99.2% RO | 99.3% RO | 96.6% RO | 99.2% RO | 99.5% RO | 99.2% RO | 75.0% Pass |
+| Median hand height (43–66%) | 65.0% Pass | 62.5% Pass | **36.7% Fail** | 57.6% Pass | 65.8% Pass | **70.0% Fail** | 59.2% Pass |
+| Character first | Pass | Pass | Pass | Pass | Pass | Pass | N/A |
+| Final-frame SSIM (≥ 0.95) | 0.9987 | 0.9987 | 0.9982 | 0.9975 | 0.9962 | 0.9979 | 0.9997 |
+| **Scene result** | Pass | Pass | **Fail** | Pass | Pass | **Fail** | Pass |
+
+Scene 004's drawing share would read Fail at 80%. Scenes 001, 002, 004 and 005 would read Fail on hold at 2.0 s. Each of those scenes has word anchors, so the row cannot fail it. Scene 003 fails because `05-arms-hands` holds the hand at 22.2% for 83 frames. Scene 006 fails because `31-calendar-plant-shelf-chair` holds the hand at 70.8% for 119 frames.
+
+### Effect against C081 run 1
+
+Same scene, this run beside C081 run 1. A blank cell did not change at the printed precision. A result change is named.
+
+| Row | 001 | 002 | 003 | 004 | 005 | 006 | 007 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Drawing share | 34.8% → 62.9% | | 69.2% → 73.1% | 42.8% → 81.6% | 41.0% → 74.2% | 6.6% → 57.7% | |
+| Hold (s) | 4.10 → 0.33 | | 3.27 → 2.80 | 5.73 → 1.60 | 4.93 → 1.93 | 6.07 → 2.60 | |
+| Longest stall (s) | 0.27 → 0.23 | | 0.20 → 0.30 | | 0.20 → 0.37 | 0.00 → 0.17 | |
+| Speed p50 | 1,847 → 1,747 | | 2,638 → 2,990 | 1,721 → 1,635 | 2,027 → 1,735 | n/a → 1,871 Pass | |
+| Speed p90 | 4,286 → 4,128 | | 5,554 → 5,619 | 3,784 → 3,406 | 4,001 → 4,748 | n/a → 3,459 Pass | |
+| Hand on screen | 99.3% → 99.2% | | 97.6% → 96.6% | 98.6% → 99.2% | 99.1% → 99.5% | 0.0% → 99.2% | |
+| Median hand height | 54.9% → 65.0% Pass | | **51.5% Pass → 36.7% Fail** | 57.8% → 57.6% Pass | 55.6% → 65.8% Pass | **n/a → 70.0% Fail** | |
+| Final-frame SSIM | 0.9989 → 0.9987 | | | | | | |
+| Scene result | Pass | Pass | **Pass → Fail** | Pass | Pass | **Pass → Fail** | Pass |
+
+002 is unchanged because the rule wiped the same two layers C081 wiped. 007 is unchanged because the plan still wipes only the title and the rule adds nothing. 003 moves to Fail because the pen draws the arms, the laptop and the chair instead of the screen. 006 moves to Fail because the pen draws the calendar group; C081 wiped every layer, so its hand height was `na`.
+
+### Start rows (run 1)
+
+Scored under decisions 0045 and 0052, from the `--whole-video` report. **Gap** is the video start minus the word start, in frames. An object with no word is not in this table; 007's three objects read "not tied to a word". The approved-start columns are absent, as decision 0052 requires.
+
+| Scene | Object | Word (index) | Word frame | Video start | Gap | Row |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 001 | `01-character` | The (1) | 142 | 144 | +2 | Pass |
+| 001 | `11-papers-phone` | The (1) | 142 | 144 | +2 | Pass |
+| 001 | `02-whiteboard` | The (1) | 142 | 149 | +7 | Pass |
+| 001 | `10-desk-laptop` | The (1) | 142 | 152 | +10 | Pass |
+| 001 | `20-calendar-shelf` | The (1) | 142 | 278 | +136 | Pen wait |
+| 002 | `10-desk-front` | So (17) | 417 | 418 | +1 | Pass |
+| 002 | `01-character` | So (17) | 417 | 424 | +7 | Pass |
+| 002 | `20-whiteboard` | So (17) | 417 | 426 | +9 | Pass |
+| 002 | `30-calendar-plant-shelf` | So (17) | 417 | 568 | +151 | Pen wait |
+| 003 | `06-screen-windows` | The (41) | 753 | 761 | +8 | Pass |
+| 003 | `20-shelf-plant-mug` | The (41) | 753 | 767 | +14 | Pass |
+| 003 | `02-head` | The (41) | 753 | 768 | +15 | Pass |
+| 003 | `04-torso` | The (41) | 753 | 787 | +34 | Pen wait |
+| 003 | `05-arms-hands` | The (41) | 753 | 824 | +71 | Pen wait |
+| 003 | `07-laptop` | The (41) | 753 | 920 | +167 | Pen wait |
+| 003 | `10-chair-desk` | The (41) | 753 | 945 | +192 | Pen wait |
+| 003 | `30-whiteboard` | — | — | — | — | Too small to measure |
+| 004 | `01-head` | So (68) | 1110 | 1112 | +2 | Pass |
+| 004 | `10-chair-desk-laptop` | So (68) | 1110 | 1112 | +2 | Pass |
+| 004 | `20-whiteboard` | So (68) | 1110 | 1120 | +10 | Pass |
+| 004 | `31-window-plant-stack` | So (68) | 1110 | 1122 | +12 | Pass |
+| 004 | `02-arm-mug` | So (68) | 1110 | 1127 | +17 | Pen wait |
+| 004 | `03-torso` | So (68) | 1110 | 1162 | +52 | Pen wait |
+| 004 | `04-legs` | So (68) | 1110 | 1216 | +106 | Pen wait |
+| 004 | `30-calendar-plant-files` | So (68) | 1110 | 1250 | +140 | Pen wait |
+| 005 | `30-calendar-plant-files` | On (89) | 1430 | 1431 | +1 | Pass |
+| 005 | `12-desk` | On (89) | 1430 | 1432 | +2 | Pass |
+| 005 | `01-head` | On (89) | 1430 | 1433 | +3 | Pass |
+| 005 | `13-desk-cards` | On (89) | 1430 | 1434 | +4 | Pass |
+| 005 | `11-laptop` | On (89) | 1430 | 1437 | +7 | Pass |
+| 005 | `20-window-stacks` | On (89) | 1430 | 1441 | +11 | Pass |
+| 005 | `02-arms-mug` | On (89) | 1430 | 1449 | +19 | Pen wait |
+| 005 | `03-torso` | On (89) | 1430 | 1469 | +39 | Pen wait |
+| 005 | `10-chair` | On (89) | 1430 | 1541 | +111 | Pen wait |
+| 005 | `40-whiteboard` | On (89) | 1430 | 1553 | +123 | Pen wait |
+| 006 | `01-character-desk` | A (108) | 1701 | 1706 | +5 | Pass |
+| 006 | `31-calendar-plant-shelf-chair` | A (108) | 1701 | 1707 | +6 | Pass |
+| 006 | `20-whiteboard` | A (108) | 1701 | 1710 | +9 | Pass |
+| 006 | `30-window` | A (108) | 1701 | 1715 | +14 | Pass |
+
+**Totals.** 24 graded rows: 24 Pass, 0 Fail. 14 pen waits. 007's three objects are not tied to a word. 003 `30-whiteboard` is too small to measure.
+
+**Pen waits.** Each lists the object it waited for:
+
+| Object | Waited | For |
+| --- | --- | --- |
+| 001 `20-calendar-shelf` | 4.53 s | `01-character` |
+| 002 `30-calendar-plant-shelf` | 5.03 s | `01-character` |
+| 003 `04-torso` | 1.13 s | `02-head` |
+| 003 `05-arms-hands` | 2.37 s | `04-torso` |
+| 003 `07-laptop` | 5.57 s | `05-arms-hands` |
+| 003 `10-chair-desk` | 6.40 s | `07-laptop` |
+| 004 `02-arm-mug` | 0.57 s | `01-head` |
+| 004 `03-torso` | 1.73 s | `02-arm-mug` |
+| 004 `04-legs` | 3.53 s | `03-torso` |
+| 004 `30-calendar-plant-files` | 4.67 s | `04-legs` |
+| 005 `02-arms-mug` | 0.63 s | `01-head` |
+| 005 `03-torso` | 1.30 s | `02-arms-mug` |
+| 005 `10-chair` | 3.70 s | `03-torso` |
+| 005 `40-whiteboard` | 4.10 s | `10-chair` |
+
+**Against C081 run 1.** No graded start fails. Rows that changed kind:
+
+- **001.** `20-calendar-shelf` was Pass (+1) and is a pen wait (+136). `02-whiteboard` was a pen wait (+131) and is Pass (+7). The other three starts are the same gaps.
+- **002.** The same four rows, the same gaps.
+- **003.** `06-screen-windows` was a pen wait (+153) and is Pass (+8). `07-laptop` was Pass (+7) and is a pen wait (+167). `10-chair-desk` was Pass (+1) and is a pen wait (+192). Head, shelf, torso and arms keep their gaps. `30-whiteboard` stays too small to measure.
+- **004.** `30-calendar-plant-files` was Pass (+1) and is a pen wait (+140). The other seven starts keep their gaps.
+- **005.** `10-chair` was Pass (+2) and is a pen wait (+111). `40-whiteboard` was Pass (+9) and is a pen wait (+123). The other eight starts keep their gaps.
+- **006.** All four stay Pass. `01-character-desk` moves from +4 to +5, and `31-calendar-plant-shelf-chair` from +1 to +6. `20-whiteboard` stays +9 and `30-window` stays +14.
+
+### Whole video (run 1)
+
+`motion-report.mjs --whole-video --reference`, run twice into `run1/report-whole-1/` and `report-whole-2/`. **Whole video: Pass.**
+
+| Check | Result |
+| --- | --- |
+| The first scene starts at frame 0 | Pass |
+| The video runs as long as the narration | Pass: 2,156 frames against the narration's 2,156 |
+| Every project scene is in the scene starts | Pass: 7 of 7 |
+| Every scene in the starts is in the project | Pass: 7 of 7 |
+| Every scene has its still | Pass |
+| Every scene's final frame is at SSIM 0.95 or more | Pass |
+
+### Approved-cut reference (read only)
+
+The reference is the approved cut, `3BC8A06E…`. Segments 0 and 6 match no still, so 006 and 007 have no reference start. The baseline column is the same measures on the approved segment. It is not a gate, and it is unchanged from C081 because the approved cut did not change.
+
+| Scene | Reference start | Production start | Difference (frames) |
+| --- | ---: | ---: | ---: |
+| 001 | 133 | 0 | −133 |
+| 002 | 403 | 402 | −1 |
+| 003 | 738 | 738 | 0 |
+| 004 | 1092 | 1095 | +3 |
+| 005 | 1413 | 1415 | +2 |
+| 006 | — | 1686 | — |
+| 007 | — | 1899 | — |
+
+| Scene | Drawing share | Hold (s) | Stall (s) | Hand on screen | Hand height | Speed p50 / p90 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 001 | 69.6% | 2.43 | 0.17 | 65.6% | 52.8% | 3,489 / 10,285 |
+| 002 | 56.1% | 4.43 | 0.17 | 70.9% | 65.1% | 2,965 / 9,761 |
+| 003 | 58.2% | 4.47 | 0.17 | 58.5% | 54.4% | 3,795 / 10,531 |
+| 004 | 69.2% | 2.80 | 0.17 | 73.1% | 48.6% | 2,987 / 8,403 |
+| 005 | 47.2% | 4.10 | 0.17 | 71.1% | 43.6% | 3,305 / 13,628 |
+
+### Time
+
+From `run1/time-summary.md`. Artwork preparation is 0. C081's minutes are not carried over.
+
+| Category | Minutes | Entries | Source |
+| --- | ---: | ---: | --- |
+| Artwork preparation | 0 | 0 | The artwork is unchanged |
+| Cue timing | 0 | 0 | No cue or word was set by hand |
+| Motion cleanup | 2 | 1 | Dropping 23 wipes from plan v3; 007's title wipe kept; scene 006 left to the rule |
+| Revision | 0 | 0 | |
+| **Total hands-on** | **2** | **1** | |
+
+- **Render wait, run 1 (100.35 minutes).** Transcription 0.09, the seven fits 90.89 (scene 005's search 73.38), freeze 0.01, export 5.37, the report 3.98. Other steps are 0.26 minutes and are in neither total.
+- **Outside the run log.** The two `--whole-video --reference` reports took 6.14 and 6.09 minutes (`run-stats.json`; peak memory about 1.4 GiB).
+
+### Report repeatability
+
+The two `--whole-video --reference` passes are byte-identical in all five report files. Only `run-stats.json` differs (368,425 ms and 365,519 ms).
+
+### Export repeatability
+
+Run 2 is the same plan into `run2/`. `project.json` and `week1_full.mp4` are the same bytes as run 1. `proposal.json`, `words.json`, `scenes.json` and the built-in `motion-report.json` match as well. The first file that differs is `run-log.json`, in its wall-clock fields.
+
+### Evidence and hashes
+
+Paths are under `Documents/Animation Studio/pilot-eval-c085/week1-fewest-wipes/`. SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `production-plan-v4.json` | `E8FB8EB96C92CA3C261E29670AE3C3F7916C6E0F16A00B4150234420C457A038` |
+| `run1/run-log.json` (`ok`) | `5319C051E0ED46F0944BF3031F29DC45F4C070D11695E6DB8D36DFAF86649406` |
+| `run1.log` | `BD6F50DDFBCBED71137CE84739A89CC5BC0029F44D438D4F2F5CE11A4EAE7401` |
+| `run1/words.json` (same bytes as C063, C070, C077 and C081) | `774B74F91A7385C6BBC511A5F2C04718F303256067E4515ED43C710C9E23890B` |
+| `run1/proposal.json` | `89F7EAC9B167F8373BE103CA081867111BF5DDBBB5AA403DDA22E9C03F4B86C8` |
+| `run1/week1_full.mp4` | `E17052056589B2F435B0432FC2B5D550FB54FEC88452A17037F33D1C2DE59C48` |
+| `run1/project/project.json` | `5EB7E5D474DC2E2AF4121DA2B8D16CCFBCF27B4A6E0B659AC30A844E34D19A74` |
+| `run1/scenes.json` (same bytes as C081 run 1) | `65910B8D0616D4150F117818F34D4F9BA4B8F430C979951797D4EF414AAAA7A9` |
+| `run1/report/motion-report.json` | `B7F601E940F0DCBDE6730D82010DC38DC9D05FBCE9211B3EFC88DD95D1E71179` |
+| `run1/report/motion-report.md` | `963B3905A60BB51A50E56FEC4E968708A9430FF9CA93751A432C059EC0BD4162` |
+| `run1/report-whole-{1,2}/motion-report.json` | `075DF2AFC29711E237EACB3B55D54204DF1A719AB3DD8824314C0D36968A4A6C` |
+| `run1/report-whole-{1,2}/motion-report.md` | `DE63C6F515F32EFD1F911D5FE1F354C5E61C1BF5B29C0E4EC7F276277720175F` |
+| `contact-sheet.png` (both whole-video reports) | `8792CA4897B6ED6E447EE9A78A60F442749B8BA32AC94821AB104596C758975B` |
+| `flagged-frames.png` (both) | `52A932AB1D890504073FC03D71EDC423AD5ECB05917CB576519556C581D1C2ED` |
+| `flagged-frames.json` (both) | `55FE07DBEBA792F8E35C3FDAA27F4B2A372716E5E2A5C22819A8D724A350CC00` |
+| `run1/time-log.json` (1 entry) | `CA3C47726081F2BB065E0FCD710D67081B6B9CFBBEAC89CD7DDB040B93702EEF` |
+| `run1/time-summary.md` | `F40C67562EDC05169D1EF62E2C5E2CBA6586EF35D6BA4F5E22C4A8960BA5762E` |
+| `run2/run-log.json` (`ok`; wall-clock differs from run 1) | `2A4D57A385F9426D6373FC60438E2CD31F8653E69F36437382AF547A2BFF92F5` |
+| `run2.log` | `15BBEFF2F7FE768F99BBE26CAB827BDB628298706743337A4E1C461D28FADD9F` |
+| `run2/proposal.json` (same bytes as run 1) | `89F7EAC9B167F8373BE103CA081867111BF5DDBBB5AA403DDA22E9C03F4B86C8` |
+| `run2/week1_full.mp4` (same bytes as run 1) | `E17052056589B2F435B0432FC2B5D550FB54FEC88452A17037F33D1C2DE59C48` |
+| `run2/project/project.json` (same bytes as run 1) | `5EB7E5D474DC2E2AF4121DA2B8D16CCFBCF27B4A6E0B659AC30A844E34D19A74` |
+
+The run log's input hashes match the manifest: PSD `F8BB498A…`, narration `673074C2…`, hand `82224226…`.
+
+### Card #177 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| Plan v4, both run logs and the proposals are recorded with hashes. No cue is set by hand, and the only approved-cut input is the reference | **Met.** Plan v4, both run logs and the proposal are above. All 7 cue entries on each run are phrase cues. The approved cut was read only by `--reference` |
+| The scorecard names every wipe the rule proposed, and the layers the pen draws in each scene beside C081's | **Met**, above. 23 of 42 drawn, beside C081's 18 of 42 (the card's 16 of 40) |
+| Every scene's graded rows, start rows, pen waits, report-only rows, final-frame SSIM and reference columns are on the scorecard beside C081's, with each row's effect named | **Met**, above |
+| Both produce runs give byte-identical `project.json` and MP4, or the record names the first file that differs | **Met.** Both files match. The run logs differ in wall-clock fields |
+| The time summary gives hands-on minutes by category and in total, with render wait apart, all traced to `time-log.json` and `run-log.json` | **Met**, above |
+| The decision record states Pass or Fail and names any refusal or failing row. Decisions 0049, 0054 and 0056 are unchanged | **Met.** Decision 0059: Fail. No refusal. Failing rows: 003 and 006 median hand height. 0049, 0054 and 0056 unchanged |
+| No code, threshold, rule or art changes in this card | **Met.** Docs only |
+
+### Not verified
+
+- **How the cut looks.** Nobody has watched it. The Fail and every row are the report's.
+
+
