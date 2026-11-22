@@ -45,6 +45,10 @@ const result = await produce({
   onStep: (entry) => {
     const where = entry.scene ? ` ${entry.scene}` : '';
     console.log(`${entry.ok ? 'ok  ' : 'STOP'} ${entry.step}${where} (${entry.ms} ms)`);
+    const detail = /** @type {{ densityWipes?: string[] } | undefined} */ (entry.detail);
+    if (detail?.densityWipes?.length) {
+      console.log(`     density wipes (decision 0058): ${detail.densityWipes.join(', ')}`);
+    }
   },
   onProposal: (proposal) => {
     for (const line of formatProposal(proposal)) console.log(line);

@@ -18,6 +18,7 @@ import { ProjectSession, remasterScene } from '../project/index.js';
 import { transcribeToFile } from '../providers/stt.js';
 import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
+import { applyDensityWipes, proposeDensityWipes } from './propose-density-wipes.js';
 import { layersInDrawOrder, proposeTimings } from './propose.js';
 
 /**
@@ -426,17 +427,74 @@ export async function produce(input) {
   if (!firstSave.ok) return stop('save', null, firstSave.errors);
 
   // The paced fit, scene by scene, into the window before the next cue.
+  // On duration.too-dense, propose the fewest default wipes (decision 0058),
+  // apply them, record them on proposal.json, and fit again.
   const narrationTicks = session.project?.narration?.durationTicks ?? 0;
+  /** @type {import('./propose.js').Proposal} */
+  let liveProposal = proposal.value;
   for (let i = 0; i < cues.value.length; i++) {
     const cue = cues.value[i];
     const end = i + 1 < cues.value.length ? cues.value[i + 1].cueTicks : narrationTicks;
+    const windowTicks = end - cue.cueTicks;
     const fitted = await run('fit', cue.scene, () => {
-      const r = session.fitSceneDrawWindow(sceneIdOf(cue.scene), end - cue.cueTicks, { mode: 'paced' });
-      if (!r.ok) return { ok: false, errors: r.errors };
+      const sceneId = sceneIdOf(cue.scene);
+      let r = session.fitSceneDrawWindow(sceneId, windowTicks, { mode: 'paced' });
+      /** @type {import('./propose-density-wipes.js').DensityWipeProposal | null} */
+      let density = null;
+      if (!r.ok && r.errors[0]?.code === 'duration.too-dense') {
+        const planScene = plan.scenes.find((s) => s.id === cue.scene);
+        if (!planScene || !session.project) {
+          return { ok: false, errors: r.errors };
+        }
+        const proposed = proposeDensityWipes({
+          project: session.project,
+          sceneId,
+          planScene,
+          windowTicks,
+        });
+        if (!proposed.ok) return { ok: false, errors: proposed.errors };
+        if (!proposed.proposal) return { ok: false, errors: r.errors };
+        density = proposed.proposal;
+        const applied = applyDensityWipes(session, sceneId, density);
+        if (!applied.ok) return { ok: false, errors: applied.errors };
+        liveProposal = {
+          ...liveProposal,
+          scenes: liveProposal.scenes.map((s) => (s.id === cue.scene ? { ...s, densityWipes: density } : s)),
+        };
+        const text = `${JSON.stringify(liveProposal, null, 2)}\n`;
+        writeFileSync(proposalPath, text);
+        r = session.fitSceneDrawWindow(sceneId, windowTicks, { mode: 'paced' });
+        if (!r.ok) {
+          return {
+            ok: false,
+            errors: [{
+              code: 'density.still-too-dense',
+              message: `Scene ${cue.scene}: wiping every candidate does not fit. Nothing was exported.`,
+            }],
+          };
+        }
+      } else if (!r.ok) {
+        return { ok: false, errors: r.errors };
+      }
       const saved = session.save(projectDir);
       if (!saved.ok) return { ok: false, errors: saved.errors };
       const fit = /** @type {{ waits?: unknown[], pauses?: unknown[] }} */ (r);
-      return { ok: true, value: null, detail: { windowTicks: end - cue.cueTicks, waits: fit.waits?.length ?? 0, pauses: fit.pauses?.length ?? 0 } };
+      return {
+        ok: true,
+        value: null,
+        detail: {
+          windowTicks,
+          waits: fit.waits?.length ?? 0,
+          pauses: fit.pauses?.length ?? 0,
+          ...(density ? {
+            densityWipes: density.layers,
+            needSecondsBefore: density.needSecondsBefore,
+            availableSecondsBefore: density.availableSecondsBefore,
+            needSecondsAfter: density.needSecondsAfter,
+            availableSecondsAfter: density.availableSecondsAfter,
+          } : {}),
+        },
+      };
     });
     if (!fitted.ok) return stop('fit', cue.scene, fitted.errors, { projectDir });
   }

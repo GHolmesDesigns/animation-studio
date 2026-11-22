@@ -17,11 +17,11 @@ Issues: [C065 - Produce an exported, scored cut from a production plan with one 
 | `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), with the plan's own values kept as written, and starts a closing scene with no words by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md). Writes `proposal.json` and prints it as a table. A phrase it cannot place, or a closing scene with no time left, is refused here, before any cue is set | `proposeTimings` |
 | `cues` | Sets each scene's cue from the proposal, in plan order | `setSceneCue` |
 | `objects` | Sets each object's reveal from the plan and its word anchor from the proposal: the plan's objects in plan order, then the scene's other layers in draw order | `setObjectReveal`, `setObjectAnchor` |
-| `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end) | `fitSceneDrawWindow` |
+| `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end). When a scene is refused as `duration.too-dense`, proposes the fewest default left-to-right wipes that let it fit ([decision 0058](../decisions/0058-propose-fewest-density-wipes.md)), applies them, records them on `proposal.json`, and fits again | `fitSceneDrawWindow`, `proposeDensityWipes` |
 | `freeze`, `export` | Freezes the project and exports the narrated 1080p MP4 | `freeze`, `exportSnapshot` |
 | `scene-starts`, `report` | Writes `scenes.json` from the project's cues and the plan's character layers, then runs the motion report | `runMotionReport` |
 
-It stops at the first refusal. The command names the step, the scene and the module's own error, and keeps everything written so far. The project is saved after the setup steps and after each accepted fit, so `project/project.json` is always the last valid state.
+It stops at the first refusal. A recoverable `duration.too-dense` is not a stop: the fit step proposes wipes first (decision 0058). Any other refusal, including a scene that still cannot fit after every candidate is wiped, or a scene with more than 12 candidates, stops the run. The command names the step, the scene and the module's own error, and keeps everything written so far. The project is saved after the setup steps and after each accepted fit, so `project/project.json` is always the last valid state.
 
 ## The plan file
 
@@ -65,6 +65,16 @@ The plan is JSON, checked in full before anything runs. A field the schema does 
 | `scenes[].objects` | Per layer, by its name: `word` (the anchor word index, as `anchor-object.mjs` uses it, or `null` to keep the object untied to any word), `reveal` (`draw`, `wipe`, `fade` or `pop`, with a `direction` for a wipe) and `character` (true for the character's parts) |
 
 Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase` (`"phrase": null` counts as one). An object with no `word` in the plan, named in `objects` or not, takes the scene's opening word (decision 0047); one not named is drawn.
+
+## Density wipes when a scene is too dense (decision 0058)
+
+When the paced fit refuses a scene as `duration.too-dense`, produce proposes the fewest layers to wipe so the scene fits, applies them, and continues. A scene that already fits is not touched.
+
+- **Candidates** are layers the plan leaves on the pen with no `reveal` set. A plan reveal always wins: wipe, fade, pop, and an explicit `"reveal": { "mode": "draw" }` are never proposed away (or onto). A plan can pin a layer on the pen with `"mode": "draw"`.
+- **The wipe** is the default left-to-right wipe. Fade, pop, direction and duration are not chosen here.
+- **Ties** among equally small sets: keep every `character: true` layer drawn; then leave the most line on the pen; then prefer the lowest draw numbers (numeric prefixes of layer names).
+- **Search** is exhaustive up to 12 candidates. More than 12 is refused with the count. When no set fits, even with every candidate wiped, the scene is refused by name and nothing is exported.
+- **Output.** `proposal.json` gains a per-scene `densityWipes` block (`layers`, need and available seconds before and after, and each wipe marked `"setBy": "rule"`) only when wipes were proposed. The run log's fit step lists the same layers. Scenes that needed no density wipe omit the block, so a plan that already fits stays byte-identical.
 
 ## Proposed cues and object words (decision 0047)
 
@@ -121,7 +131,7 @@ The folder must be new or empty. It defaults to `<plan folder>/<id>`.
 | Path | Contents |
 | --- | --- |
 | `run-log.json` | Every step with its scene, start and end wall-clock, ms and result. Also: every input with its SHA-256, the plan's hash, the repository commit, each cue's form with whether it was set by hand, and the overall result (`ok` or `stopped`) |
-| `proposal.json` | The proposed cues and object words, with what set each one (above) |
+| `proposal.json` | The proposed cues and object words, with what set each one (above), plus any density wipes from decision 0058 |
 | `handoffs/`, `proposals/`, `assembled/` | Each scene's intermediate folders |
 | `project/` | The saved project, with its frozen snapshot under `renders/<id>/` |
 | `words.json` | Only when the narration was transcribed |

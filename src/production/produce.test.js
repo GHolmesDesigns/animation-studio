@@ -184,8 +184,9 @@ test('a fully specified plan is unchanged: every cue and word is the plan\'s, an
   ]);
 });
 
-test('a refused fit stops at that scene, keeps what earlier steps wrote, and leaves the last valid project; a cueTicks cue is marked set by hand', async (t) => {
-  // Two seconds cannot hold the 2 s end hold plus any drawing, so the fit refuses.
+test('a scene that stays too dense after every candidate wipe stops at fit, keeps earlier work, and exports nothing; cueTicks is marked set by hand', async (t) => {
+  // Two seconds cannot hold the 2 s wipe hold plus a wipe interval, even with
+  // every pen layer wiped, so density search refuses (decision 0058).
   const dir = temp(t);
   // The torso and the desk are untied in the plan, so only the head waits for its word.
   const untied = { ...OBJECTS, '02-torso': { character: true, word: null }, '10-desk': { ...OBJECTS['10-desk'], word: null } };
@@ -194,8 +195,10 @@ test('a refused fit stops at that scene, keeps what earlier steps wrote, and lea
   const result = await produce({ planPath, outDir: out });
   assert.equal(result.ok, false);
   assert.deepEqual(result.stoppedAt, { step: 'fit', scene: '001' });
-  assert.equal(result.errors?.[0].code, 'duration.too-dense');
+  assert.equal(result.errors?.[0].code, 'density.still-too-dense');
+  assert.match(result.errors?.[0].message ?? '', /Scene 001: wiping every candidate does not fit/);
   assert.deepEqual(result.handSetCues, ['001']);
+  assert.equal(existsSync(join(out, 'fixture_cut.mp4')), false, 'nothing is exported');
 
   for (const kept of ['handoffs/001/handoff.json', 'assembled/001', 'proposals/001', 'project/project.json']) {
     assert.equal(existsSync(join(out, kept)), true, kept);
@@ -215,8 +218,31 @@ test('a refused fit stops at that scene, keeps what earlier steps wrote, and lea
   const last = log.steps.at(-1);
   assert.equal(last.step, 'fit');
   assert.equal(last.ok, false);
-  assert.equal(last.errors[0].code, 'duration.too-dense');
+  assert.equal(last.errors[0].code, 'density.still-too-dense');
   assert.equal(log.steps.some((s) => s.step === 'export'), false, 'nothing runs after the stop');
+});
+
+test('a fitting plan writes no densityWipes block and stays byte-identical across runs', async (t) => {
+  // The numbered-layers fixture is not dense in a 3.5 s window, so decision
+  // 0058 must leave proposal.json unchanged (C065 / C067 regression shape).
+  const dir = temp(t);
+  const planPath = setUp(dir, 3.5, { cueWord: 1, objects: OBJECTS });
+  const [a, b] = await Promise.all([
+    produce({ planPath, outDir: join(dir, 'run1') }),
+    produce({ planPath, outDir: join(dir, 'run2') }),
+  ]);
+  assert.equal(a.ok, true, JSON.stringify(a.errors));
+  assert.equal(b.ok, true, JSON.stringify(b.errors));
+  const proposalPath = join(dir, 'run1', 'proposal.json');
+  const proposal = JSON.parse(readFileSync(proposalPath, 'utf8'));
+  assert.equal(proposal.scenes[0].densityWipes, undefined);
+  assert.equal(
+    readFileSync(proposalPath, 'utf8'),
+    readFileSync(join(dir, 'run2', 'proposal.json'), 'utf8'),
+  );
+  const fit = JSON.parse(readFileSync(join(dir, 'run1', 'run-log.json'), 'utf8'))
+    .steps.find((/** @type {{ step: string }} */ s) => s.step === 'fit');
+  assert.equal(fit.detail.densityWipes, undefined);
 });
 
 test('a layer name the scene does not have stops at the object step and lists the layers it has', async (t) => {

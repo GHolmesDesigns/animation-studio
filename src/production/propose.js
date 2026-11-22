@@ -29,11 +29,25 @@ import { isMarker, matchPhrase, PHRASE_MIN_WORDS, phraseTokens, spokenWords } fr
  *   note?: string,
  * }} ProposedObject
  * @typedef {{
+ *   layer: string,
+ *   setBy: 'rule',
+ *   reveal: { mode: 'wipe', direction: 'left-to-right' },
+ * }} ProposedDensityWipe
+ * @typedef {{
+ *   layers: string[],
+ *   needSecondsBefore: number,
+ *   availableSecondsBefore: number,
+ *   needSecondsAfter: number,
+ *   availableSecondsAfter: number,
+ *   wipes: ProposedDensityWipe[],
+ * }} ProposedDensityWipes
+ * @typedef {{
  *   id: string,
  *   cue: ProposedCue,
  *   phrase: null | { text: string, wordIndexes: number[], matchedWords: number, of: number },
  *   openingWord: null | { index: number, text: string, startFrame: number },
  *   objects: ProposedObject[],
+ *   densityWipes?: ProposedDensityWipes,
  * }} ProposedScene
  * @typedef {{
  *   kind: 'animation-studio.produce-proposal',
@@ -313,6 +327,14 @@ export function formatProposal(proposal) {
     const planned = s.objects.filter((o) => o.set === 'plan');
     if (planned.length > 0) {
       lines.push(`  ${s.id} objects set in the plan: ${planned.map((o) => `${o.layer} ${o.word === null ? 'untied' : `word ${o.word}`}`).join(', ')}`);
+    }
+  }
+  const density = proposal.scenes.filter((s) => s.densityWipes && s.densityWipes.layers.length > 0);
+  if (density.length > 0) {
+    lines.push('Proposed density wipes (decision 0058; plan reveals win):');
+    for (const s of density) {
+      const d = /** @type {ProposedDensityWipes} */ (s.densityWipes);
+      lines.push(`  ${s.id}  ${d.layers.join(', ')}  (need ${d.needSecondsBefore.toFixed(2)} s → ${d.needSecondsAfter.toFixed(2)} s; ${d.availableSecondsBefore.toFixed(2)} s available)`);
     }
   }
   return lines;
