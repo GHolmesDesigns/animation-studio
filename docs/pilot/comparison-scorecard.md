@@ -1,4 +1,4 @@
-# Pilot comparison scorecard
+﻿# Pilot comparison scorecard
 
 Sample: The Spine Week 1, scenes 003–005, time `00:00:23:21`–`00:00:56:17` at 30 fps (`HH:MM:SS:FF`)
 
@@ -1902,4 +1902,217 @@ The run log's input hashes match the manifest: PSD `F8BB498A…`, narration `673
 
 - **How the cut looks.** Nobody has watched it. The Fail and every row are the report's.
 
+## Wave 8 Brightwell full production (C087) — **Fail (2026-11-23)**
 
+Card: [C087 - Produce the whole Brightwell render and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/179). Decision record: [`0061-c087-brightwell-production-result.md`](../decisions/0061-c087-brightwell-production-result.md) (proposed). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), [0050](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md), [0056](../decisions/0056-c081-week1-clear-rerun-result.md), [0059](../decisions/0059-c085-week1-fewest-wipes-result.md) and [0060](../decisions/0060-skip-path-tracing-for-plan-reveals.md) and does not change them. C085's rows above stay as scored.
+
+**Result: Fail.** Run 3 exported on plan v2 after C089. Scenes 001, 002 and 006 fail median hand height. Scene 005's `51-logo` start fails (late by 20 frames). Whole-video checks pass. No cue was set by hand. No reference cut.
+
+### The run
+
+Ran `node scripts/produce.mjs <plan> --out <run folder>` from the repository, with `WHISPER_MODEL` set to the studio `models/ggml-base.en.bin`. Folders are under `Documents/Animation Studio/pilot-eval-c087/brightwell-full/`.
+
+| Run | Plan | Where it ended | Wall-clock (UTC) |
+| --- | --- | --- | --- |
+| `run1/` | `production-plan-v1.json` | **Stopped** at `paths` (scene 001): `01-rain` → `input.no-line-art` | 15:35:58–15:36:00 |
+| `run2-wipe-probe/` | wipe probe before C089 | **Stopped** at the same place | same day |
+| `run3/` | `production-plan-v2.json` | **Exported.** Built-in report: `still.missing`. Two external `--whole-video` reports completed | 16:53:06–16:59:09 |
+
+**Plan v2.** Plan v1 phrases, plus left-to-right wipes on the four layers that refuse path proposal (decision 0060 skips tracing them). Scene 007 uses transcribed "Plan start…". No character flags. No `cueTicks`, no `cueWord`, no object `word`.
+
+### What the plan sets
+
+| Setting | Plan v2 (run 3) |
+| --- | --- |
+| Scene cues | Opening phrases for 001–008. No `cueTicks` or `cueWord` |
+| Object words | None |
+| Character flags | None |
+| Reveals | Four plan wipes: 001 `01-rain`, 004 `41-logo`, 005 `51-logo`, 007 `71-logo`, left to right |
+
+All 8 cue entries on run 3 are phrase cues with `setByHand: false`.
+
+### Cues (run 3)
+
+| Scene | Cue frame | Set by | Opening word |
+| --- | ---: | --- | --- |
+| 001 | 0 | rule: first scene | 0 "One" (2.1) |
+| 002 | 187 | rule: where the previous spoken word ends | 20 "Brightwell" (187.8) |
+| 003 | 328 | rule: where the previous spoken word ends | 35 "just" (328.2) |
+| 004 | 458 | rule: where the previous spoken word ends | 50 "Our" (458.4) |
+| 005 | 585 | rule: where the previous spoken word ends | 63 "Then," (585.6) |
+| 006 | 743 | rule: where the previous spoken word ends | 78 "Your" (745.5) |
+| 007 | 947 | rule: where the previous spoken word ends | 99 "Plan" (947.4) |
+| 008 | 1068 | rule: where the previous spoken word ends | 112 "Visit" (1068.6) |
+
+### Wipes the rule proposed (run 3)
+
+From `run3/proposal.json`. Each density wipe is `"setBy": "rule"`, left to right. Need and available are seconds before the wipe, then after.
+
+| Scene | Wipes | Need / available before | After |
+| --- | --- | --- | --- |
+| 001 | `02-roof-drain`, `03-house` | 8.61 / 4.99 | 3.36 / 4.99 |
+| 002 | `21-old-way` | 4.89 / 3.76 | 2.61 / 3.76 |
+| 003 | `32-options`, `33-laptop` | 9.70 / 3.47 | 2.61 / 3.47 |
+| 004 | `42-truck`, `43-install` | 7.96 / 3.39 | 2.40 / 3.39 |
+| 005 | `53-tech` | 7.71 / 4.21 | 3.87 / 4.21 |
+| 006 | `61-savings`, `62-home` | 9.36 / 5.44 | 4.78 / 5.44 |
+| 007 | none | the scene fitted | |
+| 008 | `81-logo`, `82-url` | 5.61 / 2.80 | 2.74 / 2.80 |
+
+Twelve rule wipes. The plan adds four more that decision 0060 skips at path time.
+
+### Layers the pen draws
+
+Reveal mode `draw` on the saved project.
+
+| Scene | This run draws |
+| --- | --- |
+| 001 | 1 of 4: `04-sidwalk-flowers` |
+| 002 | 2 of 3: `22-new-way`, `23-flowers` |
+| 003 | 2 of 4: `31-logo`, `34-items` |
+| 004 | 1 of 4: `44-raining` |
+| 005 | 2 of 4: `52-house`, `54-services` |
+| 006 | 2 of 4: `63-logo`, `64-sidewalk` |
+| 007 | 2 of 3: `72-barrel`, `73-offer` |
+| 008 | 2 of 4: `83-offer`, `84-cta` |
+| **Total** | **14 of 30** |
+
+### Scene rows (run 3)
+
+From `run3/report-whole-1/motion-report.json`, byte-identical to `report-whole-2`. **RO** is report-only under decision 0045. Hand height is graded at 43–66% because the report is `--whole-video` (decision 0053).
+
+| Row (gate) | 001 | 002 | 003 | 004 | 005 | 006 | 007 | 008 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Drawing share (30–80%) | 54.5% RO | 52.5% RO | 56.2% RO | 56.7% RO | 73.4% RO | 71.1% RO | 64.5% RO | 78.1% RO |
+| Hold on the finished picture (≥ 2.0 s) | 2.77 RO | 2.17 RO | 1.83 RO | 1.77 RO | 1.33 RO | 1.90 RO | 1.37 RO | 0.70 RO |
+| Longest stall (≤ 1.5 s) | 0.17 RO | 0.10 RO | 0.20 RO | 0.13 RO | 0.17 RO | 0.20 RO | 0.17 RO | 0.20 RO |
+| Speed p50 (≤ 5,700 px/s) | 3,251 Pass | 2,199 Pass | 2,152 Pass | 2,145 Pass | 2,740 Pass | 2,352 Pass | 2,704 Pass | 2,667 Pass |
+| Speed p90 (≤ 12,600 px/s) | 5,734 Pass | 4,295 Pass | 5,715 Pass | 3,803 Pass | 4,810 Pass | 5,715 Pass | 5,401 Pass | 5,698 Pass |
+| Jumps > 150 px, lift < 2 frames (0) | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass | 0 Pass |
+| Hand on screen (≥ 55%) | 92.2% RO | 98.7% RO | 95.9% RO | 98.6% RO | 96.6% RO | 95.2% RO | 98.7% RO | 98.8% RO |
+| Median hand height (43–66%) | **37.8% Fail** | **42.2% Fail** | 46.1% Pass | 55.1% Pass | 52.5% Pass | **35.8% Fail** | 62.4% Pass | 57.5% Pass |
+| Character first | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
+| Final-frame SSIM (≥ 0.95) | 0.9934 | 0.9950 | 0.9923 | 0.9942 | 0.9928 | 0.9980 | 0.9943 | 0.9943 |
+| **Scene result** | **Fail** | **Fail** | Pass | Pass | Pass | **Fail** | Pass | Pass |
+
+001 fails because `04-sidwalk-flowers` holds the hand at 38.1% for 94 frames. 002 fails because `23-flowers` holds the hand at 36.1% for 21 frames. 006 fails because `64-sidewalk` holds the hand at 28.9% for 111 frames. Holds under 2.0 s in 003–008 are report-only (decision 0045).
+
+### Start rows (run 3)
+
+Scored under decisions 0045 and 0052. **Gap** is the video start minus the word start, in frames. The approved-start columns are absent.
+
+| Scene | Object | Word (index) | Word frame | Video start | Gap | Row |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 001 | `03-house` | One (0) | 2 | 4 | +2 | Pass |
+| 001 | `02-roof-drain` | One (0) | 2 | 5 | +3 | Pass |
+| 001 | `01-rain` | One (0) | 2 | 6 | +4 | Pass |
+| 001 | `04-sidwalk-flowers` | One (0) | 2 | 7 | +5 | Pass |
+| 002 | `21-old-way` | Brightwell (20) | 187 | 190 | +3 | Pass |
+| 002 | `22-new-way` | Brightwell (20) | 187 | 194 | +7 | Pass |
+| 002 | `23-flowers` | Brightwell (20) | 187 | 248 | +61 | Pen wait |
+| 003 | `31-logo` | just (35) | 328 | 330 | +2 | Pass |
+| 003 | `33-laptop` | just (35) | 328 | 332 | +4 | Pass |
+| 003 | `32-options` | just (35) | 328 | 333 | +5 | Pass |
+| 003 | `34-items` | just (35) | 328 | 365 | +37 | Pen wait |
+| 004 | `42-truck` | Our (50) | 458 | 460 | +2 | Pass |
+| 004 | `41-logo` | Our (50) | 458 | 461 | +3 | Pass |
+| 004 | `43-install` | Our (50) | 458 | 465 | +7 | Pass |
+| 004 | `44-raining` | Our (50) | 458 | 465 | +7 | Pass |
+| 005 | `52-house` | Then, (63) | 585 | 592 | +7 | Pass |
+| 005 | `53-tech` | Then, (63) | 585 | 592 | +7 | Pass |
+| 005 | `51-logo` | Then, (63) | 585 | 605 | +20 | **Fail** |
+| 005 | `54-services` | Then, (63) | 585 | 659 | +74 | Pen wait |
+| 006 | `63-logo` | Your (78) | 745 | 746 | +1 | Pass |
+| 006 | `62-home` | Your (78) | 745 | 747 | +2 | Pass |
+| 006 | `61-savings` | Your (78) | 745 | 752 | +7 | Pass |
+| 006 | `64-sidewalk` | Your (78) | 745 | 785 | +40 | Pen wait |
+| 007 | `71-logo` | Plan (99) | 947 | 950 | +3 | Pass |
+| 007 | `72-barrel` | Plan (99) | 947 | 955 | +8 | Pass |
+| 007 | `73-offer` | Plan (99) | 947 | 1011 | +64 | Pen wait |
+| 008 | `82-url` | Visit (112) | 1068 | 1071 | +3 | Pass |
+| 008 | `81-logo` | Visit (112) | 1068 | 1073 | +5 | Pass |
+| 008 | `83-offer` | Visit (112) | 1068 | 1079 | +11 | Pass |
+| 008 | `84-cta` | Visit (112) | 1068 | 1099 | +31 | Pen wait |
+
+**Totals.** 24 graded rows: 23 Pass, 1 Fail (`51-logo`). 6 pen waits.
+
+**Pen waits.**
+
+| Object | Wait | For |
+| --- | ---: | --- |
+| 002 `23-flowers` | 2.03 s | `22-new-way` |
+| 003 `34-items` | 1.23 s | `31-logo` |
+| 005 `54-services` | 2.47 s | `52-house` |
+| 006 `64-sidewalk` | 1.33 s | `63-logo` |
+| 007 `73-offer` | 2.13 s | `72-barrel` |
+| 008 `84-cta` | 1.03 s | `83-offer` |
+
+### Whole video (run 3)
+
+`motion-report.mjs --whole-video` (no `--reference`), run twice into `run3/report-whole-1/` and `report-whole-2/`. Stills were copies of C086's Brightwell stills named `NNN.png` under `stills-for-report/` (produce's built-in report refused `brightwell-NNN.png`). **Whole video: Pass.**
+
+| Check | Result |
+| --- | --- |
+| The first scene starts at frame 0 | Pass |
+| The video runs as long as the narration | Pass: 1,173 frames against the narration's 1,173 |
+| Every project scene is in the scene starts | Pass: 8 of 8 |
+| Every scene in the starts is in the project | Pass: 8 of 8 |
+| Every scene has its still | Pass |
+| Every scene's final frame is at SSIM 0.95 or more | Pass |
+
+### Time
+
+From `run3/time-summary.md`. The PSD's build before intake is not included (C086).
+
+| Category | Minutes | Entries | Source |
+| --- | ---: | ---: | --- |
+| Artwork preparation | 30 | 1 | C086 Photoshop intake |
+| Cue timing | 0 | 0 | No cue or word was set by hand |
+| Motion cleanup | 5 | 1 | Plan v2: four wipes after C089 |
+| Revision | 0 | 0 | |
+| **Total hands-on** | **35** | **2** | |
+
+- **Render wait, run 3 (5.89 minutes).** Fits 3.11, export 2.78, freeze 0.01, report 0.00 (stopped). Other steps 0.16 minutes.
+- **Outside the run log.** The two `--whole-video` reports took 2.40 and 2.35 minutes (`run-stats.json`; peak memory about 1.1 GiB).
+
+### Report repeatability
+
+The two `--whole-video` passes are byte-identical in all five report files. Only `run-stats.json` differs (143,772 ms and ~140,782 ms).
+
+### Evidence and hashes
+
+Paths are under `Documents/Animation Studio/pilot-eval-c087/brightwell-full/`. SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `production-plan-v1.json` | `4C1DAE2164100189FF241C3909C7303034A5172E13411C4CE92F5934B4096027` |
+| `production-plan-v2.json` | `36ABC220D2FEFECD2044B447CB0D5A73285F3643FC695DF6C4385E12E22B59ED` |
+| `run1/run-log.json` (`stopped`) | `328878B755517C3940EE0675D9E969F4971B8FC7AE9B3AA6F5671BD07327FFE3` |
+| `run3/run-log.json` (`stopped` at built-in report; export ok) | `BAA09DB1979F02E354ECFF1A7E97A9435B87257FA296D6809D154E7FFE67F85C` |
+| `run3.log` | `477C6E1E4F056FFDF3246EAA8A0BDAF06F5B3E63BB116528A91083148BDBE24B` |
+| `run3/proposal.json` | `268DE832E41E096B184891C49013762AE31A8D482613C83588F176E7F78B21D6` |
+| `run3/brightwell_full.mp4` | `F0F17788EE5CA71061E0DD73D8901A8675E5A93E89E477FCFD47113F6BC1D240` |
+| `run3/project/project.json` | `4934AA155BAFAF56EE28454896AF29ACC54B3861C825D3617C4E533A68660A35` |
+| `run3/scenes.json` | `F9135E6B0D6DFCE61B330BE31ECBD9E4AA84910AB2DFFDEE66F2A12F5DEB431B` |
+| `run3/report-whole-{1,2}/motion-report.json` | `29A5691906F4CB9F5CCFD3C84968590D1BB21E4709813917A911F6240BDFC07A` |
+| `run3/report-whole-{1,2}/motion-report.md` | `B1AE793C7D0FD1AAB00933F9C4C5C13A63729D7337FA3DBE948E50D981793443` |
+| `contact-sheet.png` (both) | `CE51DF0471C8E487DA9D7D1530CA02899E937AF05F1FDBB2179BE25E0CC6A105` |
+| `flagged-frames.png` (both) | `98694BDCFDB74E92EB85C99761E749C1E69712B374228479A4A34DE67F95A39D` |
+| `flagged-frames.json` (both) | `09C17D7BCC94143A9A05CF8D2BD8ABB36C11777B162E3A47D29154E0195C065B` |
+| `run3/time-log.json` (2 entries) | `39D9D6D1CF5F536DE88D044CB0DD28DC6DCBFB23CD495F36E2CBFBF32313D537` |
+| `run3/time-summary.md` | `9F8772C06D570F8DE3627B2EC63EB75CA632F9EF030E63DC3C789A760E1BE203` |
+
+### Card #179 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| The plan, the run log and the proposal are recorded with hashes. No cue is set by hand, and no reference-cut timing is used | **Met.** Plans, run logs and proposal above. All cues are phrases. No `--reference` |
+| The cut covers every scene, and its duration matches the narration within one frame | **Met.** 8 scenes; 1,173 frames |
+| Every scene's graded rows, start rows, pen waits, report-only rows and final-frame SSIM are on the scorecard, with rule wipes and pen-drawn layers | **Met**, above |
+| The time summary gives Brightwell's hands-on minutes by category from C086's intake, with render wait apart and pre-intake PSD named as not included | **Met**, above |
+| The decision record states Pass or Fail, and names any refusal or failing row. No earlier decision is changed | **Met.** Decision 0061: Fail. Failing rows named. 0002, 0047, 0050, 0056, 0059, 0060 unchanged |
+| No code, threshold or rule changes in this card, and no Brightwell art or audio is committed | **Met.** Docs only. C089 was a separate card |
+
+### Not verified
+
+- **How the cut looks.** Nobody has watched it. The Fail and every row are the report's.
