@@ -2576,6 +2576,66 @@ function tryLoadLayerRasters(scene) {
 }
 
 /**
+ * Move a fitted scene later by `delayTicks` and keep its duration.
+ * The scene-change wipe uses this so the pen stays off while the next
+ * picture wipes in (decision 0064). Cues, strokes and reveals move together.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {number} delayTicks
+ * @param {number} durationTicks
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
+ */
+export function delayScenePlayback(project, sceneId, delayTicks, durationTicks) {
+  if (!isFrameAligned(delayTicks) || !isFrameAligned(durationTicks) || durationTicks <= 0) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'cue.invalid',
+        path: '/scenes',
+        message: 'Scene playback delay and duration must land on a whole frame, and the duration must be at least one frame.',
+      }],
+    };
+  }
+  const index = project.scenes.findIndex((entry) => entry.scene.id === sceneId);
+  if (index < 0) {
+    return {
+      ok: false,
+      errors: [{ code: 'scene.missing', path: '/scenes', message: `This project has no scene "${sceneId}".` }],
+    };
+  }
+  const entry = project.scenes[index];
+  const objectCues = entry.objectCues.map((cue) => cloneObjectCue({
+    ...cue,
+    cueTicks: cue.cueTicks + delayTicks,
+  }));
+  const strokes = entry.timeline.strokes.map((stroke) => ({
+    ...stroke,
+    startTicks: stroke.startTicks + delayTicks,
+    endTicks: stroke.endTicks + delayTicks,
+  }));
+  if (strokes.some((stroke) => stroke.endTicks > durationTicks)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'hold.too-short',
+        path: '/scenes',
+        message: 'Delaying the pen until the scene wipe has finished runs past the scene.',
+      }],
+    };
+  }
+  const timeline = withTimelineReveals({
+    ...entry.timeline,
+    strokes,
+    durationTicks,
+    durationFrames: durationTicks / TICKS_PER_FRAME,
+  }, objectCues);
+  const scenes = project.scenes.map((scene, i) => (i === index
+    ? { ...scene, objectCues, timing: authorTiming(timeline), timeline }
+    : scene));
+  return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/**
  * @template {Project} T
  * @param {T} project
  * @returns {T}

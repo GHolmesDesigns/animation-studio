@@ -13,13 +13,14 @@ import {
   proposePaths,
 } from '../scene/index.js';
 import { prepareHandoff } from '../scene/prepare-handoff.js';
-import { TICKS_PER_FRAME } from '../scene/timeline.js';
+import { penStrokes } from '../scene/pen.js';
+import { PEN_LIFT_TICKS, TICKS_PER_FRAME } from '../scene/timeline.js';
 import { ProjectSession, remasterScene } from '../project/index.js';
+import { DEFAULT_REVEAL_DURATION_TICKS } from '../project/reveal.js';
 import { transcribeToFile } from '../providers/stt.js';
 import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
 import { planNonPenReveal } from './plan-path-skip.js';
-import { applyDensityWipes, proposeDensityWipes } from './propose-density-wipes.js';
 import { layersInDrawOrder, proposeTimings } from './propose.js';
 
 /**
@@ -62,6 +63,17 @@ import { layersInDrawOrder, proposeTimings } from './propose.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+/** Scene-change wipe: the default reveal, 15 frames, left to right (decision 0064). */
+const SCENE_WIPE_TICKS = DEFAULT_REVEAL_DURATION_TICKS;
+/**
+ * The pen's entrance lift starts when the wipe ends, so the pen is off for
+ * every frame of the wipe.
+ */
+const SCENE_WIPE_PEN_LEAD_TICKS = SCENE_WIPE_TICKS + PEN_LIFT_TICKS;
+
+/** Path-proposal refusals that mean the pen cannot draw the layer. */
+const PEN_CANNOT_DRAW = new Set(['input.no-line-art', 'input.not-line-art', 'input.too-complex']);
+
 /** @param {string} file */
 const sha256File = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 /** @param {string} text */
@@ -103,7 +115,8 @@ function approval(scene, planSha256, regionsResolved) {
  * Turn a production plan into an exported, scored cut: intake, handoffs,
  * path proposals, assembly, project with narration and words, the proposed
  * cues and object words (decision 0047, written to proposal.json), cues,
- * reveals, anchors, the paced fit for each scene, freeze, export and the
+ * reveals, anchors, the paced fit for each scene, a left-to-right wipe
+ * between scenes with the pen off (decision 0064), freeze, export and the
  * motion report.
  * Stops at the first refusal and leaves everything done so far in the output
  * folder, with the project saved at its last valid state.
@@ -252,6 +265,8 @@ export async function produce(input) {
       const perLayer = [];
       /** @type {Array<{ layer: string, reveal: string }>} */
       const skipped = [];
+      /** @type {Array<{ layer: string, code: string }>} */
+      const sceneWipe = [];
       for (const layer of opened.scene.layers) {
         // C089 / decision 0060: a plan wipe, fade or pop skips path tracing.
         // The layer stays in the handoff and assembled scene; setObjectReveal
@@ -264,7 +279,16 @@ export async function produce(input) {
         const inkDir = join(outDir, 'proposals', sceneNo, `${layer.id}-ink`);
         const planDir = join(outDir, 'proposals', sceneNo, layer.id);
         const ink = proposePaths({ sourcePath: join(handoffDir, layer.file), outDir: inkDir, name: layer.name });
-        if (!ink.ok) return { ok: false, errors: ink.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
+        if (!ink.ok) {
+          // Decision 0064: a layer the pen cannot draw rides the scene-change
+          // wipe. It is not given an in-scene wipe while other layers draw.
+          const code = ink.errors[0]?.code ?? '';
+          if (PEN_CANNOT_DRAW.has(code)) {
+            sceneWipe.push({ layer: layer.name, code });
+            continue;
+          }
+          return { ok: false, errors: ink.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
+        }
         const fill = proposeFillSweeps({ sceneDir: inkDir, outDir: planDir, name: layer.name });
         if (!fill.ok) return { ok: false, errors: fill.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
         const session = new ProposalSession();
@@ -289,7 +313,12 @@ export async function produce(input) {
       return {
         ok: true,
         value: { plans, regionsResolved },
-        detail: { regionsResolved, layers: perLayer, ...(skipped.length > 0 ? { skippedPathTracing: skipped } : {}) },
+        detail: {
+          regionsResolved,
+          layers: perLayer,
+          ...(skipped.length > 0 ? { skippedPathTracing: skipped } : {}),
+          ...(sceneWipe.length > 0 ? { sceneWipeLayers: sceneWipe } : {}),
+        },
       };
     });
     if (!proposed.ok) return stop('paths', sceneNo, proposed.errors);
@@ -414,7 +443,10 @@ export async function produce(input) {
       for (const name of names) {
         const layer = /** @type {{ id: string }} */ (entry.scene.layers.find((l) => l.name === name));
         const settings = planned[name] ?? {};
-        if (settings.reveal) {
+        const hasStrokes = entry.scene.paths.some((path) => path.layerId === layer.id);
+        // A pathless layer is already draw by default. Setting draw again is
+        // refused, and decision 0064 leaves it on the scene wipe instead.
+        if (settings.reveal && !(settings.reveal.mode === 'draw' && !hasStrokes)) {
           const r = session.setObjectReveal(entry.scene.id, layer.id, settings.reveal);
           if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}": ${e.message}` })) };
         }
@@ -442,55 +474,62 @@ export async function produce(input) {
   });
   if (!firstSave.ok) return stop('save', null, firstSave.errors);
 
-  // The paced fit, scene by scene, into the window before the next cue.
-  // On duration.too-dense, propose the fewest default wipes (decision 0058),
-  // apply them, record them on proposal.json, and fit again.
+  // The paced fit, scene by scene, into the narration window (decision 0047).
+  // Decision 0064: do not add an in-scene wipe to buy time. A scene that cannot
+  // finish its pen draws and still hold for the scene wipe stops by name.
   const narrationTicks = session.project?.narration?.durationTicks ?? 0;
-  /** @type {import('./propose.js').Proposal} */
-  let liveProposal = proposal.value;
   for (let i = 0; i < cues.value.length; i++) {
     const cue = cues.value[i];
     const end = i + 1 < cues.value.length ? cues.value[i + 1].cueTicks : narrationTicks;
     const windowTicks = end - cue.cueTicks;
     const fitted = await run('fit', cue.scene, () => {
       const sceneId = sceneIdOf(cue.scene);
-      let r = session.fitSceneDrawWindow(sceneId, windowTicks, { mode: 'paced' });
-      /** @type {import('./propose-density-wipes.js').DensityWipeProposal | null} */
-      let density = null;
-      if (!r.ok && r.errors[0]?.code === 'duration.too-dense') {
-        const planScene = plan.scenes.find((s) => s.id === cue.scene);
-        if (!planScene || !session.project) {
-          return { ok: false, errors: r.errors };
-        }
-        const proposed = proposeDensityWipes({
-          project: session.project,
-          sceneId,
-          planScene,
-          windowTicks,
-        });
-        if (!proposed.ok) return { ok: false, errors: proposed.errors };
-        if (!proposed.proposal) return { ok: false, errors: r.errors };
-        density = proposed.proposal;
-        const applied = applyDensityWipes(session, sceneId, density);
-        if (!applied.ok) return { ok: false, errors: applied.errors };
-        liveProposal = {
-          ...liveProposal,
-          scenes: liveProposal.scenes.map((s) => (s.id === cue.scene ? { ...s, densityWipes: density } : s)),
+      const r = session.fitSceneDrawWindow(sceneId, windowTicks, { mode: 'paced' });
+      if (!r.ok) {
+        return {
+          ok: false,
+          errors: r.errors.map((error) => ({
+            ...error,
+            message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
+          })),
         };
-        const text = `${JSON.stringify(liveProposal, null, 2)}\n`;
-        writeFileSync(proposalPath, text);
-        r = session.fitSceneDrawWindow(sceneId, windowTicks, { mode: 'paced' });
-        if (!r.ok) {
+      }
+      const entry = session.project?.scenes.find((scene) => scene.scene.id === sceneId);
+      if (!entry) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${cue.scene} is not in the project.` }] };
+      const pen = penStrokes(entry.timeline);
+      const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
+      const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
+      let delay = 0;
+      if (pen.length > 0 && lead > 0) {
+        const first = Math.min(...pen.map((stroke) => stroke.startTicks));
+        delay = Math.max(0, lead - first);
+      }
+      if (pen.length > 0) {
+        const last = Math.max(...pen.map((stroke) => stroke.endTicks)) + delay;
+        if (last > windowTicks - tail) {
+          const why = tail > 0
+            ? `cannot finish its pen draws and still leave a 15-frame hold before the wipe`
+            : `cannot keep the pen off during the scene wipe and still finish its draws`;
           return {
             ok: false,
             errors: [{
-              code: 'density.still-too-dense',
-              message: `Scene ${cue.scene}: wiping every candidate does not fit. Nothing was exported.`,
+              code: 'hold.too-short',
+              message: `Scene ${cue.scene} ${why}. No layer was wiped inside the scene.`,
             }],
           };
         }
-      } else if (!r.ok) {
-        return { ok: false, errors: r.errors };
+      }
+      if (delay > 0) {
+        const delayed = session.delayScenePlayback(sceneId, delay, windowTicks);
+        if (!delayed.ok) {
+          return {
+            ok: false,
+            errors: delayed.errors.map((error) => ({
+              ...error,
+              message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
+            })),
+          };
+        }
       }
       const saved = session.save(projectDir);
       if (!saved.ok) return { ok: false, errors: saved.errors };
@@ -502,13 +541,8 @@ export async function produce(input) {
           windowTicks,
           waits: fit.waits?.length ?? 0,
           pauses: fit.pauses?.length ?? 0,
-          ...(density ? {
-            densityWipes: density.layers,
-            needSecondsBefore: density.needSecondsBefore,
-            availableSecondsBefore: density.availableSecondsBefore,
-            needSecondsAfter: density.needSecondsAfter,
-            availableSecondsAfter: density.availableSecondsAfter,
-          } : {}),
+          holdTicks: tail,
+          penLeadTicks: delay,
         },
       };
     });

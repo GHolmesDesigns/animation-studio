@@ -17,11 +17,11 @@ Issues: [C065 - Produce an exported, scored cut from a production plan with one 
 | `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), with the plan's own values kept as written, and starts a closing scene with no words by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md). Writes `proposal.json` and prints it as a table. A phrase it cannot place, or a closing scene with no time left, is refused here, before any cue is set | `proposeTimings` |
 | `cues` | Sets each scene's cue from the proposal, in plan order | `setSceneCue` |
 | `objects` | Sets each object's reveal from the plan and its word anchor from the proposal: the plan's objects in plan order, then the scene's other layers in draw order | `setObjectReveal`, `setObjectAnchor` |
-| `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end). When a scene is refused as `duration.too-dense`, proposes the fewest default left-to-right wipes that let it fit ([decision 0058](../decisions/0058-propose-fewest-density-wipes.md)), applies them, records them on `proposal.json`, and fits again | `fitSceneDrawWindow`, `proposeDensityWipes` |
+| `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end). The finished picture holds with the pen off, and the change into the next scene is one 15-frame left-to-right wipe with the pen off ([decision 0064](../decisions/0064-wipe-between-scenes-and-hold.md)). A scene that cannot finish its pen draws and still leave that hold stops, by name. Produce does not add an in-scene wipe to buy the time | `fitSceneDrawWindow` |
 | `freeze`, `export` | Freezes the project and exports the narrated 1080p MP4 | `freeze`, `exportSnapshot` |
 | `scene-starts`, `report` | Writes `scenes.json` from the project's cues and the plan's character layers, then runs the motion report | `runMotionReport` |
 
-It stops at the first refusal. A recoverable `duration.too-dense` is not a stop: the fit step proposes wipes first (decision 0058). Any other refusal, including a scene that still cannot fit after every candidate is wiped, or a scene with more than 12 candidates, stops the run. The command names the step, the scene and the module's own error, and keeps everything written so far. The project is saved after the setup steps and after each accepted fit, so `project/project.json` is always the last valid state.
+It stops at the first refusal. A scene that cannot finish its pen draws and still leave a 15-frame hold before the next scene's wipe stops here, and the message names the scene (decision 0064). Produce does not insert an in-scene wipe to buy that time. The command names the step, the scene and the module's own error, and keeps everything written so far. The project is saved after the setup steps and after each accepted fit, so `project/project.json` is always the last valid state.
 
 ## The plan file
 
@@ -66,15 +66,14 @@ The plan is JSON, checked in full before anything runs. A field the schema does 
 
 Each scene takes exactly one of `cueWord`, `cueTicks` and `phrase` (`"phrase": null` counts as one). An object with no `word` in the plan, named in `objects` or not, takes the scene's opening word (decision 0047); one not named is drawn.
 
-## Density wipes when a scene is too dense (decision 0058)
+## Scene wipe and hold (decision 0064)
 
-When the paced fit refuses a scene as `duration.too-dense`, produce proposes the fewest layers to wipe so the scene fits, applies them, and continues. A scene that already fits is not touched.
+Inside a scene, a layer the plan left on the pen is drawn by the hand. Produce does not add an in-scene wipe, fade or pop to it. [Decision 0058](../decisions/0058-propose-fewest-density-wipes.md) remains the record of how few in-scene wipes would fit a too-dense scene; produce does not apply those wipes to keep the pen moving while art is already visible.
 
-- **Candidates** are layers the plan leaves on the pen with no `reveal` set. A plan reveal always wins: wipe, fade, pop, and an explicit `"reveal": { "mode": "draw" }` are never proposed away (or onto). A plan can pin a layer on the pen with `"mode": "draw"`.
-- **The wipe** is the default left-to-right wipe. Fade, pop, direction and duration are not chosen here.
-- **Ties** among equally small sets: keep every `character: true` layer drawn; then leave the most line on the pen; then prefer the lowest draw numbers (numeric prefixes of layer names).
-- **Search** is exhaustive up to 12 candidates. More than 12 is refused with the count. When no set fits, even with every candidate wiped, the scene is refused by name and nothing is exported.
-- **Output.** `proposal.json` gains a per-scene `densityWipes` block (`layers`, need and available seconds before and after, and each wipe marked `"setBy": "rule"`) only when wipes were proposed. The run log's fit step lists the same layers. Scenes that needed no density wipe omit the block, so a plan that already fits stays byte-identical.
+- **The cut.** At the next scene's cue the finished picture wipes left to right into the next scene for 15 frames (the default reveal duration). The pen is off for those frames. The frame before the wipe is the finished scene, pen off.
+- **The hold.** After the pen's last stroke, the time left in the scene is the hold. Before a scene wipe that hold is at least 15 frames. The scene still lasts its narration window (decision 0047), and the video lasts the narration.
+- **When it will not fit.** Produce stops and names the scene. It does not wipe a layer inside the scene to buy the hold.
+- **A layer the pen cannot draw.** If path proposal refuses it (`input.no-line-art`, `input.not-line-art` or `input.too-complex`) and the plan did not set a wipe, fade or pop, the layer is not given its own wipe. It is visible from the start of its scene, so the scene-change wipe carries it in while the pen draws the other layers. The paths step lists it as `sceneWipeLayers`. A plan wipe, fade or pop is unchanged (decision 0060).
 
 ## Proposed cues and object words (decision 0047)
 

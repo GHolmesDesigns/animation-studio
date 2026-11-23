@@ -7,9 +7,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { produce } from './index.js';
-import { loadProject } from '../project/index.js';
+import {
+  RENDERS_DIR, composeExportFrame, exportFrameCount, loadProject, loadRenderSnapshot, penForSnapshot,
+} from '../project/index.js';
+import { DEFAULT_REVEAL_DURATION_TICKS, wipePixelVisible } from '../project/reveal.js';
+import { penPlacement, penStrokes } from '../scene/pen.js';
 import { decodePng } from '../scene/png-decode.js';
+import { createTarget, renderFrame } from '../scene/render-frame.js';
+import { loadLayerRasters } from '../scene/layer-rasters.js';
+import { compositeOverWhite } from '../scene/ssim.js';
+import { TICKS_PER_FRAME } from '../scene/timeline.js';
 import { encodePng } from '../scene/testing/png-encode.js';
+import { buildPsd } from '../scene/testing/psd-build.js';
 import { buildPcmWav } from '../scene/wav.js';
 
 // C065: one command turns a production plan into an exported, scored cut.
@@ -186,9 +195,9 @@ test('a fully specified plan is unchanged: every cue and word is the plan\'s, an
   ]);
 });
 
-test('a scene that stays too dense after every candidate wipe stops at fit, keeps earlier work, and exports nothing; cueTicks is marked set by hand', async (t) => {
-  // Two seconds cannot hold the 2 s wipe hold plus a wipe interval, even with
-  // every pen layer wiped, so density search refuses (decision 0058).
+test('a scene that cannot leave its hold stops at fit without wiping a pen layer, keeps earlier work, and exports nothing; cueTicks is marked set by hand', async (t) => {
+  // Two seconds cannot hold the 2 s wipe hold plus a wipe interval. Decision
+  // 0064 stops there and does not wipe a layer the plan left on the pen.
   const dir = temp(t);
   // The torso and the desk are untied in the plan, so only the head waits for its word.
   const untied = { ...OBJECTS, '02-torso': { character: true, word: null }, '10-desk': { ...OBJECTS['10-desk'], word: null } };
@@ -197,8 +206,9 @@ test('a scene that stays too dense after every candidate wipe stops at fit, keep
   const result = await produce({ planPath, outDir: out });
   assert.equal(result.ok, false);
   assert.deepEqual(result.stoppedAt, { step: 'fit', scene: '001' });
-  assert.equal(result.errors?.[0].code, 'density.still-too-dense');
-  assert.match(result.errors?.[0].message ?? '', /Scene 001: wiping every candidate does not fit/);
+  assert.equal(result.errors?.[0].code, 'duration.too-dense');
+  assert.match(result.errors?.[0].message ?? '', /Scene 001:/);
+  assert.match(result.errors?.[0].message ?? '', /No layer was wiped inside the scene/);
   assert.deepEqual(result.handSetCues, ['001']);
   assert.equal(existsSync(join(out, 'fixture_cut.mp4')), false, 'nothing is exported');
 
@@ -220,7 +230,9 @@ test('a scene that stays too dense after every candidate wipe stops at fit, keep
   const last = log.steps.at(-1);
   assert.equal(last.step, 'fit');
   assert.equal(last.ok, false);
-  assert.equal(last.errors[0].code, 'density.still-too-dense');
+  assert.equal(last.errors[0].code, 'duration.too-dense');
+  assert.equal(scene?.objectCues.find((c) => c.layerId === 'lyr_001_01-head')?.reveal.mode, 'draw');
+  assert.equal(scene?.objectCues.find((c) => c.layerId === 'lyr_001_02-torso')?.reveal.mode, 'draw');
   assert.equal(log.steps.some((s) => s.step === 'export'), false, 'nothing runs after the stop');
 });
 
@@ -385,7 +397,9 @@ test('a plan wipe skips path tracing: a blank layer that would refuse proposePat
   assert.equal(saved?.scene.paths.length, 0);
 });
 
-test('the same blank layer without a plan wipe still refuses at paths', async (t) => {
+test('a blank layer the pen cannot draw rides the scene wipe instead of taking an in-scene wipe', async (t) => {
+  // Decision 0064. Blank sheets refuse proposePaths. With no plan wipe they
+  // stay in the picture and are not given wipe, fade or pop.
   const dir = temp(t);
   const planPath = setUp(dir, 3.5, { cueTicks: 0, objects: { '01-head': { character: true } } });
   for (const name of ['01-head', '02-torso', '10-desk']) {
@@ -394,10 +408,20 @@ test('the same blank layer without a plan wipe still refuses at paths', async (t
   blankPngLike(join(dir, 'src', 'cells', 'numbered-001.png'));
   blankPngLike(join(dir, 'src', 'cells', '001.png'));
 
-  const result = await produce({ planPath, outDir: join(dir, 'out') });
-  assert.deepEqual(result.stoppedAt, { step: 'paths', scene: '001' });
-  assert.equal(result.errors?.[0].code, 'input.no-line-art');
-  assert.match(result.errors?.[0].message ?? '', /01-head|02-torso|10-desk/);
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.notEqual(result.stoppedAt?.step, 'paths');
+  const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
+  const pathsStep = log.steps.find((/** @type {{ step: string }} */ s) => s.step === 'paths');
+  assert.equal(pathsStep.ok, true);
+  assert.deepEqual(
+    [...pathsStep.detail.sceneWipeLayers].map((/** @type {{ layer: string }} */ row) => row.layer).sort(),
+    ['01-head', '02-torso', '10-desk'],
+  );
+  assert.equal(pathsStep.detail.skippedPathTracing, undefined);
+  const saved = projectScene(out);
+  assert.ok(saved?.objectCues.every((cue) => cue.reveal.mode === 'draw'));
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
 });
 
 test('a plan draw reveal does not skip path tracing', async (t) => {
@@ -412,9 +436,16 @@ test('a plan draw reveal does not skip path tracing', async (t) => {
   blankPngLike(join(dir, 'src', 'cells', 'numbered-001.png'));
   blankPngLike(join(dir, 'src', 'cells', '001.png'));
 
-  const result = await produce({ planPath, outDir: join(dir, 'out') });
-  assert.deepEqual(result.stoppedAt, { step: 'paths', scene: '001' });
-  assert.equal(result.errors?.[0].code, 'input.no-line-art');
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.notEqual(result.stoppedAt?.step, 'paths');
+  const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
+  const pathsStep = log.steps.find((/** @type {{ step: string }} */ s) => s.step === 'paths');
+  assert.equal(pathsStep.detail.skippedPathTracing, undefined);
+  assert.ok(pathsStep.detail.sceneWipeLayers.some((/** @type {{ layer: string }} */ row) => row.layer === '10-desk'));
+  assert.equal(result.ok, true, JSON.stringify({ stopped: result.stoppedAt, errors: result.errors }));
+  const saved = projectScene(out);
+  assert.equal(saved?.objectCues.find((c) => c.layerId === 'lyr_001_10-desk')?.reveal.mode, 'draw');
 });
 
 test('a drawn layer keeps a byte-identical proposal when another layer is plan-wiped', async (t) => {
@@ -456,4 +487,232 @@ test('a drawn layer keeps a byte-identical proposal when another layer is plan-w
   const pathsStep = JSON.parse(readFileSync(join(dir, 'wiped', 'run-log.json'), 'utf8'))
     .steps.find((/** @type {{ step: string }} */ s) => s.step === 'paths');
   assert.deepEqual(pathsStep.detail.skippedPathTracing, [{ layer: '10-desk', reveal: 'wipe' }]);
+});
+
+const CANVAS = { width: 96, height: 64 };
+const LINE_LAYERS = [
+  { name: '02-torso', bounds: { x: 36, y: 26, width: 24, height: 26 } },
+  { name: '01-head', bounds: { x: 40, y: 8, width: 16, height: 16 } },
+  { name: '10-desk', bounds: { x: 8, y: 40, width: 80, height: 14 } },
+];
+
+/** A solid block. Path proposal refuses it; it has no thin stroke. */
+function solidMark() {
+  const width = 20;
+  const height = 20;
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([0x7a, 0x1f, 0x2b, 255], i);
+  return {
+    name: '30-mark',
+    bounds: { x: 4, y: 4, width, height },
+    bitmap: { width, height, channels: 4, data },
+  };
+}
+
+/**
+ * Two scenes from the numbered-layers art. Scene 002 can carry a solid mark
+ * the pen cannot draw. Scene cues come from the phrases, not from cueTicks.
+ * @param {string} dir
+ * @param {number} seconds
+ * @param {Array<{ text: string, startSeconds: number, endSeconds: number }>} words
+ * @param {boolean} markOnSecond
+ */
+function twoScenePlan(dir, seconds, words, markOnSecond) {
+  cpSync(FIXTURE, join(dir, 'src'), { recursive: true });
+  cpSync(join(dir, 'src', 'cells', '001'), join(dir, 'src', 'cells', '002'), { recursive: true });
+  const fromPng = (scene, spec) => ({
+    ...spec,
+    bitmap: decodePng(readFileSync(join(dir, 'src', 'cells', scene, `${spec.name}.png`))),
+  });
+  const scene1 = LINE_LAYERS.map((spec) => fromPng('001', spec));
+  const scene2 = LINE_LAYERS.map((spec) => fromPng('002', spec));
+  if (markOnSecond) {
+    const mark = solidMark();
+    writeFileSync(
+      join(dir, 'src', 'cells', '002', '30-mark.png'),
+      encodePng(mark.bitmap.data, mark.bounds.width, mark.bounds.height),
+    );
+    scene2.push(mark);
+  }
+  const still = (sceneNo, layers) => {
+    const rgb = compositeOverWhite(CANVAS, layers);
+    const png = encodePng(rgb, CANVAS.width, CANVAS.height, { channels: 3 });
+    writeFileSync(join(dir, 'src', 'cells', `numbered-${sceneNo}.png`), png);
+    writeFileSync(join(dir, 'src', 'cells', `${sceneNo}.png`), png);
+  };
+  still('001', scene1);
+  still('002', scene2);
+  const rect = (bounds) => ({
+    left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height,
+  });
+  const group = (name, layers) => ({
+    name,
+    rect: { left: 0, top: 0, right: CANVAS.width, bottom: CANVAS.height },
+    children: layers.map((layer) => ({ name: layer.name, rect: rect(layer.bounds) })),
+  });
+  writeFileSync(join(dir, 'src', 'numbered-layers.psd'), buildPsd({
+    width: CANVAS.width,
+    height: CANVAS.height,
+    nodes: [
+      { name: 'Background', rect: { left: 0, top: 0, right: CANVAS.width, bottom: CANVAS.height } },
+      group('Scene 002', scene2),
+      group('Scene 001', scene1),
+    ],
+  }));
+  const wav = buildPcmWav({ durationTicks: Math.round(seconds * 600), sampleRate: 44100, channels: 1 });
+  writeFileSync(join(dir, 'vo.wav'), wav);
+  writeFileSync(join(dir, 'words.json'), JSON.stringify({
+    narrationSha256: createHash('sha256').update(wav).digest('hex'),
+    engine: 'fixture-aligner',
+    model: 'hand-timed',
+    words,
+  }));
+  const planPath = join(dir, 'plan.json');
+  writeFileSync(planPath, JSON.stringify({
+    schemaVersion: 1,
+    id: 'fixture_cut',
+    name: 'Fixture cut',
+    psd: 'src/numbered-layers.psd',
+    cells: 'src/cells',
+    narration: 'vo.wav',
+    words: 'words.json',
+    scenes: [
+      { id: '001', phrase: 'alpha beta gamma' },
+      { id: '002', phrase: 'delta epsilon zeta' },
+    ],
+  }, null, 2));
+  return planPath;
+}
+
+/** @param {Uint8Array} data */
+const frameSha = (data) => createHash('sha256').update(data).digest('hex');
+
+/**
+ * @param {import('../project/snapshot.js').RenderSnapshot} snapshot
+ * @param {import('../project/io.js').ProjectScene} entry
+ * @param {number} frame
+ * @param {import('../scene/pen.js').PenSprite | null} pen
+ */
+function sceneFrame(snapshot, entry, frame, pen) {
+  return renderFrame(
+    createTarget(entry.timeline.canvas.width, entry.timeline.canvas.height),
+    entry.timeline,
+    Math.min(frame, entry.timeline.durationFrames),
+    loadLayerRasters(entry.scene),
+    pen,
+  );
+}
+
+test('two scenes wipe left to right for 15 frames with the pen off, after a hold, and the video matches the narration', async (t) => {
+  const dir = temp(t);
+  const words = [
+    { text: '[MUSIC]', startSeconds: 0, endSeconds: 0.4 },
+    { text: 'alpha', startSeconds: 0.5, endSeconds: 0.9 },
+    { text: 'beta', startSeconds: 1.0, endSeconds: 1.3 },
+    { text: 'gamma', startSeconds: 1.4, endSeconds: 1.7 },
+    { text: 'delta', startSeconds: 4.0, endSeconds: 4.3 },
+    { text: 'epsilon', startSeconds: 4.4, endSeconds: 4.7 },
+    { text: 'zeta', startSeconds: 4.8, endSeconds: 5.1 },
+  ];
+  const planPath = twoScenePlan(dir, 8, words, true);
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+
+  const loaded = loadRenderSnapshot(join(out, 'project', RENDERS_DIR, 'fixture_cut'));
+  assert.equal(loaded.ok, true, JSON.stringify(loaded.ok ? null : loaded.errors));
+  if (!loaded.ok) return;
+  const snapshot = loaded.snapshot;
+  const narrationFrames = (snapshot.document.narration?.durationTicks ?? 0) / TICKS_PER_FRAME;
+  assert.equal(exportFrameCount(snapshot), narrationFrames);
+  const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
+  assert.equal(log.steps.find((/** @type {{ step: string }} */ s) => s.step === 'export').detail.frames, narrationFrames);
+  const paths2 = log.steps.find((/** @type {{ step: string, scene: string }} */ s) => s.step === 'paths' && s.scene === '002');
+  assert.deepEqual(paths2.detail.sceneWipeLayers, [{ layer: '30-mark', code: 'input.not-line-art' }]);
+
+  const [first, second] = snapshot.scenes;
+  const frozenPen = penForSnapshot(snapshot);
+  const placementPen = frozenPen ?? { rest: { x: 0, y: 0 }, liftOffset: { x: 0, y: 0 } };
+  for (const entry of snapshot.scenes) {
+    for (const cue of entry.objectCues) {
+      const name = entry.scene.layers.find((layer) => layer.id === cue.layerId)?.name;
+      assert.equal(cue.reveal.mode, 'draw', name);
+      if (name === '30-mark') {
+        assert.equal((entry.timeline.reveals ?? []).some((reveal) => reveal.layerId === cue.layerId), false);
+        continue;
+      }
+      const stroke = penStrokes(entry.timeline).find((item) => item.layerId === cue.layerId);
+      assert.ok(stroke, `${name} is drawn`);
+      const frame = Math.floor(stroke.startTicks / TICKS_PER_FRAME);
+      assert.equal(penPlacement(entry.timeline, frame, placementPen).visible, true, `${name} appears under the hand`);
+    }
+  }
+
+  const last = Math.max(...penStrokes(first.timeline).map((stroke) => stroke.endTicks));
+  assert.ok(second.cueTicks - (first.cueTicks + last) >= DEFAULT_REVEAL_DURATION_TICKS);
+  const cueFrame = second.cueTicks / TICKS_PER_FRAME;
+  const before = composeExportFrame(snapshot, cueFrame - 1);
+  const finished = sceneFrame(snapshot, first, first.timeline.durationFrames, frozenPen);
+  assert.equal(frameSha(before.source.data), frameSha(finished.data));
+  assert.equal(penPlacement(first.timeline, first.timeline.durationFrames, placementPen).visible, false);
+
+  for (let into = 0; into < 15; into += 1) {
+    const composed = composeExportFrame(snapshot, cueFrame + into);
+    const outgoing = sceneFrame(snapshot, first, first.timeline.durationFrames, null);
+    const incoming = sceneFrame(snapshot, second, into, null);
+    const elapsed = into * TICKS_PER_FRAME;
+    const blended = new Uint8Array(outgoing.data.length);
+    for (let y = 0; y < outgoing.height; y += 1) {
+      for (let x = 0; x < outgoing.width; x += 1) {
+        const src = wipePixelVisible('left-to-right', x, y, outgoing.width, outgoing.height, elapsed, DEFAULT_REVEAL_DURATION_TICKS)
+          ? incoming.data
+          : outgoing.data;
+        const i = (y * outgoing.width + x) * 4;
+        blended[i] = src[i];
+        blended[i + 1] = src[i + 1];
+        blended[i + 2] = src[i + 2];
+        blended[i + 3] = src[i + 3];
+      }
+    }
+    assert.equal(frameSha(composed.source.data), frameSha(blended), `wipe frame ${into} is the left-to-right blend, pen off`);
+  }
+
+  const markStrokeFrame = Math.floor(
+    penStrokes(second.timeline).find((stroke) => stroke.layerId === 'lyr_002_01-head').startTicks / TICKS_PER_FRAME,
+  );
+  const drawing = composeExportFrame(snapshot, cueFrame + markStrokeFrame);
+  const pixel = (14 * drawing.source.width + 14) * 4;
+  assert.deepEqual(
+    [drawing.source.data[pixel], drawing.source.data[pixel + 1], drawing.source.data[pixel + 2]],
+    [0x7a, 0x1f, 0x2b],
+  );
+  assert.equal(penPlacement(second.timeline, markStrokeFrame, placementPen).visible, true);
+});
+
+test('a scene that cannot finish its pen draws and still hold 15 frames stops and does not wipe a layer', async (t) => {
+  const dir = temp(t);
+  // Scene 002 starts at frame 20, so scene 001's window cannot leave a 15-frame hold.
+  const words = [
+    { text: '[MUSIC]', startSeconds: 0, endSeconds: 0.2 },
+    { text: 'alpha', startSeconds: 0.3, endSeconds: 0.4 },
+    { text: 'beta', startSeconds: 0.4, endSeconds: 0.5 },
+    { text: 'gamma', startSeconds: 0.5, endSeconds: 2 / 3 },
+    { text: 'delta', startSeconds: 1, endSeconds: 1.1 },
+    { text: 'epsilon', startSeconds: 1.1, endSeconds: 1.2 },
+    { text: 'zeta', startSeconds: 1.2, endSeconds: 1.3 },
+  ];
+  const planPath = twoScenePlan(dir, 3, words, false);
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.stoppedAt, { step: 'fit', scene: '001' });
+  assert.ok(
+    result.errors?.[0].code === 'hold.too-short' || result.errors?.[0].code === 'duration.too-dense',
+    JSON.stringify(result.errors),
+  );
+  assert.match(result.errors?.[0].message ?? '', /Scene 001/);
+  assert.match(result.errors?.[0].message ?? '', /No layer was wiped inside the scene/);
+  assert.equal(existsSync(join(out, 'fixture_cut.mp4')), false);
+  const saved = projectScene(out);
+  assert.ok(saved?.objectCues.every((cue) => cue.reveal.mode === 'draw'));
 });

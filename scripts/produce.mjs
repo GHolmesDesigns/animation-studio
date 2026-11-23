@@ -2,7 +2,8 @@
 // Turn a production plan into an exported, scored cut with one command (C065).
 // Steps: artwork intake, scene handoffs, path proposals and assembly, project
 // with narration and word timings, scene cues, object reveals and word anchors,
-// the paced fit for each scene, freeze, narrated 1080p MP4 export, scene starts
+// the paced fit for each scene, a 15-frame left-to-right wipe between scenes
+// with the pen off (decision 0064), freeze, narrated 1080p MP4 export, scene starts
 // and the motion report. It stops at the first refusal, names the step and the
 // scene, and keeps everything written so far. run-log.json in the output folder
 // records every step's wall-clock and every input's SHA-256.
@@ -20,7 +21,9 @@
 //
 // A layer the plan sets to wipe, fade or pop is not path-traced (C089 /
 // decision 0060). It stays in the handoff and the assembled scene; the reveal
-// paints the layer PNG with no pen strokes.
+// paints the layer PNG with no pen strokes. A layer the pen cannot draw, and
+// that the plan left on the pen, is not given an in-scene wipe: it rides the
+// scene-change wipe (decision 0064).
 //
 // Usage:
 //   node scripts/produce.mjs <plan.json> [--out <new-or-empty-folder>]
@@ -49,12 +52,12 @@ const result = await produce({
   onStep: (entry) => {
     const where = entry.scene ? ` ${entry.scene}` : '';
     console.log(`${entry.ok ? 'ok  ' : 'STOP'} ${entry.step}${where} (${entry.ms} ms)`);
-    const detail = /** @type {{ densityWipes?: string[], skippedPathTracing?: Array<{ layer: string, reveal: string }> } | undefined} */ (entry.detail);
-    if (detail?.densityWipes?.length) {
-      console.log(`     density wipes (decision 0058): ${detail.densityWipes.join(', ')}`);
-    }
+    const detail = /** @type {{ skippedPathTracing?: Array<{ layer: string, reveal: string }>, sceneWipeLayers?: Array<{ layer: string, code: string }> } | undefined} */ (entry.detail);
     if (detail?.skippedPathTracing?.length) {
       console.log(`     skipped path tracing (decision 0060): ${detail.skippedPathTracing.map((s) => `${s.layer} (${s.reveal})`).join(', ')}`);
+    }
+    if (detail?.sceneWipeLayers?.length) {
+      console.log(`     scene wipe (decision 0064): ${detail.sceneWipeLayers.map((s) => `${s.layer} (${s.code})`).join(', ')}`);
     }
   },
   onProposal: (proposal) => {

@@ -175,16 +175,26 @@ test('raw export frames match preview at agreed cues within one frame and hash s
     const samples = [
       { name: 'beginning', projectFrame: 0, preview: introPreview, local: 0 },
       {
+        // The first 15 frames of a later scene are the scene wipe, so they are
+        // not the next scene's own preview frame.
         name: 'scene transition',
         projectFrame: cueProjectFrame(snapshot.scenes[1].cueTicks),
         preview: middlePreview,
-        local: 0,
+        local: null,
+      },
+      {
+        name: 'after scene wipe',
+        projectFrame: cueProjectFrame(snapshot.scenes[1].cueTicks) + 15,
+        preview: middlePreview,
+        local: 15,
       },
       {
         name: 'object cue',
         projectFrame: cueProjectFrame(snapshot.scenes[1].cueTicks + snapshot.scenes[1].objectCues[0].cueTicks),
         preview: middlePreview,
-        local: cueProjectFrame(snapshot.scenes[1].objectCues[0].cueTicks),
+        local: snapshot.scenes[1].objectCues[0].cueTicks / TICKS_PER_FRAME >= 15
+          ? cueProjectFrame(snapshot.scenes[1].objectCues[0].cueTicks)
+          : null,
       },
       {
         name: 'ending hold',
