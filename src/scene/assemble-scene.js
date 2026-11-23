@@ -55,8 +55,8 @@ export function assembleScene({ handoffDir, plans, outDir, order }) {
   /** @param {string} code @param {string} path @param {string} message */
   const fail = (code, path, message) => errors.push(problem(code, path, message));
 
-  if (!Array.isArray(plans) || plans.length === 0) {
-    return { ok: false, errors: [problem('assemble.no-plans', '', 'At least one --plan <layer-id>=<approved-plan-folder> is required.')] };
+  if (!Array.isArray(plans)) {
+    return { ok: false, errors: [problem('assemble.no-plans', '', 'plans must be a list of { layerId, planDir } bindings (empty when every layer is unplanned).')] };
   }
 
   const out = resolve(outDir);

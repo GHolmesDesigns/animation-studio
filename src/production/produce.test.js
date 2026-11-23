@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { produce } from './index.js';
 import { loadProject } from '../project/index.js';
+import { decodePng } from '../scene/png-decode.js';
+import { encodePng } from '../scene/testing/png-encode.js';
 import { buildPcmWav } from '../scene/wav.js';
 
 // C065: one command turns a production plan into an exported, scored cut.
@@ -328,4 +330,130 @@ test('a plan runs end to end from the command line, logs every step and input, a
   assert.deepEqual(starts, { scenes: [{ id: '001', startFrame: 15, characterLayerIds: ['lyr_001_02-torso', 'lyr_001_01-head'] }] });
   const report = JSON.parse(readFileSync(join(dir, 'run1', 'report', 'motion-report.json'), 'utf8'));
   assert.deepEqual(report.scenes.map((s) => s.id), ['001']);
+});
+
+/** Replace a PNG with a fully transparent sheet of the same size (refuses proposePaths). */
+function blankPngLike(file) {
+  const bmp = decodePng(readFileSync(file));
+  writeFileSync(file, encodePng(new Uint8Array(bmp.width * bmp.height * 4), bmp.width, bmp.height));
+}
+
+test('a plan wipe skips path tracing: a blank layer that would refuse proposePaths still clears paths', async (t) => {
+  // C089 / decision 0060. Blank every layer PNG and the still so intake still
+  // passes (transparent on transparent) while proposePaths would refuse each
+  // sheet. With plan wipes, paths skips them and names them in the run log.
+  const dir = temp(t);
+  const wiped = {
+    '01-head': { reveal: { mode: 'wipe', direction: 'left-to-right' }, word: 1 },
+    '02-torso': { reveal: { mode: 'fade' }, word: null },
+    '10-desk': { reveal: { mode: 'pop' }, word: null },
+  };
+  const planPath = setUp(dir, 3.5, { cueTicks: 0, objects: wiped });
+  for (const name of ['01-head', '02-torso', '10-desk']) {
+    blankPngLike(join(dir, 'src', 'cells', '001', `${name}.png`));
+  }
+  blankPngLike(join(dir, 'src', 'cells', 'numbered-001.png'));
+  blankPngLike(join(dir, 'src', 'cells', '001.png'));
+
+  const out = join(dir, 'out');
+  const result = await produce({ planPath, outDir: out });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+
+  const log = JSON.parse(readFileSync(join(out, 'run-log.json'), 'utf8'));
+  const pathsStep = log.steps.find((/** @type {{ step: string }} */ s) => s.step === 'paths');
+  assert.equal(pathsStep.ok, true);
+  assert.deepEqual(
+    [...pathsStep.detail.skippedPathTracing].sort((a, b) => a.layer.localeCompare(b.layer)),
+    [
+      { layer: '01-head', reveal: 'wipe' },
+      { layer: '02-torso', reveal: 'fade' },
+      { layer: '10-desk', reveal: 'pop' },
+    ],
+  );
+  assert.deepEqual(pathsStep.detail.layers, []);
+  assert.equal(existsSync(join(out, 'proposals', '001')), false);
+
+  const saved = projectScene(out);
+  assert.deepEqual(
+    saved?.objectCues.map((c) => [c.layerId, c.reveal.mode]).sort(),
+    [
+      ['lyr_001_01-head', 'wipe'],
+      ['lyr_001_02-torso', 'fade'],
+      ['lyr_001_10-desk', 'pop'],
+    ],
+  );
+  assert.equal(saved?.scene.paths.length, 0);
+});
+
+test('the same blank layer without a plan wipe still refuses at paths', async (t) => {
+  const dir = temp(t);
+  const planPath = setUp(dir, 3.5, { cueTicks: 0, objects: { '01-head': { character: true } } });
+  for (const name of ['01-head', '02-torso', '10-desk']) {
+    blankPngLike(join(dir, 'src', 'cells', '001', `${name}.png`));
+  }
+  blankPngLike(join(dir, 'src', 'cells', 'numbered-001.png'));
+  blankPngLike(join(dir, 'src', 'cells', '001.png'));
+
+  const result = await produce({ planPath, outDir: join(dir, 'out') });
+  assert.deepEqual(result.stoppedAt, { step: 'paths', scene: '001' });
+  assert.equal(result.errors?.[0].code, 'input.no-line-art');
+  assert.match(result.errors?.[0].message ?? '', /01-head|02-torso|10-desk/);
+});
+
+test('a plan draw reveal does not skip path tracing', async (t) => {
+  const dir = temp(t);
+  const planPath = setUp(dir, 3.5, {
+    cueTicks: 0,
+    objects: { '10-desk': { reveal: { mode: 'draw' } }, '01-head': { character: true } },
+  });
+  for (const name of ['01-head', '02-torso', '10-desk']) {
+    blankPngLike(join(dir, 'src', 'cells', '001', `${name}.png`));
+  }
+  blankPngLike(join(dir, 'src', 'cells', 'numbered-001.png'));
+  blankPngLike(join(dir, 'src', 'cells', '001.png'));
+
+  const result = await produce({ planPath, outDir: join(dir, 'out') });
+  assert.deepEqual(result.stoppedAt, { step: 'paths', scene: '001' });
+  assert.equal(result.errors?.[0].code, 'input.no-line-art');
+});
+
+test('a drawn layer keeps a byte-identical proposal when another layer is plan-wiped', async (t) => {
+  // Decision 0060: skipping path tracing on wiped layers must not change the
+  // proposals of layers that are still drawn.
+  const dir = temp(t);
+  const baseObjects = { '01-head': { character: true }, '02-torso': { character: true } };
+  const plain = setUp(dir, 3.5, { cueTicks: 0, objects: baseObjects });
+  const withWipe = join(dir, 'plan-wipe.json');
+  writeFileSync(withWipe, JSON.stringify({
+    ...JSON.parse(readFileSync(plain, 'utf8')),
+    scenes: [{
+      id: '001',
+      cueTicks: 0,
+      objects: {
+        ...baseObjects,
+        '10-desk': { reveal: { mode: 'wipe', direction: 'left-to-right' } },
+      },
+    }],
+  }, null, 2));
+
+  const a = await produce({ planPath: plain, outDir: join(dir, 'plain') });
+  const b = await produce({ planPath: withWipe, outDir: join(dir, 'wiped') });
+  assert.equal(a.ok, true, JSON.stringify(a.errors));
+  assert.equal(b.ok, true, JSON.stringify(b.errors));
+
+  for (const layer of ['lyr_001_01-head', 'lyr_001_02-torso']) {
+    const plainDir = join(dir, 'plain', 'proposals', '001', layer);
+    const wipedDir = join(dir, 'wiped', 'proposals', '001', layer);
+    for (const file of readdirSync(plainDir)) {
+      assert.equal(
+        sha(join(plainDir, file)),
+        sha(join(wipedDir, file)),
+        `${layer}/${file} stays byte-identical when the desk is wiped`,
+      );
+    }
+  }
+  assert.equal(existsSync(join(dir, 'wiped', 'proposals', '001', 'lyr_001_10-desk')), false);
+  const pathsStep = JSON.parse(readFileSync(join(dir, 'wiped', 'run-log.json'), 'utf8'))
+    .steps.find((/** @type {{ step: string }} */ s) => s.step === 'paths');
+  assert.deepEqual(pathsStep.detail.skippedPathTracing, [{ layer: '10-desk', reveal: 'wipe' }]);
 });
