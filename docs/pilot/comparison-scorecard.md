@@ -8,9 +8,9 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-23 (C088 Brightwell revision: brief recorded, no revised cut; C087's Fail stands). 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0049-c070-week1-full-production-result.md`](../decisions/0049-c070-week1-full-production-result.md) · [`0050-trace-a-layer-drawn-only-in-coloured-lines.md`](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0062-c088-brightwell-revision-not-run.md`](../decisions/0062-c088-brightwell-revision-not-run.md) · [`0049-c070-week1-full-production-result.md`](../decisions/0049-c070-week1-full-production-result.md) · [`0050-trace-a-layer-drawn-only-in-coloured-lines.md`](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -2116,3 +2116,76 @@ Paths are under `Documents/Animation Studio/pilot-eval-c087/brightwell-full/`. S
 ### Not verified
 
 - **How the cut looks.** Nobody has watched it. The Fail and every row are the report's.
+
+## Wave 8 Brightwell revision (C088) — **Not run (2026-11-23)**
+
+Card: [C088 - Revise the Brightwell render from Bulb & Board's feedback and record its time](https://github.com/GHolmesDesigns/animation-studio/issues/180). Decision record: [`0062-c088-brightwell-revision-not-run.md`](../decisions/0062-c088-brightwell-revision-not-run.md) (proposed). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0020](../decisions/0020-brush-mask-reveal.md), [0031](../decisions/0031-object-reveal-without-pen.md), [0045](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md), [0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), [0058](../decisions/0058-propose-fewest-density-wipes.md), [0060](../decisions/0060-skip-path-tracing-for-plan-reveals.md) and [0061](../decisions/0061-c087-brightwell-production-result.md) and does not change them. C087's rows, result and time above stay as scored.
+
+**Result: not run.** The brief is recorded. No plan was edited, no PSD was replaced, and produce was not started. There is no revised cut to grade.
+
+### The brief
+
+Passed on by the owner on 2026-11-23, before any change. Word for word:
+
+> Thanks for the update. I’d like another pass on the linework and transitions. As elements draw on, the strokes look like a rough construction pass rather than finished artwork. Please refine the contours and keep the line weight consistent so each drawing feels polished when it resolves.
+>
+> The transitions also mix draw-on and wipe effects without a clear visual rule. In the barrel-selection section, for example, the hand is still moving across the screen while much of the artwork is already visible, so it doesn’t feel like the hand is causing the drawing.
+>
+> Please make the motion consistent: when an element is drawn, have the hand or stroke reveal it along a believable path; when moving between scenes, use a deliberate wipe that leads into the next image. Then let each finished scene settle before moving on.
+>
+> Please send a revised render when those changes are in.
+
+No new voiceover. Scene 003 is the outline's "Choose Your Barrel" (the barrel-selection section). C087 wipes `32-options` and `33-laptop` there while the pen draws `31-logo` and `34-items`.
+
+### Each change
+
+| Change | Applied | Effect on C087's cut | Why |
+| --- | --- | --- | --- |
+| Refine contours and keep line weight consistent | Not applied | None | The plan has no contour or line-weight field. Draw reveal follows traced paths and horizontal fill sweeps (decision 0020). No new PSD. Code: [C090](https://github.com/GHolmesDesigns/animation-studio/issues/189) (#189) |
+| Hand reveals a drawn element; wipe only between scenes; hand not still moving while art is already visible | Not applied | None | The plan can wipe or draw inside a scene. It cannot wipe only at the scene change. Forcing scene 003's wipes back to draw refuses the fit (9.70 s needed, 3.47 s available). Code: [C091](https://github.com/GHolmesDesigns/animation-studio/issues/190) (#190) |
+| Let each finished scene settle before the next | Not applied | None | Hold is leftover narration time. The plan has no hold field. C087 holds are 2.77, 2.17, 1.83, 1.77, 1.33, 1.90, 1.37, 0.70 s. Same card: C091 (#190) |
+| Send a revised render | Not applied | None | The owner sends the cut. There is no revised cut |
+
+### Graded rows beside C087
+
+No revised report. Each row below is the C087 row. The effect is the same for every one of them: **unchanged, no revised cut.**
+
+| Rows | C087 | This revision |
+| --- | --- | --- |
+| Scene result | 001 Fail, 002 Fail, 003 Pass, 004 Pass, 005 Pass, 006 Fail, 007 Pass, 008 Pass | Not run |
+| Median hand height | 37.8% Fail, 42.2% Fail, 46.1% Pass, 55.1% Pass, 52.5% Pass, 35.8% Fail, 62.4% Pass, 57.5% Pass | Not run |
+| Speed p50, speed p90, jumps | Pass in every scene | Not run |
+| Report-only rows (drawing share, hold, stall, hand on screen) | As printed in the C087 section | Not run |
+| Final-frame SSIM | 0.992–0.998, all Pass | Not run |
+| Start rows | 23 Pass, 1 Fail (`51-logo`, +20 frames), 6 pen waits | Not run |
+| Whole video | Pass, 1,173 frames | Not run |
+
+### Time
+
+| | Minutes | Where |
+| --- | ---: | --- |
+| Revision (hands-on) | 9 | This section and decision 0062. The plan's reading of the brief. Not entered with `log-time.mjs`: that command requires a produce folder's `run-log.json`, and C088 has no run |
+| Render wait | 0 | No `run-log.json` for C088. Produce was not started |
+| Artwork preparation | 0 | No new PSD |
+
+C087's time was not rewritten. Re-checked on 2026-11-23:
+
+| File | SHA-256 | Matches the C087 section |
+| --- | --- | --- |
+| `run3/time-log.json` | `39D9D6D1CF5F536DE88D044CB0DD28DC6DCBFB23CD495F36E2CBFBF32313D537` | Yes |
+| `run3/run-log.json` | `BAA09DB1979F02E354ECFF1A7E97A9435B87257FA296D6809D154E7FFE67F85C` | Yes |
+| `run3/report-whole-1/motion-report.json` | `29A5691906F4CB9F5CCFD3C84968590D1BB21E4709813917A911F6240BDFC07A` | Yes |
+
+### Card #180 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| Bulb & Board's feedback is recorded word for word, with its date, before any change is made | **Met.** Quoted above. Date 2026-11-23. No plan, PSD or produce run followed |
+| Each change asked for is marked applied or not applied. For a change not applied, the reason is given | **Met.** All four not applied, with reasons |
+| The revised cut's graded rows are on the scorecard beside C087's, with each row's effect named | **Met.** No revised cut. Each C087 row group is listed, effect unchanged |
+| Revision minutes and render wait are recorded apart, traced to `time-log.json` and `run-log.json` | **Met** as an absence. Render wait 0, no C088 run log. Revision minutes are in this section. `log-time.mjs` cannot open a folder with no run log. C087's `time-log.json` and `run-log.json` hashes are unchanged |
+| C087's result, rows and time are unchanged | **Met.** Decision 0061 was not edited. The hashes above match the C087 section |
+
+### Not verified
+
+- **A revised picture.** None was rendered. Contour weight and the between-scene wipe are C090 and C091.
