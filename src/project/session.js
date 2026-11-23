@@ -1,7 +1,7 @@
 // @ts-check
 import { join } from 'node:path';
 import {
-  fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
+  delayScenePlayback, fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
   setSceneCue, setSceneHold,
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
@@ -222,6 +222,17 @@ export class ProjectSession {
    */
   fitSceneDrawWindow(sceneId, windowTicks, options = {}) {
     return this.#editProject((project) => fitSceneDrawWindow(project, sceneId, windowTicks, options));
+  }
+
+  /**
+   * Shift a fitted scene later so the pen stays off through a scene wipe,
+   * keeping the scene's duration (decision 0064).
+   * @param {string} sceneId
+   * @param {number} delayTicks
+   * @param {number} durationTicks
+   */
+  delayScenePlayback(sceneId, delayTicks, durationTicks) {
+    return this.#editProject((project) => delayScenePlayback(project, sceneId, delayTicks, durationTicks));
   }
 
   /**

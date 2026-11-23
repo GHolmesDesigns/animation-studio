@@ -13,6 +13,7 @@ import { BACKGROUND, createTarget, renderFrame } from '../scene/render-frame.js'
 import { mixPlan } from '../scene/mix-plan.js';
 import { TICKS_PER_FRAME, ticksToFrame } from '../scene/timeline.js';
 import { videoDurationTicks } from './cues.js';
+import { DEFAULT_REVEAL_DURATION_TICKS, wipePixelVisible } from './reveal.js';
 
 /** Agreed visual tolerance for decoded MP4 samples vs raw export frames. */
 export const DECODED_FRAME_MAX_MEAN_ABS_ERROR = 8;
@@ -257,7 +258,38 @@ export function fitToExportSize(source, width, height) {
 }
 
 /**
+ * Left-to-right wipe from the finished picture into the next one.
+ * Same front as an object wipe (decision 0031): a pixel is the incoming
+ * picture when `wipePixelVisible` says so. The pen is not in either bitmap.
+ * @param {Bitmap} outgoing
+ * @param {Bitmap} incoming
+ * @param {number} elapsed
+ * @param {number} duration
+ * @returns {Bitmap}
+ */
+function blendSceneWipe(outgoing, incoming, elapsed, duration) {
+  const { width, height } = incoming;
+  const data = new Uint8Array(width * height * 4);
+  const from = outgoing.data;
+  const to = incoming.data;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const src = wipePixelVisible('left-to-right', x, y, width, height, elapsed, duration) ? to : from;
+      const i = (y * width + x) * 4;
+      data[i] = src[i];
+      data[i + 1] = src[i + 1];
+      data[i + 2] = src[i + 2];
+      data[i + 3] = src[i + 3];
+    }
+  }
+  return { width, height, data };
+}
+
+/**
  * Render one project-absolute frame at the snapshot's export size.
+ * The first 15 frames of every scene after the first are a left-to-right
+ * wipe from the previous scene's finished picture, with the pen off
+ * (decision 0064).
  * @param {RenderSnapshot} snapshot
  * @param {number} projectFrame
  * @returns {ComposedFrame}
@@ -282,6 +314,40 @@ export function composeExportFrame(snapshot, projectFrame) {
   }
 
   const local = Math.min(resolved.localFrame, resolved.scene.timeline.durationFrames);
+  const sceneIndex = snapshot.scenes.indexOf(resolved.scene);
+  const wipeFrames = DEFAULT_REVEAL_DURATION_TICKS / TICKS_PER_FRAME;
+  if (sceneIndex > 0 && !resolved.held) {
+    const into = projectFrame - ticksToFrame(resolved.scene.cueTicks);
+    const previous = snapshot.scenes[sceneIndex - 1];
+    if (into >= 0 && into < wipeFrames
+      && previous.timeline.canvas.width === resolved.scene.timeline.canvas.width
+      && previous.timeline.canvas.height === resolved.scene.timeline.canvas.height) {
+      const outgoing = renderFrame(
+        createTarget(previous.timeline.canvas.width, previous.timeline.canvas.height),
+        previous.timeline,
+        previous.timeline.durationFrames,
+        layerRastersForScene(previous),
+        null,
+      );
+      const incoming = renderFrame(
+        createTarget(resolved.scene.timeline.canvas.width, resolved.scene.timeline.canvas.height),
+        resolved.scene.timeline,
+        local,
+        layerRastersForScene(resolved.scene),
+        null,
+      );
+      const source = blendSceneWipe(outgoing, incoming, into * TICKS_PER_FRAME, DEFAULT_REVEAL_DURATION_TICKS);
+      return {
+        projectFrame,
+        sceneId: resolved.scene.scene.id,
+        localFrame: local,
+        held: false,
+        source,
+        output: fitToExportSize(source, width, height),
+      };
+    }
+  }
+
   const source = renderFrame(
     createTarget(resolved.scene.timeline.canvas.width, resolved.scene.timeline.canvas.height),
     resolved.scene.timeline,
