@@ -1,5 +1,5 @@
 // @ts-check
-// Draws one frame of a prepared scene (decision records 0005, 0015, 0020, 0021).
+// Draws one frame of a prepared scene (decision records 0005, 0015, 0020, 0021, 0063).
 //
 // A software rasterizer with no dependencies and no clock or randomness, so the
 // same timeline, frame, and optional layer rasters give the same bytes
@@ -13,11 +13,8 @@ import {
   revealProgress,
   wipePixelVisible,
 } from '../project/reveal.js';
-import {
-  FILL_SWEEP_BRUSH_DIAMETER_PX,
-  fillAreaClipMask,
-  uncoveredMask,
-} from './fill-sweep.js';
+import { contourRevealDiameterPx } from './contour-weight.js';
+import { FILL_SWEEP_BRUSH_DIAMETER_PX } from './fill-sweep.js';
 import { compositePen, penPlacement } from './pen.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
 
@@ -53,12 +50,14 @@ export function createTarget(width, height) {
  *
  * Without layer rasters, strokes paint in layer stacking order (fills, shading,
  * ink inside a layer); each shows only the part the pen has drawn by that frame
- * (decision 0005). With layer rasters (decision 0015 / 0020), completed layers
- * show their whole PNG; incomplete layers reveal the PNG only under a round
- * brush swept along the drawn portion of their paths. Lower-layer pixels are
- * omitted wherever an upper layer is fully opaque in the final still. When a pen
- * sprite is supplied it composites last (decision 0021); omitting it keeps
- * bytes identical to the pre-pen engine.
+ * (decision 0005). With layer rasters (decision 0015 / 0020 / 0063), completed
+ * layers show their whole PNG. Incomplete layers reveal the PNG under one round
+ * brush swept along the drawn portion of their contour paths (ink and shading)
+ * at that layer's line weight. Fill-pass polylines are not painted while the
+ * layer is incomplete, so a solid is not uncovered by a construction scribble.
+ * Lower-layer pixels are omitted wherever an upper layer is fully opaque in the
+ * final still. When a pen sprite is supplied it composites last (decision 0021);
+ * omitting it keeps bytes identical to the pre-pen engine.
  *
  * @param {Target} target RGBA, same size as the scene canvas
  * @param {import('./timeline.js').Timeline} timeline
@@ -432,10 +431,32 @@ function blitLayerRasterVisible(target, raster, pairs) {
   }
 }
 
+/** @type {WeakMap<object, Map<string, number>>} */
+const CONTOUR_DIAMETER = new WeakMap();
+
 /**
- * Reveal `raster` where the brush has swept along drawn strokes of this layer.
- * Ink paths use the layer brush unclipped. Fill sweeps use the fill brush and
- * reveal only inside their own uncovered area (decision 0020 addendum).
+ * One contour-brush diameter per layer, cached on the timeline.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {LayerRaster} raster
+ */
+function contourDiameterFor(timeline, raster) {
+  let byLayer = CONTOUR_DIAMETER.get(timeline);
+  if (!byLayer) {
+    byLayer = new Map();
+    CONTOUR_DIAMETER.set(timeline, byLayer);
+  }
+  const cached = byLayer.get(raster.id);
+  if (cached !== undefined) return cached;
+  const diameter = contourRevealDiameterPx(raster, timeline.strokes);
+  byLayer.set(raster.id, diameter);
+  return diameter;
+}
+
+/**
+ * Reveal `raster` where the contour brush has swept along drawn ink and shading
+ * of this layer, at one diameter for the layer (decision 0063). Fill-pass
+ * polylines are not painted here; pixels they would have covered appear when
+ * the layer completes.
  * @param {Target} target
  * @param {import('./timeline.js').Timeline} timeline
  * @param {string} layerId
@@ -445,28 +466,22 @@ function blitLayerRasterVisible(target, raster, pairs) {
  */
 function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaque) {
   const { width, height } = target;
-  const inkDiameter = raster.revealBrushDiameterPx;
-  /** @type {Array<{ points: Array<[number, number]>, diameter: number, clip: Uint8Array | null }>} */
+  const inkDiameter = contourDiameterFor(timeline, raster);
+  /** @type {Array<{ points: Array<[number, number]>, diameter: number }>} */
   const portions = [];
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  let maxReach = 0;
-
-  const clips = fillClipCacheFor(timeline, layerId, raster);
+  const maxReach = inkDiameter / 2 + 1;
 
   for (const index of timeline.paintOrder) {
     const stroke = timeline.strokes[index];
-    if (stroke.layerId !== layerId) continue;
+    if (stroke.layerId !== layerId || stroke.pass === 'fill') continue;
     const length = drawnLength(stroke, ticks);
     if (length < 0 || (length === 0 && stroke.lengthPx > 0)) continue;
     const points = strokePortion(stroke, length);
-    const diameter = stroke.pass === 'fill' ? FILL_SWEEP_BRUSH_DIAMETER_PX : inkDiameter;
-    const clip = stroke.pass === 'fill' ? (clips.get(stroke.pathId) ?? null) : null;
-    portions.push({ points, diameter, clip });
-    const reach = diameter / 2 + 1;
-    if (reach > maxReach) maxReach = reach;
+    portions.push({ points, diameter: inkDiameter });
     for (const [x, y] of points) {
       if (x < minX) minX = x;
       if (y < minY) minY = y;
@@ -484,13 +499,7 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
   const bwCover = x1 - x0 + 1;
   const coverage = new Float64Array(bwCover * (y1 - y0 + 1));
   for (const portion of portions) {
-    if (portion.clip) {
-      accumulateStrokeCoverageLocalClipped(
-        coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter, portion.clip, width,
-      );
-    } else {
-      accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter);
-    }
+    accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter);
   }
 
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
@@ -528,62 +537,6 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
       dst[di + 3] = 255;
     }
   }
-}
-
-/** @type {WeakMap<object, Map<string, Map<string, Uint8Array>>>} */
-const FILL_CLIP_CACHE = new WeakMap();
-
-/**
- * Per-fill-path clip masks for a layer, cached on the timeline.
- * @param {import('./timeline.js').Timeline} timeline
- * @param {string} layerId
- * @param {LayerRaster} raster
- * @returns {Map<string, Uint8Array>}
- */
-function fillClipCacheFor(timeline, layerId, raster) {
-  let byLayer = FILL_CLIP_CACHE.get(timeline);
-  if (!byLayer) {
-    byLayer = new Map();
-    FILL_CLIP_CACHE.set(timeline, byLayer);
-  }
-  const cached = byLayer.get(layerId);
-  if (cached) return cached;
-
-  const { width, height } = timeline.canvas;
-  /** @type {Array<ReadonlyArray<readonly [number, number]>>} */
-  const inkPolylines = [];
-  for (const stroke of timeline.strokes) {
-    if (stroke.layerId !== layerId || stroke.pass !== 'ink') continue;
-    inkPolylines.push(stroke.points);
-  }
-
-  // Expand the bounds-local PNG onto a full-canvas alpha buffer for uncovering.
-  const canvasRgba = new Uint8Array(width * height * 4);
-  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
-  const { data: src } = raster;
-  for (let y = 0; y < bh; y += 1) {
-    const ty = oy + y;
-    if (ty < 0 || ty >= height) continue;
-    for (let x = 0; x < bw; x += 1) {
-      const tx = ox + x;
-      if (tx < 0 || tx >= width) continue;
-      const si = (y * bw + x) * 4;
-      if (src[si + 3] === 0) continue;
-      canvasRgba.set(src.subarray(si, si + 4), (ty * width + tx) * 4);
-    }
-  }
-  const uncovered = uncoveredMask(
-    canvasRgba, width, height, 4, inkPolylines, raster.revealBrushDiameterPx,
-  );
-
-  /** @type {Map<string, Uint8Array>} */
-  const clips = new Map();
-  for (const stroke of timeline.strokes) {
-    if (stroke.layerId !== layerId || stroke.pass !== 'fill') continue;
-    clips.set(stroke.pathId, fillAreaClipMask(uncovered, width, height, stroke.points));
-  }
-  byLayer.set(layerId, clips);
-  return clips;
 }
 
 /**
