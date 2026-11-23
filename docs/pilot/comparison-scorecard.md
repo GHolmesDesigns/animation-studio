@@ -1,4 +1,4 @@
-# Pilot comparison scorecard
+﻿# Pilot comparison scorecard
 
 Sample: The Spine Week 1, scenes 003–005, time `00:00:23:21`–`00:00:56:17` at 30 fps (`HH:MM:SS:FF`)
 
@@ -1904,7 +1904,7 @@ The run log's input hashes match the manifest: PSD `F8BB498A…`, narration `673
 
 ## Wave 8 Brightwell full production (C087) — **Fail, refused (2026-11-23)**
 
-Card: [C087 - Produce the whole Brightwell render and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/179). Decision record: [`0060-c087-brightwell-production-blocked.md`](../decisions/0060-c087-brightwell-production-blocked.md) (proposed). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), [0050](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md), [0056](../decisions/0056-c081-week1-clear-rerun-result.md) and [0059](../decisions/0059-c085-week1-fewest-wipes-result.md) and does not change them. C085's rows above stay as scored. Blocked on [C089](https://github.com/GHolmesDesigns/animation-studio/issues/186).
+Card: [C087 - Produce the whole Brightwell render and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/179). Decision record: [`0061-c087-brightwell-production-blocked.md`](../decisions/0061-c087-brightwell-production-blocked.md) (proposed). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), [0050](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md), [0056](../decisions/0056-c081-week1-clear-rerun-result.md) and [0059](../decisions/0059-c085-week1-fewest-wipes-result.md) and does not change them. C085's rows above stay as scored. Blocked on [C089](https://github.com/GHolmesDesigns/animation-studio/issues/186).
 
 **Result: Fail (refused).** The produce command on `main` `5d7ae7d` stopped at path proposals for scene 001. There is no export and no whole-video report. Plan v1 sets only opening phrases (no reveals, no character flags, no hand cues). A plan wipe on the refusing layers still stops at the same step.
 
@@ -1986,104 +1986,11 @@ The run log's input hashes match C086's manifest: PSD `89FF20EF…`, narration `
 | The cut covers every scene, and its duration matches the narration within one frame | **Not met.** No cut |
 | Every scene's graded rows, start rows, pen waits, report-only rows and final-frame SSIM are on the scorecard, with rule wipes and pen-drawn layers | **Not met.** No score. Path refusals and the wipe-probe are above |
 | The time summary gives Brightwell's hands-on minutes by category from C086's intake, with render wait apart and pre-intake PSD named as not included | **Partial.** Pre-intake PSD excluded. Render wait for the refused run is above. Hands-on not yet in `time-log.json` |
-| The decision record states Pass or Fail, and names any refusal or failing row. No earlier decision is changed | **Met.** Decision 0060: Fail (refused). Refusal: 001 `01-rain` `input.no-line-art`. 0002, 0047, 0050, 0056, 0059 unchanged |
+| The decision record states Pass or Fail, and names any refusal or failing row. No earlier decision is changed | **Met.** Decision 0061: Fail (refused). Refusal: 001 `01-rain` `input.no-line-art`. 0002, 0047, 0050, 0056, 0059 unchanged |
 | No code, threshold or rule changes in this card, and no Brightwell art or audio is committed | **Met.** Docs only. Defect card C089 (#186) |
 
 ### Not verified
 
 - **How the cut looks.** There is no cut.
 - Graded motion and sync rows, whole-video checks, and final-frame SSIM against C086's stills.
-
-## Wave 8 Brightwell full production (C087) — **Fail, refused (2026-11-23)**
-
-Card: [C087 - Produce the whole Brightwell render and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/179). Decision record: [`0060-c087-brightwell-production-blocked.md`](../decisions/0060-c087-brightwell-production-blocked.md) (proposed). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), [0050](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md), [0056](../decisions/0056-c081-week1-clear-rerun-result.md) and [0059](../decisions/0059-c085-week1-fewest-wipes-result.md) and does not change them. C085's rows above stay as scored. Blocked on [C089](https://github.com/GHolmesDesigns/animation-studio/issues/186).
-
-**Result: Fail (refused).** The produce command on `main` `5d7ae7d` stopped at path proposals for scene 001. There is no export and no whole-video report. Plan v1 sets only opening phrases (no reveals, no character flags, no hand cues). A plan wipe on the refusing layers still stops at the same step.
-
-### The run
-
-Ran `node scripts/produce.mjs <plan> --out <run folder>` from the repository, with `WHISPER_MODEL` set to the studio `models/ggml-base.en.bin`. Folders are under `Documents/Animation Studio/pilot-eval-c087/brightwell-full/`.
-
-| Run | Plan | Where it ended | Wall-clock (UTC) |
-| --- | --- | --- | --- |
-| `run1/` | `production-plan-v1.json` | **Stopped** at `paths` (scene 001): `01-rain` → `input.no-line-art` | 15:35:58–15:36:00 |
-| `run2-wipe-probe/` | `production-plan-v2-wipe-probe.json` | **Stopped** at the same place with plan wipes on the four refusing layers | same day, probe |
-
-**Plan v1.** Opening phrases from C086's outline / Script v1.2, except scene 007 uses the transcribed "Plan start at just $12 a month" so decision 0047's first-word match succeeds (outline "Plans…" does not). No `"phrase": null` (008 has words). No character flags (C086 listed none). No reveals. No `cueTicks`, no `cueWord`, no object `word`. Words file from C086.
-
-### What the plan sets
-
-| Setting | Plan v1 (run 1) |
-| --- | --- |
-| Scene cues | Opening phrases for 001–008. No `cueTicks` or `cueWord` |
-| Object words | None |
-| Character flags | None |
-| Reveals | None (density wipes left to decision 0058 after a fit) |
-
-The run log's eight cue entries are phrase cues with `setByHand: false`. No cue was applied: the run stopped before propose/cues.
-
-### Path refusals (probe)
-
-Every Brightwell layer PNG was passed through `proposePaths` outside produce. Four refuse; twenty-six propose.
-
-| Scene | Layer | Code | Notes |
-| --- | --- | --- | --- |
-| 001 | `01-rain` | `input.no-line-art` | Solid colour rain; 0 dark ink, colour pixels but no strokes long enough to trace |
-| 004 | `41-logo` | `input.not-line-art` | Logo fill |
-| 005 | `51-logo` | `input.not-line-art` | Logo fill |
-| 007 | `71-logo` | `input.not-line-art` | Logo fill |
-
-Run 2 wiped those four left to right in the plan. Produce still traced every layer and stopped on `01-rain` with the same code. A plan reveal does not skip path proposal today.
-
-### Wipes the rule proposed
-
-None. The fit step never ran.
-
-### Layers the pen draws
-
-None. The project was not built.
-
-### Scene rows / start rows / pen waits / whole video
-
-Not scored. No export. Final-frame SSIM against C086's stills was not measured.
-
-### Time
-
-C086's 30 minutes of artwork preparation are not yet in a `time-log.json` (no completed run folder). Render wait on run 1 is 2.44 s of intake + handoff + failed paths (`run-log.json`). The layer probe and the wipe-probe run are outside that log. The PSD's build before intake is not included (C086).
-
-### Report repeatability
-
-Not run. There is no video to score twice.
-
-### Evidence and hashes
-
-Paths are under `Documents/Animation Studio/pilot-eval-c087/brightwell-full/`. SHA-256.
-
-| File | SHA-256 |
-| --- | --- |
-| `production-plan-v1.json` | `4C1DAE2164100189FF241C3909C7303034A5172E13411C4CE92F5934B4096027` |
-| `run1/run-log.json` (`stopped`) | `328878B755517C3940EE0675D9E969F4971B8FC7AE9B3AA6F5671BD07327FFE3` |
-| `run1.log` | `139236D772E71F7DFACC00E56EF79516144B6EF6C4959698046067DE03FB585B` |
-| `production-plan-v2-wipe-probe.json` | `CF01F576F1BD982DA4FBB0C877F39DA64BEFAFE24AC23812DE8A287A9FD53E6A` |
-| `run2-wipe-probe/run-log.json` (`stopped`) | `CB4E6D3B03F4C4933FAA966B5EFEFDF41017441B2435238634EFA5C1081389BF` |
-| `run2-wipe-probe.log` | `C3B278F78FCD15B52FB6A9204187567F4FD32AE88B1996D108B884AEEFF8C07E` |
-
-The run log's input hashes match C086's manifest: PSD `89FF20EF…`, narration `4E160ED2…`, words `A0D485B9…`, hand `82224226…`. Intake SSIM on run 1 matched C086 (0.99298–0.99890).
-
-### Card #179 acceptance criteria
-
-| Criterion | Status |
-| --- | --- |
-| The plan, the run log and the proposal are recorded with hashes. No cue is set by hand, and no reference-cut timing is used | **Partial.** Plan and run log are above. No `proposal.json` (stopped before propose). Cue forms in the run log are phrases, none set by hand. No reference |
-| The cut covers every scene, and its duration matches the narration within one frame | **Not met.** No cut |
-| Every scene's graded rows, start rows, pen waits, report-only rows and final-frame SSIM are on the scorecard, with rule wipes and pen-drawn layers | **Not met.** No score. Path refusals and the wipe-probe are above |
-| The time summary gives Brightwell's hands-on minutes by category from C086's intake, with render wait apart and pre-intake PSD named as not included | **Partial.** Pre-intake PSD excluded. Render wait for the refused run is above. Hands-on not yet in `time-log.json` |
-| The decision record states Pass or Fail, and names any refusal or failing row. No earlier decision is changed | **Met.** Decision 0060: Fail (refused). Refusal: 001 `01-rain` `input.no-line-art`. 0002, 0047, 0050, 0056, 0059 unchanged |
-| No code, threshold or rule changes in this card, and no Brightwell art or audio is committed | **Met.** Docs only. Defect card C089 (#186) |
-
-### Not verified
-
-- **How the cut looks.** There is no cut.
-- Graded motion and sync rows, whole-video checks, and final-frame SSIM against C086's stills.
-
 

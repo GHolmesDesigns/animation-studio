@@ -1,4 +1,4 @@
-# 0060. C087 Brightwell full production is blocked on path tracing for plan reveals
+# 0061. C087 Brightwell full production is blocked on path tracing for plan reveals
 
 Status: proposed
 
