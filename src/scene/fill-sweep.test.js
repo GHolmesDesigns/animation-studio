@@ -189,7 +189,7 @@ test('approval is refused while a review region remains unresolved', () => {
   }
 });
 
-test('mid-sweep reveals the blob along the scribble and never the accent', () => {
+test('a fill sweep is not painted while the layer is still drawing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fill-mid-'));
   const out = join(dir, 'out');
   try {
@@ -205,21 +205,17 @@ test('mid-sweep reveals the blob along the scribble and never the accent', () =>
       1,
       Math.floor((fill0.startTicks + fill0.endTicks) / 2 / timeline.ticksPerFrame),
     );
+    assert.ok(mid < timeline.durationFrames, 'mid-sweep must be before the layer finishes');
     const frame = renderFrameToBitmap(timeline, mid, rasters);
     const b = FILL_FIXTURE_SHAPES.blob;
     const a = FILL_FIXTURE_SHAPES.accent;
-    // Somewhere in the blob should already show dark art (not paper).
-    let blobSeen = false;
-    for (let y = b.y0; y <= b.y1 && !blobSeen; y += 1) {
+    // The solid stays paper until the layer completes (decision 0063). The
+    // horizontal scribble is not a visible uncovering pass.
+    for (let y = b.y0; y <= b.y1; y += 1) {
       for (let x = b.x0; x <= b.x1; x += 1) {
-        if (!isPaper(at(frame, x, y))) {
-          blobSeen = true;
-          break;
-        }
+        assert.ok(isPaper(at(frame, x, y)), `blob pixel ${x},${y} was scribbled mid-draw`);
       }
     }
-    assert.equal(blobSeen, true, 'expected partial blob reveal mid-sweep');
-    // Accent must still be paper: fill brush for the blob is clipped to the blob.
     for (let y = a.y0; y <= a.y1; y += 1) {
       for (let x = a.x0; x <= a.x1; x += 1) {
         assert.ok(isPaper(at(frame, x, y)), `accent pixel ${x},${y} leaked early`);

@@ -11,7 +11,7 @@ import { liftAndJumpMetrics, analyzeSceneTimeline } from '../motion-report/timel
 import { importPreparedScene } from './import-prepared-scene.js';
 import { penPlacement, penStrokes } from './pen.js';
 import {
-  PEN_LIFT_TICKS, TICKS_PER_FRAME, frameToTicks, resolveTimeline,
+  PEN_LIFT_TICKS, TICKS_PER_FRAME, frameToTicks, resolveTimeline, ticksToFrame,
 } from './timeline.js';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..', '..');
@@ -175,13 +175,36 @@ test('after the last drawn stroke the pen is hidden, even when zero-time strokes
   }
 });
 
-test('a timeline with no zero-time strokes and no reveals keeps every stroke on the pen path, in order', () => {
+test('a fill sweep with duration is not on the pen route', () => {
+  const a = stroke('pth_a', 'lyr_char', [[100, 500], [200, 500]], 0, 5 * TICKS_PER_FRAME);
+  const fill = stroke(
+    'pth_fill', 'lyr_char', [[900, 900], [1400, 900], [1400, 980], [900, 980]],
+    a.endTicks, a.endTicks + 8 * TICKS_PER_FRAME, 'fill',
+  );
+  const b = stroke(
+    'pth_b', 'lyr_char', [[500, 500], [600, 500]],
+    fill.endTicks, fill.endTicks + 5 * TICKS_PER_FRAME,
+  );
+  const timeline = timelineOf([a, fill, b], 30);
+  assert.deepEqual(penStrokes(timeline).map((s) => s.pathId), ['pth_a', 'pth_b']);
+  const frame = ticksToFrame(a.endTicks + 4 * TICKS_PER_FRAME);
+  const place = penPlacement(timeline, frame, PEN);
+  assert.equal(place.visible, true);
+  if (!place.visible) return;
+  assert.equal(place.lifted, true);
+  assert.ok(Math.abs(place.y - (500 + PEN.liftOffset.y)) < 1e-9, `pen followed the scribble to y=${place.y}`);
+});
+
+test('contour strokes stay on the pen path, in order, and a fill does not', () => {
   const imported = importPreparedScene(FIXTURE);
   assert.equal(imported.ok, true);
   if (!imported.ok) return;
   const timeline = resolveTimeline(imported.scene);
   assert.ok(timeline.strokes.every((s) => s.endTicks > s.startTicks));
+  assert.ok(timeline.strokes.some((s) => s.pass === 'fill'));
+  const contours = timeline.strokes.filter((s) => s.pass !== 'fill');
   const kept = penStrokes(timeline);
-  assert.equal(kept.length, timeline.strokes.length);
-  kept.forEach((s, i) => assert.equal(s, timeline.strokes[i]));
+  assert.equal(kept.length, contours.length);
+  kept.forEach((s, i) => assert.equal(s, contours[i]));
+  assert.equal(kept.some((s) => s.pass === 'fill'), false);
 });

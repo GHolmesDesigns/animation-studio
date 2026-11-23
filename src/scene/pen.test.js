@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { importPreparedScene } from './import-prepared-scene.js';
 import { loadLayerRasters } from './layer-rasters.js';
 import {
-  DEFAULT_PEN_MANIFEST, loadDefaultPen, loadPenAsset, penPlacement,
+  DEFAULT_PEN_MANIFEST, loadDefaultPen, loadPenAsset, penPlacement, penStrokes,
 } from './pen.js';
 import { decodePng } from './png-decode.js';
 import { renderFrameToBitmap } from './render-frame.js';
@@ -51,7 +51,8 @@ test('tip anchor stays within 2 px of the drawn end on every drawing frame', () 
   let checked = 0;
   for (let frame = 0; frame <= timeline.durationFrames; frame += 1) {
     const ticks = frameToTicks(frame);
-    const active = timeline.strokes.find((s) => ticks >= s.startTicks && ticks < s.endTicks);
+    // Fill sweeps are not a pen route (decision 0063).
+    const active = penStrokes(timeline).find((s) => ticks >= s.startTicks && ticks < s.endTicks);
     if (!active) continue;
     const place = penPlacement(timeline, frame, pen);
     assert.equal(place.visible, true);

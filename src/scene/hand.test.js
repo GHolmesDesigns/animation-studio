@@ -14,7 +14,7 @@ import {
 import { buildPcmWav } from './index.js';
 import { importPreparedScene } from './import-prepared-scene.js';
 import { loadHandAsset } from './hand-asset.js';
-import { compositePen, loadPenAsset, penPlacement } from './pen.js';
+import { compositePen, loadPenAsset, penPlacement, penStrokes } from './pen.js';
 import { ScenePlayer } from './player.js';
 import { createTarget, renderFrameToBitmap } from './render-frame.js';
 import { writeHandPsd } from './testing/hand-psd.js';
@@ -63,7 +63,8 @@ test('synthetic hand passes intake, and the tip stays within 2 px on every drawi
     let checked = 0;
     for (let frame = 0; frame <= timeline.durationFrames; frame += 1) {
       const ticks = frameToTicks(frame);
-      const active = timeline.strokes.find((s) => ticks >= s.startTicks && ticks < s.endTicks);
+      // Fill sweeps are not a pen route (decision 0063).
+      const active = penStrokes(timeline).find((s) => ticks >= s.startTicks && ticks < s.endTicks);
       if (!active) continue;
       const place = penPlacement(timeline, frame, pen);
       assert.equal(place.visible, true);

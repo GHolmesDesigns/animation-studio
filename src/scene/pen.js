@@ -67,19 +67,22 @@ export const DEFAULT_PEN_MANIFEST = join(DEFAULT_PEN_DIR, `${DEFAULT_PEN_ID}.jso
  */
 
 /**
- * Strokes the pen actually draws, in timeline order: those with a positive
- * duration on an object that is not revealed by a wipe, fade or pop.
- * Zero-time strokes (a wiped layer's strokes, stamped at the wipe's end;
- * zero-time fills; redundant paths) are never visited, so they never set the
- * pen's position (C046, decision 0021 addendum). The motion report scores
- * jumps on this same list, so the scored path is the rendered path.
+ * Strokes the pen actually draws, in timeline order: contour strokes (ink and
+ * shading) with a positive duration on an object that is not revealed by a
+ * wipe, fade or pop. Fill-pass polylines stay in the timeline for timing, but
+ * they are not a pen route (decision 0063). Zero-time strokes (a wiped layer's
+ * strokes, stamped at the wipe's end; redundant paths) are never visited, so
+ * they never set the pen's position (C046, decision 0021 addendum). The motion
+ * report scores jumps on this same list, so the scored path is the rendered path.
  * @param {import('./timeline.js').Timeline} timeline
  * @returns {ReadonlyArray<import('./timeline.js').Stroke>}
  */
 export function penStrokes(timeline) {
   const reveals = timeline.reveals ?? [];
   const nonPen = new Set(reveals.map((r) => r.layerId));
-  return timeline.strokes.filter((s) => s.endTicks > s.startTicks && !nonPen.has(s.layerId));
+  return timeline.strokes.filter((s) => (
+    s.pass !== 'fill' && s.endTicks > s.startTicks && !nonPen.has(s.layerId)
+  ));
 }
 
 /**
