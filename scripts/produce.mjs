@@ -18,6 +18,10 @@
 // Word timings come from the plan's `words` file when it names one, otherwise
 // the narration is transcribed on this machine (WHISPER_MODEL, decision 0039).
 //
+// A layer the plan sets to wipe, fade or pop is not path-traced (C089 /
+// decision 0060). It stays in the handoff and the assembled scene; the reveal
+// paints the layer PNG with no pen strokes.
+//
 // Usage:
 //   node scripts/produce.mjs <plan.json> [--out <new-or-empty-folder>]
 import { parseArgs } from 'node:util';
@@ -45,9 +49,12 @@ const result = await produce({
   onStep: (entry) => {
     const where = entry.scene ? ` ${entry.scene}` : '';
     console.log(`${entry.ok ? 'ok  ' : 'STOP'} ${entry.step}${where} (${entry.ms} ms)`);
-    const detail = /** @type {{ densityWipes?: string[] } | undefined} */ (entry.detail);
+    const detail = /** @type {{ densityWipes?: string[], skippedPathTracing?: Array<{ layer: string, reveal: string }> } | undefined} */ (entry.detail);
     if (detail?.densityWipes?.length) {
       console.log(`     density wipes (decision 0058): ${detail.densityWipes.join(', ')}`);
+    }
+    if (detail?.skippedPathTracing?.length) {
+      console.log(`     skipped path tracing (decision 0060): ${detail.skippedPathTracing.map((s) => `${s.layer} (${s.reveal})`).join(', ')}`);
     }
   },
   onProposal: (proposal) => {

@@ -18,6 +18,7 @@ import { ProjectSession, remasterScene } from '../project/index.js';
 import { transcribeToFile } from '../providers/stt.js';
 import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
+import { planNonPenReveal } from './plan-path-skip.js';
 import { applyDensityWipes, proposeDensityWipes } from './propose-density-wipes.js';
 import { layersInDrawOrder, proposeTimings } from './propose.js';
 
@@ -244,11 +245,22 @@ export async function produce(input) {
     const proposed = await run('paths', sceneNo, () => {
       const opened = importPreparedScene(handoffDir);
       if (!opened.ok) return { ok: false, errors: opened.errors };
+      const planScene = plan.scenes.find((s) => s.id === sceneNo);
       /** @type {Array<{ layerId: string, planDir: string }>} */
       const plans = [];
       /** @type {Array<{ layer: string, ink: number, fill: number, regionsResolved: number }>} */
       const perLayer = [];
+      /** @type {Array<{ layer: string, reveal: string }>} */
+      const skipped = [];
       for (const layer of opened.scene.layers) {
+        // C089 / decision 0060: a plan wipe, fade or pop skips path tracing.
+        // The layer stays in the handoff and assembled scene; setObjectReveal
+        // applies the reveal to the layer PNG with no pen strokes.
+        const planReveal = planNonPenReveal(planScene?.objects, layer.name);
+        if (planReveal) {
+          skipped.push({ layer: layer.name, reveal: planReveal.mode });
+          continue;
+        }
         const inkDir = join(outDir, 'proposals', sceneNo, `${layer.id}-ink`);
         const planDir = join(outDir, 'proposals', sceneNo, layer.id);
         const ink = proposePaths({ sourcePath: join(handoffDir, layer.file), outDir: inkDir, name: layer.name });
@@ -274,7 +286,11 @@ export async function produce(input) {
         });
       }
       const regionsResolved = perLayer.reduce((sum, l) => sum + l.regionsResolved, 0);
-      return { ok: true, value: { plans, regionsResolved }, detail: { regionsResolved, layers: perLayer } };
+      return {
+        ok: true,
+        value: { plans, regionsResolved },
+        detail: { regionsResolved, layers: perLayer, ...(skipped.length > 0 ? { skippedPathTracing: skipped } : {}) },
+      };
     });
     if (!proposed.ok) return stop('paths', sceneNo, proposed.errors);
     const { regionsResolved } = proposed.value;

@@ -1,5 +1,6 @@
 // @ts-check
 export { PLAN_SCHEMA_VERSION, validatePlan, resolvePlan } from './plan.js';
+export { NON_PEN_REVEAL_MODES, planNonPenReveal } from './plan-path-skip.js';
 export { produce } from './produce.js';
 export { isMarker, matchPhrase, normaliseWord, PHRASE_MIN_WORDS, phraseTokens, spokenWords } from './phrase.js';
 export { CUE_LEAD_FRAMES, formatProposal, layersInDrawOrder, PROPOSAL_SCHEMA_VERSION, proposeTimings } from './propose.js';

@@ -192,18 +192,9 @@ export function applyCues(scene, objectCues, holdTicks) {
     const reveal = revealByLayer.get(layerId) ?? defaultObjectReveal();
     const group = grouped.get(layerId) ?? [];
     if (isNonPenReveal(reveal)) {
-      if (group.length === 0) {
-        return {
-          ok: false,
-          errors: [{
-            code: 'reveal.unknown-object',
-            path: '/objectCues',
-            message: `Object "${layerId}" has no strokes to reveal.`,
-          }],
-        };
-      }
-      // Collapse strokes to the end of the reveal window so the brush never
-      // paints them; wipe/fade/pop owns the mid-window frames.
+      // Pathless non-pen reveals (C089): the layer PNG is wiped/faded/popped with
+      // no strokes to collapse. With strokes, collapse them to the end of the
+      // reveal window so the brush never paints them.
       const end = reveal.durationTicks;
       relative.set(layerId, new Map(group.map((stroke) => [stroke.pathId, {
         startTicks: end,
@@ -626,8 +617,11 @@ export function setObjectReveal(project, sceneId, layerId, reveal) {
       }],
     };
   }
+  const nextReveal = checked.reveal;
   const pathIds = objectPathIds(entry.scene, layerId);
-  if (pathIds.length === 0) {
+  // Draw still needs strokes. Wipe, fade and pop may run on a pathless layer
+  // (C089: plan-skipped path tracing); renderFrame paints the layer PNG.
+  if (pathIds.length === 0 && !isNonPenReveal(nextReveal)) {
     return {
       ok: false,
       errors: [{
@@ -638,7 +632,6 @@ export function setObjectReveal(project, sceneId, layerId, reveal) {
     };
   }
 
-  const nextReveal = checked.reveal;
   const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
     ? entry.objectCues.map((c) => {
       const cloned = cloneObjectCue(c);
@@ -874,10 +867,16 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
   ]));
   const drawObjects = objects.filter((o) => !isNonPenReveal(revealByLayer.get(o.layerId)));
   const revealObjects = objects.filter((o) => isNonPenReveal(revealByLayer.get(o.layerId)));
+  // Pathless non-pen reveals are not in objectStats; they still spend their duration.
+  const pathlessRevealTicks = entry.objectCues.reduce((sum, cue) => {
+    if (stats.has(cue.layerId)) return sum;
+    const reveal = cue.reveal ?? defaultObjectReveal();
+    return isNonPenReveal(reveal) ? sum + reveal.durationTicks : sum;
+  }, 0);
   const revealTicks = revealObjects.reduce(
     (sum, o) => sum + (revealByLayer.get(o.layerId)?.durationTicks ?? 0),
     0,
-  );
+  ) + pathlessRevealTicks;
   const drawMinimum = drawObjects.reduce((sum, object) => sum + minimumObjectTicks(object.strokeCount), 0);
   const minimumTicks = drawMinimum + revealTicks;
   if (window <= 0 || window < minimumTicks) {
@@ -925,8 +924,22 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
     placed.set(object.layerId, { cueTicks: cursor, drawDurationTicks: duration });
     cursor += duration;
   }
+  for (const cue of entry.objectCues) {
+    if (placed.has(cue.layerId)) continue;
+    const reveal = cue.reveal ?? defaultObjectReveal();
+    if (!isNonPenReveal(reveal)) continue;
+    placed.set(cue.layerId, {
+      cueTicks: cursor,
+      drawDurationTicks: reveal.durationTicks,
+    });
+    cursor += reveal.durationTicks;
+  }
 
-  const objectCues = mergePlacedCues(entry.objectCues, objects.map((o) => o.layerId), placed);
+  const layerIds = [
+    ...objects.map((o) => o.layerId),
+    ...entry.objectCues.map((c) => c.layerId).filter((id) => !stats.has(id)),
+  ];
+  const objectCues = mergePlacedCues(entry.objectCues, layerIds, placed);
   const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
   if (!applied.ok) return applied;
   const scenes = project.scenes.map((s, i) => (i === index
@@ -1235,8 +1248,11 @@ function orderedPacedSlots(entry, skipLayerIds = null) {
   const cueOf = new Map(entry.objectCues.map((c) => [c.layerId, c]));
   /** @type {ReturnType<typeof orderedPacedSlots>} */
   const slots = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
   for (const layerId of grouped.keys()) {
     if (skipLayerIds && skipLayerIds.has(layerId)) continue;
+    seen.add(layerId);
     const cue = cueOf.get(layerId);
     const reveal = cue?.reveal ?? defaultObjectReveal();
     const strokes = grouped.get(layerId) ?? [];
@@ -1251,6 +1267,21 @@ function orderedPacedSlots(entry, skipLayerIds = null) {
     } else {
       slots.push({ kind: 'draw', layerId, strokes });
     }
+  }
+  // Pathless non-pen reveals (C089): the plan skipped path tracing, but the
+  // wipe/fade/pop still takes its interval in the paced fit.
+  for (const cue of entry.objectCues) {
+    if (seen.has(cue.layerId)) continue;
+    if (skipLayerIds && skipLayerIds.has(cue.layerId)) continue;
+    const reveal = cue.reveal ?? defaultObjectReveal();
+    if (!isNonPenReveal(reveal)) continue;
+    slots.push({
+      kind: 'reveal',
+      layerId: cue.layerId,
+      durationTicks: reveal.durationTicks,
+      revealMode: /** @type {'wipe' | 'fade' | 'pop'} */ (reveal.mode),
+      strokes: [],
+    });
   }
   return slots;
 }
