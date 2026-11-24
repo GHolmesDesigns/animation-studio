@@ -8,9 +8,9 @@ Reviewer: Garnie Holmes — **Approved**
 
 Target: 20% less active revision time — **Approved**
 
-Evaluation date: 2026-11-23 (C088 Brightwell revision: brief recorded, no revised cut; C087's Fail stands). 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
+Evaluation date: 2026-11-23 (C093 Brightwell re-run: stopped at scene 001 before export, Fail; the approved cut is reference only beside C087's cut. C088: brief recorded, no revised cut; C087's Fail stands). 2026-11-17 (C055 re-run after C057–C060: **Wave 4 sync Fail** as run, and **Pass** when the same exports are re-scored under decision 0045 (grading rule changed, cuts did not); both cuts exported and scored; the first run of 2026-11-15 stopped before export and stays below as history. 2026-11-14: C049 re-score: every motion row Pass, scene 003 hand height 52.2%. C048 re-score: scene 003 hand height 41.3%, Fail at the 5% window. C047 re-score: scene 003 character-first Pass, head at frame 0. C046 re-score: lift-less jumps Pass, 0 / 0 / 0. C029 owner review on 2026-11-12 remains the matched-revision Pass; C021 Fail and C018 / C010 history remain below)
 
-Decision records: [`0062-c088-brightwell-revision-not-run.md`](../decisions/0062-c088-brightwell-revision-not-run.md) · [`0049-c070-week1-full-production-result.md`](../decisions/0049-c070-week1-full-production-result.md) · [`0050-trace-a-layer-drawn-only-in-coloured-lines.md`](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
+Decision records: [`0066-c093-brightwell-rerun-result.md`](../decisions/0066-c093-brightwell-rerun-result.md) · [`0062-c088-brightwell-revision-not-run.md`](../decisions/0062-c088-brightwell-revision-not-run.md) · [`0049-c070-week1-full-production-result.md`](../decisions/0049-c070-week1-full-production-result.md) · [`0050-trace-a-layer-drawn-only-in-coloured-lines.md`](../decisions/0050-trace-a-layer-drawn-only-in-coloured-lines.md) · [`0046-c055-wave4-sync-result-pass-under-0045.md`](../decisions/0046-c055-wave4-sync-result-pass-under-0045.md) · [`0045-wave4-pen-waits-and-narration-pacing-reported.md`](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md) · [`0044-c055-wave4-sync-rerun-fail.md`](../decisions/0044-c055-wave4-sync-rerun-fail.md) · [`0040-c055-wave4-sync-result-fail.md`](../decisions/0040-c055-wave4-sync-result-fail.md) · [`0037-wave3-motion-result-pass.md`](../decisions/0037-wave3-motion-result-pass.md) · [`0035-c040-wave3-automated-rescore.md`](../decisions/0035-c040-wave3-automated-rescore.md) · [`0029-c029-wave2-matched-comparison-pass.md`](../decisions/0029-c029-wave2-matched-comparison-pass.md) · [`0023-c024-owner-pen-review-partial-pass.md`](../decisions/0023-c024-owner-pen-review-partial-pass.md) · [`0022-c024-owner-pen-review-fail.md`](../decisions/0022-c024-owner-pen-review-fail.md) · [`0019-c021-owner-review-fail.md`](../decisions/0019-c021-owner-review-fail.md) · [`0018-c021-visual-review-not-performed.md`](../decisions/0018-c021-visual-review-not-performed.md) · [`0012-pilot-evaluation-recommendation.md`](../decisions/0012-pilot-evaluation-recommendation.md) · [`0014-prepared-art-pilot-result.md`](../decisions/0014-prepared-art-pilot-result.md) · [`0015-layer-raster-reveal-finals.md`](../decisions/0015-layer-raster-reveal-finals.md) · [`0016-matched-revision-visual-pass-timing-pending.md`](../decisions/0016-matched-revision-visual-pass-timing-pending.md) · [`0017-matched-revision-20-percent-pass.md`](../decisions/0017-matched-revision-20-percent-pass.md)
 
 ## Scoring rules
 
@@ -2189,3 +2189,160 @@ C087's time was not rewritten. Re-checked on 2026-11-23:
 ### Not verified
 
 - **A revised picture.** None was rendered. Contour weight and the between-scene wipe are C090 and C091.
+
+## Wave 8 Brightwell re-run (C093) — **Fail (2026-11-23)**
+
+Card: [C093 - Produce Brightwell again and record its result beside the approved cut](https://github.com/GHolmesDesigns/animation-studio/issues/195). Decision record: [`0066-c093-brightwell-rerun-result.md`](../decisions/0066-c093-brightwell-rerun-result.md) (proposed). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0061](../decisions/0061-c087-brightwell-production-result.md), [0062](../decisions/0062-c088-brightwell-revision-not-run.md), [0063](../decisions/0063-consistent-contour-weight.md), [0064](../decisions/0064-wipe-between-scenes-and-hold.md) and [0065](../decisions/0065-reference-breaks-without-a-blank-page.md) (C092's record) and does not change them. C087's rows, result and time above stay as scored. C088's 9 minutes stay where they are.
+
+**Result: Fail.** Plan v3 stopped at `fit` on scene 001 before export. The pen needs 8.61 s and 4.99 s is available. No in-scene reveal was added. There is no C093 cut to grade. The approved cut is reference only, scored against C087's run 3 export.
+
+### The run
+
+Ran `node scripts/produce.mjs <plan> --out <run folder>` from the repository at `caa0191`, with the word timings whose SHA-256 matches the C086 manifest. The folder is `Documents/Animation Studio/pilot-eval-c093/run1/`.
+
+| Run | Plan | Where it ended | Wall-clock |
+| --- | --- | --- | --- |
+| `run1/` | `production-plan-v3.json` | **Stopped** at `fit` (scene 001): `duration.too-dense`. 8.61 s needed, 4.99 s available. No export | 2026-11-23, about 14 s of command time |
+
+The stop is the message in `run1/run-log.json`:
+
+> Scene 001: Too dense to fit at the pace ceiling within 80% of the window (4.99 s available for drawing). lyr_001_02-roof-drain: 7964.8 px needs 3.42 s; lyr_001_03-house: 5682.5 px needs 1.73 s; lyr_001_04-sidwalk-flowers: 8182.5 px needs 3.45 s. The timing was left unchanged. No layer was wiped inside the scene.
+
+`minimumTicks` is 5,166 (8.61 s). `availableTicks` is 2,992 (4.99 s). The fit refused on that pace ceiling, so decision 0064's 15-frame hold was not reached, and scene 003 was not reached. The run is kept. No second plan was written.
+
+### What the plan sets
+
+| Setting | Plan v3 |
+| --- | --- |
+| Scene cues | Opening phrases for 001–008. No `cueTicks` or `cueWord` |
+| Object words | None |
+| Character flags | None |
+| Reveals | None. C087's four plan wipes are not carried over |
+
+All 8 cue entries are phrase cues with `setByHand: false`. `proposal.json` has no density-wipe block.
+
+### Cues (run 1)
+
+From `run1/proposal.json`. The same phrases land on the same frames as C087.
+
+| Scene | Cue frame | Set by | Opening word |
+| --- | ---: | --- | --- |
+| 001 | 0 | rule: first scene | 0 "One" (2.1) |
+| 002 | 187 | rule: where the previous spoken word ends | 20 "Brightwell" (187.8) |
+| 003 | 328 | rule: where the previous spoken word ends | 35 "just" (328.2) |
+| 004 | 458 | rule: where the previous spoken word ends | 50 "Our" (458.4) |
+| 005 | 585 | rule: where the previous spoken word ends | 63 "Then," (585.6) |
+| 006 | 743 | rule: where the previous spoken word ends | 78 "Your" (745.5) |
+| 007 | 947 | rule: where the previous spoken word ends | 99 "Plan" (947.4) |
+| 008 | 1068 | rule: where the previous spoken word ends | 112 "Visit" (1068.6) |
+
+### Layers the pen draws, and the scene-wipe layers
+
+From the paths step, which finished for every scene before the fit stopped. A layer in `sceneWipeLayers` comes in with the scene wipe (decision 0064). The others were accepted for the pen. None of them was fitted past scene 001, and scene 001 itself was not fitted.
+
+| Scene | On the pen | Scene-wipe layers | Hold before the wipe |
+| --- | --- | --- | --- |
+| 001 | 3 of 4: `02-roof-drain`, `03-house`, `04-sidwalk-flowers` | `01-rain` (`input.no-line-art`) | Not reached |
+| 002 | 3 of 3: `21-old-way`, `22-new-way`, `23-flowers` | none | Not reached |
+| 003 | 4 of 4: `31-logo`, `32-options`, `33-laptop`, `34-items` | none | Not reached |
+| 004 | 3 of 4: `42-truck`, `43-install`, `44-raining` | `41-logo` (`input.not-line-art`) | Not reached |
+| 005 | 3 of 4: `52-house`, `53-tech`, `54-services` | `51-logo` (`input.not-line-art`) | Not reached |
+| 006 | 4 of 4: `61-savings`, `62-home`, `63-logo`, `64-sidewalk` | none | Not reached |
+| 007 | 2 of 3: `72-barrel`, `73-offer` | `71-logo` (`input.not-line-art`) | Not reached |
+| 008 | 4 of 4: `81-logo`, `82-cta`, `83-offer`, `84-url` | none | Not reached |
+| **Total** | **26 of 30** | **4** | |
+
+### Scene rows, start rows, pen waits, whole video
+
+Not graded. Produce stopped before export, so this run has no MP4, no final-frame SSIM and no motion rows of its own. The narration is still 1,173 frames. That length was not rendered.
+
+### Reference columns (C087's cut)
+
+There is no C093 picture to put beside the approved cut. The report was run on C087's run 3 export, twice, with `--whole-video --reference`. These columns are reference for C087's cut. They set no Pass or Fail. No segment and no scene is listed as unmatched.
+
+Reference start in narration time is the approved-cut frame divided by 30, minus the offset measured at that scene (see the manifest). Production start in narration time is C087's cue frame divided by 30. The difference is production minus reference, in narration time. Scene 001's reference start is frame 0. The logo splash never settles into its own segment (decision 0065), so that start sits 2.01 s before the narration.
+
+| Scene | Reference start | In narration time | C087 start | In narration time | Difference | Reference hand height | C087 hand height |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 001 | frame 0 | −2.01 s | frame 0 | 0.00 s | +2.01 s | 50.3% | 37.8% |
+| 002 | frame 250 | 6.27 s | frame 187 | 6.23 s | −0.04 s | 37.5% | 42.2% |
+| 003 | frame 382 | 10.73 s | frame 328 | 10.93 s | +0.20 s | 40.3% | 46.1% |
+| 004 | frame 527 | 15.34 s | frame 458 | 15.27 s | −0.07 s | 48.2% | 55.1% |
+| 005 | frame 668 | 19.54 s | frame 585 | 19.50 s | −0.04 s | 49.2% | 52.5% |
+| 006 | frame 824 | 24.79 s | frame 743 | 24.77 s | −0.02 s | 48.2% | 35.8% |
+| 007 | frame 1033 | 31.45 s | frame 947 | 31.57 s | +0.11 s | 52.8% | 62.4% |
+| 008 | frame 1163 | 35.59 s | frame 1068 | 35.60 s | +0.01 s | 58.1% | 57.5% |
+
+The C087 hand heights are the same report's production column. They match the C087 section above (37.8, 42.2, 46.1, 55.1, 52.5, 35.8, 62.4, 57.5). They are not re-graded here. Reference holds, from the same baseline table and not a gate, are 1.40, 1.60, 2.37, 1.30, 1.93, 2.97, 1.87 and 4.23 s.
+
+Stills for the report are copies of C086's stills named `NNN.png` under `pilot-eval-c093/stills-for-report/`. Each copy's SHA-256 matches the manifest.
+
+### Time
+
+This card's hands-on time is revision only. It is the intake check, the offset measurement, plan v3, the stopped run's reading, and this record. Render wait and the two reports are not included in it. The PSD re-save and the scene 008 re-export were not given as minutes. The approved cut's hands-on time was not logged.
+
+| Category | Minutes | Where |
+| --- | ---: | --- |
+| Revision | 19 | `run1/time-log.json`. This card, 21:36–21:55 |
+| Artwork preparation | 0 | The re-save was not logged, and it is not estimated |
+| Cue timing | 0 | No word was changed |
+| Motion cleanup | 0 | No reveal was added |
+| **This card, hands-on** | **19** | |
+
+- **Render wait, run 1 (0.06 minutes).** From `run1/time-summary.md`: the refused fit is 3,751 ms. Freeze, export and the built-in report did not run. Transcription did not run; the words file was read. Other command steps are 0.16 minutes and are in neither total.
+- **Outside the run log.** The two `--reference` reports took 3.39 and 3.38 minutes (`run-stats.json`; 203,269 ms and 203,027 ms; peak memory about 1.2 GiB).
+
+C087's 35 minutes and C088's 9 minutes are unchanged. Added up here, without rewriting either record: 35 + 9 + 19 = **63** hands-on minutes. Their render waits stay in their own sections (C087 5.89 minutes, C088 none).
+
+C087's files were re-checked on 2026-11-23 and still match that section:
+
+| File | SHA-256 | Matches the C087 section |
+| --- | --- | --- |
+| `run3/time-log.json` | `39D9D6D1CF5F536DE88D044CB0DD28DC6DCBFB23CD495F36E2CBFBF32313D537` | Yes |
+| `run3/run-log.json` | `BAA09DB1979F02E354ECFF1A7E97A9435B87257FA296D6809D154E7FFE67F85C` | Yes |
+| `run3/report-whole-1/motion-report.json` | `29A5691906F4CB9F5CCFD3C84968590D1BB21E4709813917A911F6240BDFC07A` | Yes |
+
+### Report repeatability
+
+The two `--reference` passes are byte-identical in `motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json`. Only `run-stats.json` differs.
+
+### Evidence and hashes
+
+Paths are under `Documents/Animation Studio/pilot-eval-c093/` unless noted. SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `production-plan-v3.json` | `E708F644BF9D26AE19D094F6A37451449F2118BF516EE78E0BF19F8D84FA9FEB` |
+| `run1/run-log.json` (`stopped`) | `E8D32CB7213FDCA422EF94F6E88673915709295E04C126D0E13502CBC4F0B422` |
+| `run1/proposal.json` | `6736E9FF95AD9D97AE4C15CAF80B42086796AFAB7D693493A0C65E30C34C3F4F` |
+| `run1/time-log.json` (1 entry, 19 revision minutes) | `2DD0BDF8DF08AC30A3DC7BA0D9C8A97496E3BE39B5C5C26DBCF011CB85CFC6B0` |
+| `run1/time-summary.md` | `F920A873A09BBDC95219666485C975C462E9B7BA3923849931EE980292427C03` |
+| `offset/measure-voiceover-offset.mjs` | `C946A4C4C5337DB00CC9728BE56EFF5B7DF510B2721619C54F057D2B59792200` |
+| `offset/voiceover-offset.json` | `ACF48F42385E55202DDDB841FDE0A9606DBAA08094F7F12AA92FE8BB32D631A8` |
+| `reference-for-c087/report-{1,2}/motion-report.json` | `082F1BB78B56ED757D88C0D75E8FDB1D10781A1851C933206D2F26795C8E5EC3` |
+| `reference-for-c087/report-{1,2}/motion-report.md` | `7E10BFCAFC5C30F484086A9F7DF96EF53C751B6DD61A95537F40A94CB1C3A389` |
+| `contact-sheet.png` (both) | `CE51DF0471C8E487DA9D7D1530CA02899E937AF05F1FDBB2179BE25E0CC6A105` |
+| `flagged-frames.png` (both) | `98694BDCFDB74E92EB85C99761E749C1E69712B374228479A4A34DE67F95A39D` |
+| `flagged-frames.json` (both) | `09C17D7BCC94143A9A05CF8D2BD8ABB36C11777B162E3A47D29154E0195C065B` |
+| `report-1/run-stats.json` | `A8506477B395BB1F16CBAB84925FF2A11F2906C79802BE7B4BA82807E13990D0` |
+| `report-2/run-stats.json` | `581AB4B36BF726DD8FD9A1E824658B9917D29B8ECB4DCA299659E95495E80EF0` |
+
+`run1/time-log.json` and `run1/time-summary.md` hold the 19 revision minutes. `time-summary.md` is the text `log-time.mjs --summary` wrote from those two files.
+
+### Card #195 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| Intake passes on all 8 scenes of the current PSD, and the manifest records its new hash beside C086's | **Met.** Exit 0, "Artwork accepted". New hash `2D3BD9B7…` beside C086's `89FF20EF…` in `brightwell-full-manifest.md` |
+| The manifest records the approved cut with its hash, frame count, length and maker, plus its voiceover offset at each scene and how that offset was measured | **Met.** Hash, 1,372 frames, 45.733333 s. Maker and tool were not given; the encoder tag is recorded and not treated as the maker. Offset table and the script's hash are in the manifest |
+| The plan, run log and proposal are recorded with hashes. No cue is set by hand, and the plan has no in-scene reveal | **Met.** Hashes above. All eight cues `setByHand: false`. No reveal in the plan |
+| Either the cut covers every scene and runs the narration's length to within one frame, or the stop names the scene, its pen time needed and the time available. In both cases every run is kept | **Met** as a stop. Scene 001, 8.61 s needed, 4.99 s available. `run1/` is kept |
+| If there is a cut, every scene's graded rows, start rows, pen waits, holds, scene-wipe layers and final-frame SSIM are on the scorecard | **Met** as no cut. Scene-wipe layers are listed. Holds were not reached. No graded rows |
+| Each scene's reference start, its difference from the production start in narration time, and the approved cut's median hand height are in their own columns, marked reference only. No Pass or Fail depends on them | **Met.** The table above is marked for C087's cut. No gate reads those columns |
+| The time summary gives this card's revision minutes by category, with render wait listed apart. Each figure traces to `time-log.json` and `run-log.json`. C087's and C088's figures are unchanged | **Met.** 19 revision minutes. Render wait 0.06 minutes from the fit step. C087 and C088 hashes above |
+| The decision record states Pass or Fail and names any stop or failing row. Decisions 0061 and 0062 and C087's scorecard section are unchanged | **Met.** Decision 0066: Fail. Stop named. No graded row. 0061, 0062 and the C087 section were not edited |
+| No code, threshold or rule changes in this card, and no Brightwell art, audio or approved cut is committed | **Met.** Docs only |
+
+### Not verified
+
+- **How a C093 cut looks.** None was exported. The reference rows are the report's. It is also not verified whether Bulb & Board would accept a later cut.
