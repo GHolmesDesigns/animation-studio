@@ -71,6 +71,16 @@ const SCENE_WIPE_TICKS = DEFAULT_REVEAL_DURATION_TICKS;
  */
 const SCENE_WIPE_PEN_LEAD_TICKS = SCENE_WIPE_TICKS + PEN_LIFT_TICKS;
 
+/**
+ * How far a fitted scene moves later so its pen stays off through the incoming wipe. A scene can only
+ * move by whole frames and the pen must stay off for every frame of the wipe, so the delay rounds up.
+ * @param {number} leadTicks
+ * @param {number} firstPenStartTicks
+ */
+export function penDelayTicks(leadTicks, firstPenStartTicks) {
+  return Math.ceil(Math.max(0, leadTicks - firstPenStartTicks) / TICKS_PER_FRAME) * TICKS_PER_FRAME;
+}
+
 /** Path-proposal refusals that mean the pen cannot draw the layer. */
 const PEN_CANNOT_DRAW = new Set(['input.no-line-art', 'input.not-line-art', 'input.too-complex']);
 
@@ -484,7 +494,14 @@ export async function produce(input) {
     const windowTicks = end - cue.cueTicks;
     const fitted = await run('fit', cue.scene, () => {
       const sceneId = sceneIdOf(cue.scene);
-      const r = session.fitSceneDrawWindow(sceneId, windowTicks, { mode: 'paced' });
+      const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
+      const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
+      // Decision 0067: a scene the fit would refuse as too dense finishes by tracing its longest
+      // contours, faster. A scene that fits is fitted as before, and no in-scene wipe is added.
+      const r = session.fitSceneDrawWindow(sceneId, windowTicks, {
+        mode: 'paced',
+        finishDense: { leadTicks: lead, tailTicks: tail },
+      });
       if (!r.ok) {
         return {
           ok: false,
@@ -497,12 +514,10 @@ export async function produce(input) {
       const entry = session.project?.scenes.find((scene) => scene.scene.id === sceneId);
       if (!entry) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${cue.scene} is not in the project.` }] };
       const pen = penStrokes(entry.timeline);
-      const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
-      const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
       let delay = 0;
       if (pen.length > 0 && lead > 0) {
         const first = Math.min(...pen.map((stroke) => stroke.startTicks));
-        delay = Math.max(0, lead - first);
+        delay = penDelayTicks(lead, first);
       }
       if (pen.length > 0) {
         const last = Math.max(...pen.map((stroke) => stroke.endTicks)) + delay;
@@ -533,7 +548,7 @@ export async function produce(input) {
       }
       const saved = session.save(projectDir);
       if (!saved.ok) return { ok: false, errors: saved.errors };
-      const fit = /** @type {{ waits?: unknown[], pauses?: unknown[] }} */ (r);
+      const fit = /** @type {{ waits?: unknown[], pauses?: unknown[], dense?: { contoursOffPen: number, contoursOnPen: number, lineShareTraced: number, ceilingPxPerSecond: number } }} */ (r);
       return {
         ok: true,
         value: null,
@@ -543,6 +558,14 @@ export async function produce(input) {
           pauses: fit.pauses?.length ?? 0,
           holdTicks: tail,
           penLeadTicks: delay,
+          ...(fit.dense ? {
+            dense: {
+              contoursOffPen: fit.dense.contoursOffPen,
+              contoursOnPen: fit.dense.contoursOnPen,
+              lineShareTraced: Math.round(fit.dense.lineShareTraced * 1000) / 1000,
+              ceilingPxPerSecond: fit.dense.ceilingPxPerSecond,
+            },
+          } : {}),
         },
       };
     });

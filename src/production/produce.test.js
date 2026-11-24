@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { produce } from './index.js';
+import { penDelayTicks } from './produce.js';
 import {
   RENDERS_DIR, composeExportFrame, exportFrameCount, loadProject, loadRenderSnapshot, penForSnapshot,
 } from '../project/index.js';
@@ -715,4 +716,13 @@ test('a scene that cannot finish its pen draws and still hold 15 frames stops an
   assert.equal(existsSync(join(out, 'fixture_cut.mp4')), false);
   const saved = projectScene(out);
   assert.ok(saved?.objectCues.every((cue) => cue.reveal.mode === 'draw'));
+});
+
+test('the pen delay is whole frames: a first stroke at tick 8 still keeps the pen off through the wipe (C095)', () => {
+  assert.equal(penDelayTicks(420, 0), 420);
+  assert.equal(penDelayTicks(420, 8), 420, '412 rounds up to 21 frames');
+  assert.equal(penDelayTicks(420, 20), 400);
+  assert.equal(penDelayTicks(420, 500), 0);
+  assert.equal(penDelayTicks(0, 8), 0);
+  for (const first of [0, 1, 8, 19, 20, 33, 419]) assert.equal(penDelayTicks(420, first) % 20, 0);
 });

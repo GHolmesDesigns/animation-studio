@@ -690,6 +690,28 @@ export function schedulePacedDrawing(strokes, durationTicks) {
   return { ok: true, spans, liftTicks: lifts };
 }
 
+/** A contour longer than this may draw at the faster ceiling in a dense scene (decision 0067). */
+export const DENSE_LONG_CONTOUR_PX = 150;
+/** Pen speed ceiling for a long contour in a dense scene (decision 0067). */
+export const DENSE_FAST_CEILING_PX_PER_SECOND = 11400;
+
+/**
+ * Like `pacedDrawingBudget`, but the pen's ceiling is `maxDrawingTicks` instead of
+ * the share of the window. A dense scene leaves room for the pen lead and the hold
+ * before the scene wipe (decision 0064), so its ceiling is lower than 80%.
+ * @param {number} windowTicks
+ * @param {number} minimumTicks
+ * @param {number} maxDrawingTicks
+ * @returns {{ ok: true, drawingTicks: number } | { ok: false, maxDrawingTicks: number }}
+ */
+export function pacedCappedBudget(windowTicks, minimumTicks, maxDrawingTicks) {
+  if (!Number.isInteger(windowTicks) || windowTicks <= 0 || minimumTicks > maxDrawingTicks) {
+    return { ok: false, maxDrawingTicks: Math.max(0, maxDrawingTicks) };
+  }
+  const minBand = Math.ceil(PACED_DRAWING_SHARE_MIN * windowTicks);
+  return { ok: true, drawingTicks: Math.min(Math.max(minimumTicks, minBand), maxDrawingTicks) };
+}
+
 /**
  * Choose the paced drawing duration inside a narration window.
  * @param {number} windowTicks

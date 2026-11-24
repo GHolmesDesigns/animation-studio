@@ -218,7 +218,7 @@ export class ProjectSession {
    * for the decision 0024 whole-window pack.
    * @param {string} sceneId
    * @param {number} [windowTicks]
-   * @param {{ mode?: 'paced' | 'compressed' }} [options]
+   * @param {{ mode?: 'paced' | 'compressed', finishDense?: { leadTicks: number, tailTicks: number } }} [options]
    */
   fitSceneDrawWindow(sceneId, windowTicks, options = {}) {
     return this.#editProject((project) => fitSceneDrawWindow(project, sceneId, windowTicks, options));
