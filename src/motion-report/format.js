@@ -282,14 +282,17 @@ function referenceLines(reference, scenes) {
     lines.push('');
   }
   lines.push(
-    `Each segment runs from one blank run's start to the next. Its finished picture is the last frame before its page clear that held steady for ${reference.rule.steadyFrames} frames `
+    `Each segment runs from one scene break to the next: a blank run's start, or the first frame where the earlier finished picture starts to go. `
+    + `That is a match-grid column lightening by ${reference.rule.departureColumnLuma} luma, or a fade of ${reference.rule.fadeLuma} luma across ${(reference.rule.globalDarkenShare * 100).toFixed(0)}% of the grid. `
+    + `A hold that only adds ink is not a break. The segment begins as \`video-start\`, \`blank-run\` or \`picture-change\`. `
+    + `Its finished picture is the last frame before the break that held steady for ${reference.rule.steadyFrames} frames `
     + `(dark count within ${(reference.rule.steadyTolerance * 100).toFixed(1)}%). It matches the still whose gain beats every other still's by ${reference.rule.matchMargin} or more. `
     + `The gain is the SSIM against the still on a ${reference.rule.matchWidth}×${reference.rule.matchHeight} grid of averaged cells, minus what a blank page scores against it. `
     + 'A segment with no clear match, or one of two segments that match the same still, is listed and not used.',
   );
   lines.push('');
-  lines.push('| Segment | Frames | Finished picture | Best still (gain) | Runner-up (gain) | Matched |');
-  lines.push('| --- | --- | ---: | --- | --- | --- |');
+  lines.push('| Segment | Frames | Finished picture | Best still (gain) | Runner-up (gain) | Matched | Began |');
+  lines.push('| --- | --- | ---: | --- | --- | --- | --- |');
   for (const seg of reference.segments) {
     const [best, second] = seg.candidates;
     const g = (/** @type {{ scene: string, gain: number } | undefined} */ c) => (c ? `${cell(c.scene)} (${c.gain.toFixed(3)})` : '—');
@@ -297,7 +300,7 @@ function referenceLines(reference, scenes) {
     if (seg.reason === 'matched') matched = cell(seg.match);
     else if (seg.reason === 'still-matched-more-than-once') matched = `${cell(seg.match)}, ${SEGMENT_REASON[seg.reason]}`;
     else matched = `—, ${SEGMENT_REASON[seg.reason] ?? seg.reason}${seg.margin === null ? '' : ` (margin ${seg.margin.toFixed(3)})`}`;
-    lines.push(`| ${seg.index} | ${seg.startFrame}–${seg.endFrame - 1} | ${seg.finalFrame ?? '—'} | ${g(best)} | ${g(second)} | ${matched} |`);
+    lines.push(`| ${seg.index} | ${seg.startFrame}–${seg.endFrame - 1} | ${seg.finalFrame ?? '—'} | ${g(best)} | ${g(second)} | ${matched} | ${seg.began} |`);
   }
   const listed = [];
   if (reference.unmatchedSegments.length > 0) listed.push(`segments with no match: ${reference.unmatchedSegments.join(', ')}`);

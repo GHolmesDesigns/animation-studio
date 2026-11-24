@@ -35,13 +35,15 @@
 // A scene with no still is named instead of refusing the run. A run without
 // --whole-video scores object starts from the excerpt table, as before.
 //
-// --reference <approved.mp4> (C069) puts an approved cut beside the video. It is
-// read only and never sets a result. The report finds the reference's scene
-// breaks from its blank-page runs, matches each segment's finished picture to
-// the scene stills, prints each scene's reference start, production start and
-// difference, and runs the same motion measures on each segment as a baseline.
-// A segment that matches no still, or two that match one still, are listed, not
-// guessed. It needs --stills.
+// --reference <approved.mp4> (C069, C092) puts an approved cut beside the video.
+// It is read only and never sets a result. The report finds the reference's
+// scene breaks from its blank-page runs and from a wipe, cut or fade that
+// replaces one finished picture with another. A hold that only adds ink is not
+// a break. It matches each segment's finished picture to the scene stills,
+// prints each scene's reference start, production start and difference, and
+// runs the same motion measures on each segment as a baseline. A segment that
+// matches no still, or two that match one still, are listed, not guessed. It
+// needs --stills.
 //
 // Every run prints its wall-clock and peak memory; a --whole-video or
 // --reference run also writes them to run-stats.json beside the report.

@@ -1,16 +1,17 @@
 // @ts-check
-// Approved-cut reference (C069). Read only: it never sets a result.
+// Approved-cut reference (C069, C092). Read only: it never sets a result.
 //
-// The reference video's scene breaks are its blank-page runs. Each segment runs
-// from one blank run's start to the next (the first from frame 0 when the video
-// does not open on a blank page). A segment's finished picture is the last
-// steady frame before its page clear, and it is matched to the report's scene
-// stills by gain: the SSIM against a still minus the SSIM a blank page scores
-// against that still, both on the 240×135 grid with each cell averaged. The
-// best gain must beat the runner-up by REFERENCE_MATCH_MARGIN; otherwise, and
-// when two segments match one still, the segment is listed and not used. Each
-// segment also gets the Wave 3 motion measures, as a baseline beside the
-// production's.
+// A segment runs from one scene break to the next. A break is a blank-page run
+// (C069) or the first frame where a finished picture starts to go and a different
+// picture replaces it (C092): a wipe, a cut, or a fade. The first segment starts
+// at frame 0 when the video does not open on a blank page. A hold that only adds
+// ink does not split a scene. A segment's finished picture is the last steady
+// frame before its break, matched to the scene stills by gain: the SSIM against
+// a still minus the SSIM a blank page scores against that still, both on the
+// 240×135 grid with each cell averaged. The best gain must beat the runner-up
+// by REFERENCE_MATCH_MARGIN; otherwise, and when two segments match one still,
+// the segment is listed and not used. Each segment also gets the Wave 3 motion
+// measures, as a baseline beside the production's.
 
 import { countDarkPixels, detectBlankRuns } from './blank-runs.js';
 import { meanSsim, scaleRgbNearest } from './ssim.js';
@@ -19,9 +20,16 @@ import {
   BLANK_ANALYSIS_WIDTH,
   BLANK_MAX_INK_PIXELS,
   BLANK_MIN_RUN_FRAMES,
+  REFERENCE_CONTENT_STEADY_SSIM,
+  REFERENCE_DEPARTURE_COLUMN_LUMA,
+  REFERENCE_FADE_LUMA,
+  REFERENCE_GLOBAL_DARKEN_SHARE,
+  REFERENCE_LIGHTER_SHARE_MAX,
   REFERENCE_MATCH_HEIGHT,
   REFERENCE_MATCH_MARGIN,
   REFERENCE_MATCH_WIDTH,
+  REFERENCE_PICTURE_NOISE_LUMA,
+  REFERENCE_SAME_PICTURE_SSIM,
   REFERENCE_STEADY_FRAMES,
   REFERENCE_STEADY_TOLERANCE,
 } from './targets.js';
@@ -42,8 +50,10 @@ import { analyzeFrame, summarizeSceneVideo } from './video-metrics.js';
  *   handCentroidSpeedP90: number | null,
  * }} BaselineMeasures
  * @typedef {'matched' | 'no-clear-match' | 'no-steady-picture' | 'too-few-stills' | 'still-matched-more-than-once'} SegmentReason
+ * @typedef {'video-start' | 'blank-run' | 'picture-change'} SegmentBegan
  * @typedef {{
  *   index: number,
+ *   began: SegmentBegan,
  *   startFrame: number,
  *   endFrame: number,
  *   blankStartFrame: number | null,
@@ -126,6 +136,73 @@ export function isSteadyFrame(dark, f) {
 }
 
 /**
+ * @param {number} startFrame
+ * @param {BlankRun | null} blank
+ * @returns {SegmentBegan}
+ */
+function segmentBegan(startFrame, blank) {
+  if (blank) return 'blank-run';
+  if (startFrame === 0) return 'video-start';
+  return 'picture-change';
+}
+
+/**
+ * @param {Float64Array} earlier
+ * @param {Float64Array} later
+ */
+function pictureDelta(earlier, later) {
+  const w = REFERENCE_MATCH_WIDTH;
+  const h = REFERENCE_MATCH_HEIGHT;
+  const n = w * h;
+  let lighter = 0;
+  let darker = 0;
+  let sumEarlier = 0;
+  let sumLater = 0;
+  const columnLighten = new Float64Array(w);
+  for (let i = 0; i < n; i += 1) {
+    const d = later[i] - earlier[i];
+    sumEarlier += earlier[i];
+    sumLater += later[i];
+    if (d > REFERENCE_PICTURE_NOISE_LUMA) {
+      lighter += 1;
+      columnLighten[i % w] += d;
+    } else if (-d > REFERENCE_PICTURE_NOISE_LUMA) {
+      darker += 1;
+    }
+  }
+  let maxColumnLighten = 0;
+  for (let x = 0; x < w; x += 1) {
+    const mean = columnLighten[x] / h;
+    if (mean > maxColumnLighten) maxColumnLighten = mean;
+  }
+  return {
+    lighterShare: lighter / n,
+    darkerShare: darker / n,
+    meanDrop: (sumEarlier - sumLater) / n,
+    maxColumnLighten,
+    ssim: gridSsim(earlier, later),
+  };
+}
+
+/** @param {ReturnType<typeof pictureDelta>} delta */
+function hasDeparted(delta) {
+  if (delta.maxColumnLighten >= REFERENCE_DEPARTURE_COLUMN_LUMA) return true;
+  return delta.meanDrop >= REFERENCE_FADE_LUMA && delta.darkerShare >= REFERENCE_GLOBAL_DARKEN_SHARE;
+}
+
+/** @param {ReturnType<typeof pictureDelta>} delta */
+function sameFinishedPicture(delta) {
+  const faded = delta.meanDrop >= REFERENCE_FADE_LUMA
+    && delta.darkerShare >= REFERENCE_GLOBAL_DARKEN_SHARE
+    && delta.ssim < REFERENCE_SAME_PICTURE_SSIM;
+  if (faded) return false;
+  if (delta.lighterShare <= REFERENCE_LIGHTER_SHARE_MAX && delta.maxColumnLighten < REFERENCE_DEPARTURE_COLUMN_LUMA) {
+    return true;
+  }
+  return delta.ssim >= REFERENCE_SAME_PICTURE_SSIM;
+}
+
+/**
  * Segments between blank-run starts. The first runs from frame 0 when the
  * video does not open on a blank page.
  * @param {ReadonlyArray<BlankRun>} blanks
@@ -151,7 +228,7 @@ export function referenceSegments(blanks, frameCount) {
 /**
  * Collect, frame by frame, what the reference needs: blank-detector dark
  * counts, the Wave 3 ink and hand readings, and the finished picture before
- * each page clear. One decode pass; only the latest steady frame is copied.
+ * each break. One decode pass.
  * @param {{ width: number, height: number, analysisWidth: number, analysisHeight: number, analysisMargin: number }} size
  */
 export function createReferenceTracker(size) {
@@ -166,6 +243,16 @@ export function createReferenceTracker(size) {
   let blankStreak = 0;
   /** The latest steady frame at the first frame of each blank stretch. @type {Map<number, SteadyFrame | null>} */
   const steadyAtBlankStart = new Map();
+  /** Match grids of the latest REFERENCE_STEADY_FRAMES frames, oldest first. @type {Float64Array[]} */
+  const recent = [];
+  /** The settled picture of the scene now on screen. @type {{ frame: number, rgb: Buffer, grid: Float64Array } | null} */
+  let anchor = null;
+  /** First frame the anchor picture started to go, until the next picture settles or the scene continues. */
+  let departureFrame = /** @type {number | null} */ (null);
+  /** A blank run has cleared the anchor, so the next picture is the next blank segment, not a picture-change. */
+  let blankSinceAnchor = false;
+  /** Confirmed picture-change starts. @type {Array<{ frame: number, finalFrame: number, finalRgb: Buffer }>} */
+  const pictureChanges = [];
   return {
     /** @param {number} frameIndex @param {Buffer} rgb */
     push(frameIndex, rgb) {
@@ -176,18 +263,50 @@ export function createReferenceTracker(size) {
       const local = analyzeFrame(small, size.analysisWidth, size.analysisHeight, size.analysisMargin);
       ink.push(local.ink);
       hands.push(local.hand);
+      const grid = matchGridLuma(rgb, size.width, size.height);
+      recent.push(grid);
+      if (recent.length > REFERENCE_STEADY_FRAMES) recent.shift();
       if (d < BLANK_MAX_INK_PIXELS) {
         if (blankStreak === 0) steadyAtBlankStart.set(frameIndex, lastSteady);
         blankStreak += 1;
+        if (blankStreak >= BLANK_MIN_RUN_FRAMES) blankSinceAnchor = true;
         return;
       }
       // A flash too short to be a blank run keeps nothing.
       if (blankStreak > 0 && blankStreak < BLANK_MIN_RUN_FRAMES) steadyAtBlankStart.delete(frameIndex - blankStreak);
       blankStreak = 0;
-      if (isSteadyFrame(dark, frameIndex)) lastSteady = { frame: frameIndex, rgb: Buffer.from(rgb) };
+      const steady = isSteadyFrame(dark, frameIndex);
+      if (steady) lastSteady = { frame: frameIndex, rgb: Buffer.from(rgb) };
+      const stable = steady
+        && recent.length >= REFERENCE_STEADY_FRAMES
+        && gridSsim(grid, /** @type {Float64Array} */ (recent[0])) >= REFERENCE_CONTENT_STEADY_SSIM;
+      if (!anchor) {
+        if (steady) anchor = { frame: frameIndex, rgb: Buffer.from(rgb), grid };
+        return;
+      }
+      const delta = pictureDelta(anchor.grid, grid);
+      if (hasDeparted(delta) && departureFrame === null) departureFrame = frameIndex;
+      if (!stable) return;
+      if (blankSinceAnchor) {
+        anchor = { frame: frameIndex, rgb: Buffer.from(rgb), grid };
+        departureFrame = null;
+        blankSinceAnchor = false;
+        return;
+      }
+      // A hold that only adds ink, or the same picture after a one-frame spike, stays one scene.
+      if (sameFinishedPicture(delta) && !hasDeparted(delta)) {
+        anchor = { frame: frameIndex, rgb: Buffer.from(rgb), grid };
+        departureFrame = null;
+        return;
+      }
+      if (departureFrame !== null && !sameFinishedPicture(delta)) {
+        pictureChanges.push({ frame: departureFrame, finalFrame: anchor.frame, finalRgb: anchor.rgb });
+        anchor = { frame: frameIndex, rgb: Buffer.from(rgb), grid };
+        departureFrame = null;
+      }
     },
     finish() {
-      return { dark, ink, hands, steadyAtBlankStart, lastSteady };
+      return { dark, ink, hands, steadyAtBlankStart, lastSteady, pictureChanges };
     },
   };
 }
@@ -228,10 +347,27 @@ export function summarizeReference(args) {
   // What an empty page already scores against each still.
   const blankScore = new Map(args.stills.map((s) => [s.sceneId, gridSsim(white, /** @type {Float64Array} */ (stillGrids.get(s.sceneId)))]));
 
+  /** @type {Array<{ startFrame: number, endFrame: number, blank: BlankRun | null, closedBy: { frame: number, finalFrame: number, finalRgb: Buffer } | null }>} */
+  const pieces = [];
+  for (const seg of referenceSegments(blankRuns, frameCount)) {
+    const cuts = tracked.pictureChanges.filter((c) => c.frame > seg.startFrame && c.frame < seg.endFrame);
+    const bounds = [seg.startFrame, ...cuts.map((c) => c.frame), seg.endFrame];
+    for (let i = 0; i < bounds.length - 1; i += 1) {
+      pieces.push({
+        startFrame: bounds[i],
+        endFrame: bounds[i + 1],
+        blank: i === 0 ? seg.blank : null,
+        closedBy: i < cuts.length ? cuts[i] : null,
+      });
+    }
+  }
+
   /** @type {ReferenceSegment[]} */
-  const segments = referenceSegments(blankRuns, frameCount).map((seg, index) => {
-    const steady = seg.endFrame < frameCount ? tracked.steadyAtBlankStart.get(seg.endFrame) ?? null : tracked.lastSteady;
-    const final = steady && steady.frame >= seg.startFrame && steady.frame < seg.endFrame ? steady : null;
+  const segments = pieces.map((seg, index) => {
+    const looked = seg.closedBy && seg.closedBy.finalFrame >= seg.startFrame && seg.closedBy.finalFrame < seg.endFrame
+      ? { frame: seg.closedBy.finalFrame, rgb: seg.closedBy.finalRgb }
+      : (seg.endFrame < frameCount ? tracked.steadyAtBlankStart.get(seg.endFrame) ?? null : tracked.lastSteady);
+    const final = looked && looked.frame >= seg.startFrame && looked.frame < seg.endFrame ? looked : null;
     const video = summarizeSceneVideo(
       tracked.ink.slice(seg.startFrame, seg.endFrame),
       tracked.hands.slice(seg.startFrame, seg.endFrame),
@@ -250,6 +386,7 @@ export function summarizeReference(args) {
     };
     const base = {
       index,
+      began: segmentBegan(seg.startFrame, seg.blank),
       startFrame: seg.startFrame,
       endFrame: seg.endFrame,
       blankStartFrame: seg.blank ? seg.blank.startFrame : null,
@@ -318,6 +455,13 @@ export function summarizeReference(args) {
       matchWidth: REFERENCE_MATCH_WIDTH,
       matchHeight: REFERENCE_MATCH_HEIGHT,
       matchMargin: REFERENCE_MATCH_MARGIN,
+      pictureNoiseLuma: REFERENCE_PICTURE_NOISE_LUMA,
+      departureColumnLuma: REFERENCE_DEPARTURE_COLUMN_LUMA,
+      lighterShareMax: REFERENCE_LIGHTER_SHARE_MAX,
+      fadeLuma: REFERENCE_FADE_LUMA,
+      globalDarkenShare: REFERENCE_GLOBAL_DARKEN_SHARE,
+      samePictureSsim: REFERENCE_SAME_PICTURE_SSIM,
+      contentSteadySsim: REFERENCE_CONTENT_STEADY_SSIM,
     },
     segments,
     unmatchedSegments: segments.filter((s) => s.match === null).map((s) => s.index),

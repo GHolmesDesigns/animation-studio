@@ -7,7 +7,10 @@ import {
   decideMatch, isSteadyFrame, measureWindowsFromBlanks, referenceSegments, runMotionReport,
   BLANK_SCENE_MAX_DISTANCE_FRAMES, REFERENCE_MATCH_MARGIN,
 } from './index.js';
-import { BOXES, buildSceneCut, encodeCut, SEGMENT_FRAMES } from './testing/whole-video-fixture.js';
+import {
+  BOXES, buildSceneCut, drawFrames, encodeCut, encodeFrames, holdFrames, HOLD_FRAMES, pictureRgb,
+  solidRgb, W, WIPE_FRAMES, wipeFrames, DRAW_FRAMES, SEGMENT_FRAMES,
+} from './testing/whole-video-fixture.js';
 
 // C069: --reference puts an approved cut beside the video. It is read only:
 // it never sets a result. The production here is a three-scene cut (scenes
@@ -143,6 +146,177 @@ test("a blank run counts as a scene's page clear only within 45 frames of its st
   // A scene with no page clear of its own ends the window before it.
   const mixed = measureWindowsFromBlanks(scenes([['001', 0, 200], ['002', 200, 400], ['003', 400, 600]]), [{ startFrame: 0, endFrame: 6 }, { startFrame: 395, endFrame: 401 }], 600);
   assert.deepEqual(mixed.map((w) => [w.id, w.measureStartFrame, w.measureEndFrame]), [['001', 0, 200], ['002', 200, 395], ['003', 395, 600]]);
+});
+
+/** A finished picture plus a left-edge mark, so a left-to-right wipe changes pixels on its first frame. */
+function marked(boxes, y0) {
+  const rgb = pictureRgb(boxes, 1);
+  for (let y = y0; y < y0 + 36 && y < 180; y += 1) {
+    for (let x = 0; x < 24 && x < W; x += 1) {
+      const i = (y * W + x) * 3;
+      rgb[i] = 20;
+      rgb[i + 1] = 20;
+      rgb[i + 2] = 20;
+    }
+  }
+  return rgb;
+}
+
+test('a wipe between scenes, with no blank page, starts the next scene at the wipe\'s first frame (C092)', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  // The mark sits on the left edge, where the wipe arrives first. Each scene's mark
+  // is at a different height so the first wipe frame replaces one picture with the next.
+  const a = marked([BOXES.a], 0);
+  const b = marked([BOXES.b], 72);
+  const c = marked([BOXES.c], 144);
+  const referencePath = join(dir, 'approved.mp4');
+  const startB = DRAW_FRAMES + HOLD_FRAMES;
+  const startC = startB + WIPE_FRAMES + HOLD_FRAMES;
+  encodeFrames(referencePath, [
+    ...drawFrames([BOXES.a]),
+    ...holdFrames(a, HOLD_FRAMES),
+    ...wipeFrames(a, b),
+    ...holdFrames(b, HOLD_FRAMES),
+    ...wipeFrames(b, c),
+    ...holdFrames(c, HOLD_FRAMES),
+  ]);
+  const r = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'out'), referencePath,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.deepEqual(reference.blankRuns, []);
+  assert.deepEqual(reference.segments.map((/** @type {any} */ s) => [s.match, s.began, s.startFrame, s.reason]), [
+    ['001', 'video-start', 0, 'matched'],
+    ['002', 'picture-change', startB, 'matched'],
+    ['003', 'picture-change', startC, 'matched'],
+  ]);
+  assert.deepEqual(reference.scenes.map((/** @type {any} */ s) => [s.id, s.referenceStartFrame]), [
+    ['001', 0], ['002', startB], ['003', startC],
+  ]);
+  const md = readFileSync(join(dir, 'out', 'motion-report.md'), 'utf8');
+  assert.match(md, /\| 1 \| .* \| picture-change \|/);
+  assert.match(md, /\| 2 \| .* \| picture-change \|/);
+});
+
+test('a hard cut between scenes, with no blank page, starts the next scene on the cut frame (C092)', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const a = pictureRgb([BOXES.a], 1);
+  const b = pictureRgb([BOXES.b], 1);
+  const c = pictureRgb([BOXES.c], 1);
+  const referencePath = join(dir, 'approved.mp4');
+  const startB = DRAW_FRAMES + HOLD_FRAMES;
+  const startC = startB + HOLD_FRAMES;
+  encodeFrames(referencePath, [
+    ...drawFrames([BOXES.a]),
+    ...holdFrames(a, HOLD_FRAMES),
+    ...holdFrames(b, HOLD_FRAMES),
+    ...holdFrames(c, HOLD_FRAMES),
+  ]);
+  const r = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'out'), referencePath,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.deepEqual(reference.blankRuns, []);
+  assert.deepEqual(reference.segments.map((/** @type {any} */ s) => [s.match, s.began, s.startFrame, s.reason]), [
+    ['001', 'video-start', 0, 'matched'],
+    ['002', 'picture-change', startB, 'matched'],
+    ['003', 'picture-change', startC, 'matched'],
+  ]);
+});
+
+test('an opening picture that matches no still is listed, and scene 001 starts where it starts to go (C092)', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const splash = solidRgb(30);
+  const a = pictureRgb([BOXES.a], 1);
+  const referencePath = join(dir, 'approved.mp4');
+  encodeFrames(referencePath, [
+    ...holdFrames(splash, HOLD_FRAMES),
+    ...wipeFrames(splash, a),
+    ...holdFrames(a, HOLD_FRAMES),
+  ]);
+  const r = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'out'), referencePath,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.equal(reference.segments[0].match, null);
+  assert.equal(reference.segments[0].began, 'video-start');
+  assert.equal(reference.segments[0].reason, 'no-clear-match');
+  assert.deepEqual(reference.unmatchedSegments, [0]);
+  assert.deepEqual(reference.scenes.map((/** @type {any} */ s) => [s.id, s.referenceStartFrame, s.segment]), [
+    ['001', HOLD_FRAMES, 1],
+    ['002', null, null],
+    ['003', null, null],
+  ]);
+  assert.equal(reference.segments[1].began, 'picture-change');
+  assert.equal(reference.segments[1].startFrame, HOLD_FRAMES);
+});
+
+test('a hold partway through a drawing does not split the scene or move its reference start (C092)', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const partial = pictureRgb([BOXES.a], 0.5);
+  const full = pictureRgb([BOXES.a], 1);
+  /** @type {Buffer[]} */
+  const resumed = [];
+  for (let f = 1; f <= 15; f += 1) resumed.push(pictureRgb([BOXES.a], 0.5 + (0.5 * f) / 15));
+  const referencePath = join(dir, 'approved.mp4');
+  encodeFrames(referencePath, [
+    ...drawFrames([BOXES.a], 15),
+    ...holdFrames(partial, HOLD_FRAMES),
+    ...resumed,
+    ...holdFrames(full, HOLD_FRAMES),
+  ]);
+  const steadyPath = join(dir, 'steady.mp4');
+  encodeFrames(steadyPath, [
+    ...drawFrames([BOXES.a]),
+    ...holdFrames(full, HOLD_FRAMES),
+  ]);
+  const paused = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'paused'), referencePath,
+  });
+  const continuous = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'continuous'), referencePath: steadyPath,
+  });
+  assert.equal(paused.ok, true, JSON.stringify(paused.ok ? null : paused.errors));
+  assert.equal(continuous.ok, true, JSON.stringify(continuous.ok ? null : continuous.errors));
+  if (!paused.ok || !continuous.ok) return;
+  const held = /** @type {any} */ (paused.json).reference;
+  const plain = /** @type {any} */ (continuous.json).reference;
+  assert.deepEqual(held.segments.map((/** @type {any} */ s) => [s.match, s.began, s.startFrame]), [['001', 'video-start', 0]]);
+  assert.equal(held.scenes[0].referenceStartFrame, plain.scenes[0].referenceStartFrame);
+  assert.equal(held.scenes[0].referenceStartFrame, 0);
+});
+
+test('a blank page between scenes still breaks at the blank run, and each segment says blank-run (C092)', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const referencePath = join(dir, 'approved.mp4');
+  encodeCut(referencePath, [[], [BOXES.a], [BOXES.b], [BOXES.c]]);
+  const r = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir, outDir: join(dir, 'out'), referencePath,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.deepEqual(reference.segments.map((/** @type {any} */ s) => [s.index, s.began, s.startFrame, s.endFrame, s.match]), [
+    [0, 'blank-run', 0, 120, '001'],
+    [1, 'blank-run', 120, 180, '002'],
+    [2, 'blank-run', 180, 240, '003'],
+  ]);
+  assert.deepEqual(reference.scenes.map((/** @type {any} */ s) => [s.id, s.referenceStartFrame, s.differenceFrames]), [
+    ['001', 0, 0], ['002', 120, -60], ['003', 180, -60],
+  ]);
+  const md = readFileSync(join(dir, 'out', 'motion-report.md'), 'utf8');
+  assert.match(md, /\| 0 \| 0–119 \| .* \| blank-run \|/);
 });
 
 test('the reference must run at the video\'s frame rate', async (t) => {
