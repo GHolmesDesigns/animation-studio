@@ -116,6 +116,51 @@ export const REFERENCE_MATCH_HEIGHT = BLANK_ANALYSIS_HEIGHT;
  */
 export const REFERENCE_MATCH_MARGIN = 0.05;
 
+/**
+ * Approved-cut reference (C092). On the match grid, a cell has moved when its
+ * luma changes by more than this. Held frames of a simple fixture stay inside
+ * it; the first column of a wipe does not.
+ */
+export const REFERENCE_PICTURE_NOISE_LUMA = 12;
+
+/**
+ * The held picture has started to go when the match-grid column that lightens
+ * the most gains at least this much mean luma. That frame is the first frame of
+ * a wipe or a cut. Ink added in a column gets darker, so it does not count.
+ */
+export const REFERENCE_DEPARTURE_COLUMN_LUMA = 18;
+
+/**
+ * Inside a scene, ink is only added. A later picture is still that scene when
+ * at most this share of match-grid cells got lighter than REFERENCE_PICTURE_NOISE_LUMA.
+ */
+export const REFERENCE_LIGHTER_SHARE_MAX = 0.02;
+
+/**
+ * A fade onto a darker picture (Week 1's end card) lightens nothing. It counts
+ * when the match grid's mean luma has fallen by at least this much and at least
+ * REFERENCE_GLOBAL_DARKEN_SHARE of the cells got darker, and the pictures no
+ * longer score REFERENCE_SAME_PICTURE_SSIM.
+ */
+export const REFERENCE_FADE_LUMA = 8;
+
+/** Share of match-grid cells that must darken before a fade is a new picture. */
+export const REFERENCE_GLOBAL_DARKEN_SHARE = 0.45;
+
+/**
+ * Two settled pictures are the same scene when their match-grid SSIM is at
+ * least this, unless a column has already lightened past the departure line.
+ * A hand shifting on a held drawing stays above it; a different scene does not.
+ */
+export const REFERENCE_SAME_PICTURE_SSIM = 0.9;
+
+/**
+ * A new picture has settled when it and the frame REFERENCE_STEADY_FRAMES
+ * earlier score at least this SSIM on the match grid. A wipe in progress scores
+ * less. Identical fixture frames score 1.
+ */
+export const REFERENCE_CONTENT_STEADY_SSIM = 0.97;
+
 /** Jump gate: tip travel in canvas pixels. */
 export const JUMP_PX_MIN = 150;
 
