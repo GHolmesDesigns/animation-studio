@@ -8,10 +8,11 @@
 import { loadLayerRasters } from '../scene/layer-rasters.js';
 import { objectPathIds } from '../scene/stroke-edit.js';
 import {
-  PACED_DRAWING_SHARE_MAX, PACED_MIN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND,
+  PACE_CEILING_PX_PER_SECOND, PACED_DRAWING_SHARE_MAX, PACED_MIN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND,
   frameToTicks, resolveTimeline, ticksToFrame,
 } from '../scene/timeline.js';
 import {
+  DENSE_FAST_CEILING_PX_PER_SECOND, DENSE_LONG_CONTOUR_PX, pacedCappedBudget,
   minimumObjectTicks, pacedDrawingBudget, pacedLiftTicks, pacedObjectNeeds,
   pacedSequenceMinimums, scheduleObjectDrawing, schedulePacedDrawing, shareDrawWindow,
 } from './draw-duration.js';
@@ -21,7 +22,7 @@ import {
   cloneObjectCue, defaultObjectReveal, isNonPenReveal, normalizeObjectReveal,
   withTimelineReveals,
 } from './reveal.js';
-import { authorTiming } from './timing.js';
+import { authorTiming, timelineFromAuthored } from './timing.js';
 
 /**
  * @typedef {import('../scene/import-prepared-scene.js').Scene} Scene
@@ -33,6 +34,17 @@ import { authorTiming } from './timing.js';
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {'paced' | 'compressed'} FitMode
+ * @typedef {{ leadTicks: number, tailTicks: number }} DenseFinish
+ * @typedef {{ penCapTicks: number, reserveTicks: number }} PenCap
+ * @typedef {{
+ *   availableTicks: number,
+ *   needTicks: number,
+ *   neededAfterTicks: number,
+ *   contoursOffPen: number,
+ *   contoursOnPen: number,
+ *   lineShareTraced: number,
+ *   ceilingPxPerSecond: number,
+ * }} DenseReport
  * @typedef {{ layerId: string, pauseTicks: number, pauseSeconds: number }} AnchorPause
  * @typedef {{ cueTicks: number, drawDurationTicks: number, revealDurationTicks?: number }} PlacedCue
  * @typedef {{
@@ -787,7 +799,9 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
  * @param {Project} project
  * @param {string} sceneId
  * @param {number} [windowTicks]
- * @param {{ mode?: FitMode }} [options]
+ * @param {{ mode?: FitMode, finishDense?: DenseFinish }} [options] `finishDense` (decision 0067) lets a paced
+ *   fit that would refuse a scene as too dense finish it by leaving its shortest contours off the pen
+ *   and drawing long contours faster. A scene that fits is fitted as before.
  * @returns {{
  *   ok: true,
  *   project: Project,
@@ -840,7 +854,7 @@ export function fitSceneDrawWindow(project, sceneId, windowTicks, options = {}) 
   }
 
   if (mode === 'paced') {
-    return fitSceneDrawWindowPaced(project, index, entry, window);
+    return fitSceneDrawWindowPaced(project, index, entry, window, options.finishDense ?? null);
   }
   return fitSceneDrawWindowCompressed(project, index, entry, window);
 }
@@ -953,6 +967,128 @@ function fitSceneDrawWindowCompressed(project, index, entry, window) {
   };
 }
 
+/**
+ * Finish a scene the paced fit would refuse as too dense (decision 0067). Returns null when the scene
+ * needs no help: it fits at the base ceiling, has no strokes, or has a reveal other than the pen (the
+ * wipes decision 0064 refuses are not made here, and a plan's own reveals are fitted as before).
+ * Otherwise contours leave the pen shortest first until the scene fits the pen time it has, never
+ * taking a layer's longest contour, and contours over 150 px draw at the faster ceiling. A contour
+ * that leaves the pen appears when its layer finishes, at no duration, as fills do (decision 0063).
+ * @param {Project} project
+ * @param {number} index
+ * @param {ProjectScene} entry
+ * @param {number} window
+ * @param {DenseFinish} finish
+ */
+function fitDenseFinish(project, index, entry, window, finish) {
+  if (hasAnchoredReveal(entry)) return null;
+  const slots = orderedPacedSlots(entry);
+  if (slots.length === 0 || slots.some((slot) => slot.kind !== 'draw')) return null;
+  const strokes = slots.flatMap((slot) => (slot.kind === 'draw' ? slot.strokes : []));
+  if (strokes.length === 0) return null;
+  const availableTicks = Math.min(
+    Math.floor(PACED_DRAWING_SHARE_MAX * window),
+    window - finish.leadTicks - finish.tailTicks,
+  );
+  const base = pacedShareInputsAtCeiling(strokes, entry.scene);
+  const needTicks = pacedSequenceMinimums(base).minimumTicks;
+  if (needTicks <= availableTicks) return null;
+
+  const fast = base.map(fastenLongContour);
+  const longest = new Map();
+  base.forEach((input, i) => {
+    if (!isContourInput(input)) return;
+    const best = longest.get(input.layerId);
+    if (best === undefined || input.lengthPx > base[best].lengthPx) longest.set(input.layerId, i);
+  });
+  const removable = base
+    .map((input, i) => i)
+    .filter((i) => isContourInput(base[i]) && longest.get(base[i].layerId) !== i)
+    .sort((a, b) => base[a].lengthPx - base[b].lengthPx || a - b);
+  const off = new Set();
+  const kept = () => fast.filter((_, i) => !off.has(i));
+  let neededAfterTicks = pacedSequenceMinimums(kept()).minimumTicks;
+  for (const i of removable) {
+    if (neededAfterTicks <= availableTicks) break;
+    off.add(i);
+    neededAfterTicks = pacedSequenceMinimums(kept()).minimumTicks;
+  }
+  if (neededAfterTicks > availableTicks) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: /** @type {CueError[]} */ ([{
+        code: 'duration.too-dense',
+        path: '/scenes',
+        message: `Too dense to finish even with only each layer's longest contour, drawn at up to ${DENSE_FAST_CEILING_PX_PER_SECOND} px/s (${(availableTicks / TICKS_PER_SECOND).toFixed(2)} s available for the pen, ${(neededAfterTicks / TICKS_PER_SECOND).toFixed(2)} s needed). The timing was left unchanged.`,
+        minimumTicks: neededAfterTicks,
+        availableTicks,
+      }]),
+    };
+  }
+
+  const droppedIds = new Set([...off].map((i) => strokes[i].pathId));
+  const scene = {
+    ...entry.scene,
+    paths: entry.scene.paths.filter((path) => !droppedIds.has(path.id)),
+    drawOrder: entry.scene.drawOrder.filter((id) => !droppedIds.has(id)),
+  };
+  FAST_CONTOUR_SCENES.add(scene);
+  const reduced = { ...entry, scene };
+  const reducedProject = {
+    ...project,
+    scenes: project.scenes.map((s, i) => (i === index ? reduced : s)),
+  };
+  const inner = fitSceneDrawWindowPaced(reducedProject, index, reduced, window, null, {
+    penCapTicks: availableTicks,
+    reserveTicks: finish.leadTicks + finish.tailTicks,
+  });
+  if (!inner.ok) return inner;
+  const fitted = inner.project.scenes[index];
+
+  // Put the left-off contours back at the end of their layer's drawing, with no duration.
+  /** @type {Map<string, number>} */
+  const layerEnd = new Map();
+  for (const stroke of fitted.timeline.strokes) {
+    layerEnd.set(stroke.layerId, Math.max(layerEnd.get(stroke.layerId) ?? 0, stroke.endTicks));
+  }
+  const byPath = new Map(fitted.timing.strokes.map((s) => [s.pathId, s]));
+  const layerOf = new Map(entry.scene.paths.map((path) => [path.id, path.layerId]));
+  const lengthOf = new Map(entry.timeline.strokes.map((s) => [s.pathId, s.lengthPx]));
+  const authored = {
+    durationTicks: fitted.timing.durationTicks,
+    strokes: entry.scene.drawOrder.map((pathId) => {
+      const timed = byPath.get(pathId);
+      if (timed) return timed;
+      const at = layerEnd.get(/** @type {string} */ (layerOf.get(pathId))) ?? 0;
+      return { pathId, startTicks: at, endTicks: at, lengthPx: /** @type {number} */ (lengthOf.get(pathId)) };
+    }),
+  };
+  const rebuilt = timelineFromAuthored(entry.scene, authored);
+  if (!rebuilt.ok) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: /** @type {CueError[]} */ (rebuilt.errors.map((e) => ({ code: e.code, path: e.path, message: e.message }))),
+    };
+  }
+  const timeline = withTimelineReveals(rebuilt.timeline, fitted.objectCues);
+  const scenes = project.scenes.map((s, i) => (i === index
+    ? { ...entry, objectCues: fitted.objectCues, timing: authorTiming(timeline), timeline }
+    : s));
+  const total = base.reduce((sum, input) => sum + (isContourInput(input) ? input.lengthPx : 0), 0);
+  const traced = base.reduce((sum, input, i) => sum + (isContourInput(input) && !off.has(i) ? input.lengthPx : 0), 0);
+  /** @type {DenseReport} */
+  const dense = {
+    availableTicks,
+    needTicks,
+    neededAfterTicks,
+    contoursOffPen: off.size,
+    contoursOnPen: base.filter((input, i) => isContourInput(input) && !off.has(i)).length,
+    lineShareTraced: total === 0 ? 1 : traced / total,
+    ceilingPxPerSecond: DENSE_FAST_CEILING_PX_PER_SECOND,
+  };
+  return { ...inner, project: freezeProject({ ...project, scenes }), dense };
+}
+
 /** Hold left after pen-down plus one shared wipe interval (motion-targets hold gate). */
 const PACED_WIPE_HOLD_TICKS = 2 * TICKS_PER_SECOND;
 /** Pauses longer than the stall gate are listed, by the object that follows them. */
@@ -963,18 +1099,25 @@ const STALL_PAUSE_TICKS = Math.round(1.5 * TICKS_PER_SECOND);
  * @param {number} index
  * @param {ProjectScene} entry
  * @param {number} window
+ * @param {DenseFinish | null} [finish]
+ * @param {PenCap | null} [cap] set only by `fitDenseFinish`, for the reduced scene
  * @returns {{
  *   ok: true,
  *   project: Project,
  *   windowTicks: number,
  *   mode: 'paced',
  *   drawingTicks: number,
+ *   dense?: DenseReport,
  *   coStarts?: CoStart[],
  *   durationFits?: DurationFit[],
  *   waits?: PenWait[],
  * } | { ok: false, errors: CueError[] }}
  */
-function fitSceneDrawWindowPaced(project, index, entry, window) {
+function fitSceneDrawWindowPaced(project, index, entry, window, finish = null, cap = null) {
+  if (finish && !cap && window > 0) {
+    const dense = fitDenseFinish(project, index, entry, window, finish);
+    if (dense) return dense;
+  }
   /** @type {AnchoredRevealPlacement[]} */
   let anchoredPlacements = [];
   /** @type {DurationFit[]} */
@@ -986,7 +1129,7 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
     durationFits = resolved.fits;
   }
   if (hasDrawnAnchor(entry)) {
-    return fitAnchoredPaced(project, index, entry, window, anchoredPlacements, durationFits);
+    return fitAnchoredPaced(project, index, entry, window, anchoredPlacements, durationFits, cap);
   }
   if (window <= 0) {
     return {
@@ -1014,7 +1157,9 @@ function fitSceneDrawWindowPaced(project, index, entry, window) {
   const revealArrivalLifts = arrivalLiftsFromWall(wallSlots);
   const penFloor = drawMins.minimumTicks;
   const shareMinimum = penFloor + revealArrivalLifts + otherRevealTicks;
-  const budget = pacedDrawingBudget(window, shareMinimum);
+  const budget = cap
+    ? pacedCappedBudget(window, shareMinimum, cap.penCapTicks)
+    : pacedDrawingBudget(window, shareMinimum);
   if (!budget.ok) {
     return pacedTooDense(
       drawInputs,
@@ -1584,6 +1729,7 @@ function isContourInput(input) {
  * @param {number} window
  * @param {ReadonlyArray<AnchoredRevealPlacement>} [anchoredPlacements]
  * @param {ReadonlyArray<DurationFit>} [durationFits]
+ * @param {PenCap | null} [cap]
  * @returns {{
  *   ok: true,
  *   project: Project,
@@ -1596,7 +1742,7 @@ function isContourInput(input) {
  *   waits: PenWait[],
  * } | { ok: false, errors: CueError[] }}
  */
-function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = [], durationFits = []) {
+function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = [], durationFits = [], cap = null) {
   if (window <= 0) {
     return {
       ok: false,
@@ -1629,7 +1775,9 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
   const revealArrivalLifts = arrivalLiftsFromWall(wallSlots);
   const penFloor = drawMins.minimumTicks;
   const shareMinimum = penFloor + revealArrivalLifts + otherRevealTicks;
-  const budget = pacedDrawingBudget(window, shareMinimum);
+  const budget = cap
+    ? pacedCappedBudget(window, shareMinimum, cap.penCapTicks)
+    : pacedDrawingBudget(window, shareMinimum);
   if (!budget.ok) {
     return pacedTooDense(drawInputs, wallSlots, budget.maxDrawingTicks, shareMinimum, 'share');
   }
@@ -1650,7 +1798,7 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
     if (penBudget > maxPen) penBudget = maxPen;
   }
 
-  const holdReserve = wipeInterval > 0 ? PACED_WIPE_HOLD_TICKS : 0;
+  const holdReserve = (wipeInterval > 0 ? PACED_WIPE_HOLD_TICKS : 0) + (cap ? cap.reserveTicks : 0);
   const deadline = window - holdReserve;
   const words = project.narration?.words ?? [];
   const timed = placeRunStarts(runs, layouts, deadline, holdReserve, resolved.anchors, words);
@@ -2482,6 +2630,35 @@ function orderedSceneStrokes(entry) {
  * @param {Scene} scene
  */
 function pacedShareInputs(strokes, scene) {
+  const inputs = pacedShareInputsAtCeiling(strokes, scene);
+  if (!FAST_CONTOUR_SCENES.has(scene)) return inputs;
+  return inputs.map(fastenLongContour);
+}
+
+/**
+ * A dense scene's long contours draw at the faster ceiling (decision 0067). The paced
+ * math reads a stroke's length at one ceiling, so a long contour is given the length
+ * it would have at the base ceiling if it ran at the faster one. Only the reduced
+ * scene `fitDenseFinish` builds is listed here; no other scene reads its strokes this way.
+ * @type {WeakSet<Scene>}
+ */
+const FAST_CONTOUR_SCENES = new WeakSet();
+
+/**
+ * @template {{ lengthPx: number, pass: string, zeroTime?: boolean }} T
+ * @param {T} input
+ * @returns {T}
+ */
+function fastenLongContour(input) {
+  if (input.zeroTime === true || input.pass === 'fill' || !(input.lengthPx > DENSE_LONG_CONTOUR_PX)) return input;
+  return { ...input, lengthPx: (input.lengthPx * PACE_CEILING_PX_PER_SECOND) / DENSE_FAST_CEILING_PX_PER_SECOND };
+}
+
+/**
+ * @param {ReadonlyArray<import('../scene/timeline.js').Stroke>} strokes
+ * @param {Scene} scene
+ */
+function pacedShareInputsAtCeiling(strokes, scene) {
   const rasters = tryLoadLayerRasters(scene);
   /** @type {Map<string, import('../scene/timeline.js').Stroke[]>} */
   const grouped = new Map();
