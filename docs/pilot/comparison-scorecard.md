@@ -2351,7 +2351,7 @@ Paths are under `Documents/Animation Studio/pilot-eval-c093/` unless noted. SHA-
 
 Card: [C096 - Produce Brightwell again under the dense finish and record its result](https://github.com/GHolmesDesigns/animation-studio/issues/202). Decision record: [`0068-c096-brightwell-rerun-2-result.md`](../decisions/0068-c096-brightwell-rerun-2-result.md). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0063](../decisions/0063-consistent-contour-weight.md), [0064](../decisions/0064-wipe-between-scenes-and-hold.md), [0066](../decisions/0066-c093-brightwell-rerun-result.md) and [0067](../decisions/0067-dense-scene-finish-trace-longest-faster.md), and changes none of them.
 
-**Result: Fail.** Plan v3 fits all 8 scenes and exports a 1,173-frame cut, the narration's length. The whole-video checks pass, and so do speed, jumps, median hand height and final-frame SSIM. Scenes 002–008 fail object starts: 23 objects start 20–134 frames after their word. Scene 001 passes. The approved cut is reference only.
+**Result: Fail.** Plan v3 fits all 8 scenes and exports a 1,173-frame cut, the narration's length. The whole-video checks pass, and so do speed, jumps, median hand height and final-frame SSIM. Scenes 002–008 fail object starts: 23 objects start 21–134 frames after their word. Scene 001 passes. The approved cut is reference only.
 
 ### The run
 
@@ -2414,7 +2414,7 @@ The video start is the frame the object's first stroke appears. Pass is within 1
 | 007 | 947 | `71-logo` 947 (0) Pass; `72-barrel` 971 (+24); `73-offer` 1005 (+58) | Fail ×2 |
 | 008 | 1068 | `81-logo` 1090 (+22); `82-cta` 1128 (+60); `83-offer` 1156 (+88); `84-url` 1165 (+97) | Fail ×4 |
 
-**23 failing rows.** The same objects fail as in C094's O+S probe (23 rows). In each scene after 001 the pen waits 21 frames after the incoming wipe (decision 0064), so the first drawn object starts 20–29 frames after its word, and the later objects on the same word start after the pen has drawn the ones before. Scene 001 has no wipe before it, and its later objects are pen waits, which are not graded (decision 0045). Scene 007 fits and was not touched, and it fails the same way (+24 and +58). The late starts do not come from the dense finish.
+**23 failing rows.** The same objects fail as in C094's O+S probe (23 rows). In each scene after 001 the pen waits 21 frames after the incoming wipe (decision 0064), so the first drawn object starts 21–29 frames after its word, and the later objects on the same word start after the pen has drawn the ones before. Scene 001 has no wipe before it, and its later objects are pen waits, which are not graded (decision 0045). Scene 007 fits and was not touched, and it fails the same way (+24 and +58). The late starts do not come from the dense finish.
 
 ### Whole video
 
