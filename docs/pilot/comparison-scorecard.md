@@ -2506,3 +2506,160 @@ Paths are under `Documents/Animation Studio/pilot-eval-c096/`. SHA-256.
 - **How the cut looks beyond the stills named above,** and whether Bulb & Board would accept it. Nobody has watched it for this record.
 - **The 0% drawing share rows** in 002, 004, 006 and 008.
 - **MP4 repeatability.** The export ran once.
+
+## Wave 8 start rule options (C097) — measured, A+L chosen (2026-11-24)
+
+Card C097 ([#204](https://github.com/GHolmesDesigns/animation-studio/issues/204)). Read only: nothing was merged from the probe, and no code, threshold, rule or art changed. The owner chose A+L (decision 0069). Brightwell's re-run is a later card.
+
+Inputs. C096 run 1's `project.json` SHA-256 `8E61070232114DABBA9956E318AA6BF162CE0B587971676225B116D898EA445B` (unchanged) and plan v3 `E708F644BF9D26AE19D094F6A37451449F2118BF516EE78E0BF19F8D84FA9FEB`. C096's cut `6263F281…` and `report-1/motion-report.json` `F21C9E62…` re-hashed unchanged.
+
+How the probe works. It opens C093 run 1's saved project (C096's project before any scene was fitted) and replays produce's fit stage in memory for each timing option: scene cues, the window each scene gets, the 21-frame lead and 15-frame hold, the 0067 dense finish and `delayScenePlayback`. The baseline replay reproduces C096's `project.json` byte for byte. Each object's video start is its timeline start plus the offset the C096 report measured for that object. The report's own pen-busy test and 15-frame gate classify the row. Options C and D change only the classification: C adds a lead turn the pen is on from the scene's cue to its first stroke, D lets the first drawn object after a wipe be 36 frames late. A+L adds 21 frames to a scene-wipe layer's start. A+L is not buildable under today's rules, so it is a prediction.
+
+### Summary
+
+| Option | Start rows failing | Passing | Pen waits | Clears all | Stops | `project.json` SHA-256 (first 8) |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| baseline | 23 | 5 | 2 | no | none | 8E610702 |
+| A | 3 | 9 | 18 | no | none | D6E20DB2 |
+| B6 | 15 | 13 | 2 | no | none | 76971652 |
+| B10 | 17 | 11 | 2 | no | none | E0F77708 |
+| B15 | 22 | 6 | 2 | no | none | C23CB883 |
+| C | 0 | 5 | 25 | yes | none | 8E610702 |
+| D | 16 | 12 | 2 | no | none | 8E610702 |
+| A+C | 3 | 9 | 18 | no | none | D6E20DB2 |
+| A+D | 3 | 9 | 18 | no | none | D6E20DB2 |
+| B6+C | 0 | 5 | 25 | yes | none | 76971652 |
+| B10+C | 0 | 5 | 25 | yes | none | E0F77708 |
+| B15+C | 0 | 5 | 25 | yes | none | C23CB883 |
+| A+L | 0 | 12 | 18 | yes | none | D6E20DB2 |
+| A+L+C | 0 | 12 | 18 | yes | none | D6E20DB2 |
+
+### Per scene: pen time available, hold before the wipe, traced share of contour length
+
+Each cell: available pen time (s) / hold before the outgoing wipe (frames) / traced share. Hold is the window less the last pen stroke. Scene 007 fits and is not touched, so it has no traced share.
+
+| Scene | Baseline (cue f) | A (cue f) | B6 | B10 | B15 |
+| --- | --- | --- | --- | --- | --- |
+| 001 | 4.99 / 36 / 86.9% (0) | 4.43 / 32.6 / 79.9% (0) | 4.99 / 36 / 86.9% | 4.99 / 36 / 86.9% | 4.99 / 36 / 86.9% |
+| 002 | 3.50 / 15.85 / 91.8% (187) | 3.50 / 15.85 / 91.8% (166) | 3.76 / 24.35 / 97.3% | 3.76 / 20.35 / 97.3% | 3.70 / 15.35 / 97.3% |
+| 003 | 3.13 / 16.1 / 62.4% (328) | 3.13 / 16.1 / 62.4% (307) | 3.47 / 21.05 / 66.2% | 3.47 / 17.05 / 66.2% | 3.33 / 15.1 / 64.7% |
+| 004 | 3.03 / 15.25 / 58.9% (458) | 3.03 / 15.25 / 58.9% (437) | 3.39 / 19.05 / 65.3% | 3.39 / 15.05 / 65.3% | 3.23 / 15.3 / 62.9% |
+| 005 | 4.07 / 16.1 / 80.3% (585) | 4.13 / 15.6 / 80.8% (564) | 4.21 / 25.2 / 82.1% | 4.21 / 21.2 / 82.1% | 4.21 / 16.2 / 82.1% |
+| 006 | 5.44 / 23.65 / 88.5% (743) | 5.39 / 21.65 / 88.5% (724) | 5.44 / 38.65 / 88.5% | 5.44 / 34.65 / 88.5% | 5.44 / 29.65 / 88.5% |
+| 007 | 2.83 / 21.2 / fits (947) | 2.83 / 21.2 / fits (926) | 3.23 / 36.2 / fits | 3.20 / 32.2 / fits | 3.03 / 27.2 / fits |
+| 008 | 2.80 / 0.25 / 67.7% (1068) | 3.36 / 6.7 / 76.9% (1047) | 2.80 / 15.25 / 67.7% | 2.80 / 11.25 / 67.7% | 2.80 / 6.25 / 67.7% |
+
+### Every object: drift in frames from its word (video start less word start), with the result
+
+A row marked *wait* is a pen wait, not graded (decision 0045). C and D change only how the baseline rows are classified. In C every drawn object behind the lead is a wait. In D the first drawn object after a wipe may be 36 frames late. B+C and A+C classify as C does on top of B and A. Scene-wipe layers are marked W.
+
+| Scene | Object | Word (frame) | Baseline | A | A+L | B6 | B10 | B15 | C | D |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 001 | 04-sidwalk-flowers | One (2) | 105 wait | 95 wait | 95 wait | 105 wait | 105 wait | 105 wait | 105 wait | 105 wait |
+| 001 | 03-house | One (2) | 61 wait | 52 wait | 52 wait | 61 wait | 61 wait | 61 wait | 61 wait | 61 wait |
+| 001 | 02-roof-drain | One (2) | 6 pass | 6 pass | 6 pass | 6 pass | 6 pass | 6 pass | 6 pass | 6 pass |
+| 001 | 01-rain W | One (2) | -2 pass | -2 pass | -2 pass | -2 pass | -2 pass | -2 pass | -2 pass | -2 pass |
+| 002 | 23-flowers | Brightwell (187) | 114 FAIL | 93 wait | 93 wait | 103 FAIL | 107 FAIL | 112 FAIL | 114 wait | 114 FAIL |
+| 002 | 22-new-way | Brightwell (187) | 74 FAIL | 53 wait | 53 wait | 61 FAIL | 65 FAIL | 70 FAIL | 74 wait | 74 FAIL |
+| 002 | 21-old-way | Brightwell (187) | 27 FAIL | 6 pass | 6 pass | 12 pass | 16 FAIL | 21 FAIL | 27 wait | 27 pass |
+| 003 | 34-items | just (328) | 98 FAIL | 77 wait | 77 wait | 93 FAIL | 97 FAIL | 99 FAIL | 98 wait | 98 FAIL |
+| 003 | 33-laptop | just (328) | 63 FAIL | 42 wait | 42 wait | 51 FAIL | 55 FAIL | 59 FAIL | 63 wait | 63 FAIL |
+| 003 | 32-options | just (328) | 29 FAIL | 8 wait | 8 wait | 14 pass | 18 FAIL | 23 FAIL | 29 wait | 29 FAIL |
+| 003 | 31-logo | just (328) | 22 FAIL | 1 pass | 1 pass | 7 pass | 11 pass | 16 FAIL | 22 wait | 22 pass |
+| 004 | 44-raining | Our (458) | 84 FAIL | 63 wait | 63 wait | 76 FAIL | 80 FAIL | 81 FAIL | 84 wait | 84 FAIL |
+| 004 | 43-install | Our (458) | 53 FAIL | 32 wait | 32 wait | 43 FAIL | 47 FAIL | 51 FAIL | 53 wait | 53 FAIL |
+| 004 | 42-truck | Our (458) | 23 FAIL | 2 pass | 2 pass | 8 pass | 12 pass | 17 FAIL | 23 wait | 23 pass |
+| 004 | 41-logo W | Our (458) | 2 pass | -19 FAIL | 2 pass | 2 pass | 2 pass | 2 pass | 2 pass | 2 pass |
+| 005 | 54-services | Then, (585) | 134 FAIL | 115 wait | 115 wait | 124 FAIL | 128 FAIL | 133 FAIL | 134 wait | 134 FAIL |
+| 005 | 53-tech | Then, (585) | 71 FAIL | 50 wait | 50 wait | 55 FAIL | 59 FAIL | 64 FAIL | 71 wait | 71 FAIL |
+| 005 | 52-house | Then, (585) | 26 FAIL | 5 pass | 5 pass | 11 pass | 15 pass | 20 FAIL | 26 wait | 26 pass |
+| 005 | 51-logo W | Then, (585) | 4 pass | -17 FAIL | 4 pass | 4 pass | 4 pass | 4 pass | 4 pass | 4 pass |
+| 006 | 64-sidewalk | Your (745) | 121 FAIL | 102 wait | 102 wait | 106 FAIL | 110 FAIL | 115 FAIL | 121 wait | 121 FAIL |
+| 006 | 63-logo | Your (745) | 114 FAIL | 95 wait | 95 wait | 99 FAIL | 103 FAIL | 108 FAIL | 114 wait | 114 FAIL |
+| 006 | 62-home | Your (745) | 64 FAIL | 45 wait | 45 wait | 49 FAIL | 53 FAIL | 58 FAIL | 64 wait | 64 FAIL |
+| 006 | 61-savings | Your (745) | 21 FAIL | 2 pass | 2 pass | 6 pass | 10 pass | 15 pass | 21 wait | 21 pass |
+| 007 | 73-offer | Plan (947) | 58 FAIL | 37 wait | 37 wait | 43 FAIL | 47 FAIL | 52 FAIL | 58 wait | 58 FAIL |
+| 007 | 72-barrel | Plan (947) | 24 FAIL | 3 pass | 3 pass | 9 pass | 13 pass | 18 FAIL | 24 wait | 24 pass |
+| 007 | 71-logo W | Plan (947) | 0 pass | -21 FAIL | 0 pass | 0 pass | 0 pass | 0 pass | 0 pass | 0 pass |
+| 008 | 84-url | Visit (1068) | 97 FAIL | 89 wait | 89 wait | 82 FAIL | 86 FAIL | 91 FAIL | 97 wait | 97 FAIL |
+| 008 | 83-offer | Visit (1068) | 88 FAIL | 76 wait | 76 wait | 73 FAIL | 77 FAIL | 82 FAIL | 88 wait | 88 FAIL |
+| 008 | 82-cta | Visit (1068) | 60 FAIL | 42 wait | 42 wait | 45 FAIL | 49 FAIL | 54 FAIL | 60 wait | 60 FAIL |
+| 008 | 81-logo | Visit (1068) | 22 FAIL | 1 pass | 1 pass | 7 pass | 11 pass | 16 FAIL | 22 wait | 22 pass |
+
+### Words spoken between a scene's cue and the end of its pen lead
+
+| Scene | Baseline | A |
+| --- | --- | --- |
+| 002 | Brightwell Rain | - |
+| 003 | just sign up online | You |
+| 004 | Our team delivers | needs. |
+| 005 | Then, every | a week. |
+| 006 | Your garden | leaks. |
+| 007 | Plan start at | drain. |
+| 008 | Visit Brightwell | is free. |
+
+### Exports of A, B6, B10 and B15 graded with C087's gates (run with `--whole-video --reference`)
+
+| Export | Frames | Scenes Pass / Fail | Start rows failing | Graded gates failing besides start rows | Whole video | Predicted start rows that differ from the export (frames) |
+| --- | ---: | --- | ---: | --- | --- | --- |
+| A | 1173 | 5 / 3 | 3 | none | pass | 3 rows: 001 03-house +1, 005 54-services -1, 008 83-offer -1 |
+| B6 | 1173 | 1 / 7 | 15 | none | pass | 9 rows: 002 21-old-way +3, 003 31-logo +7, 003 32-options +1, 004 43-install +1, 005 52-house +3, 005 53-tech -1, 005 54-services -1, 006 61-savings +8, 008 81-logo +7 |
+| B10 | 1173 | 1 / 7 | 17 | 005 Median hand height 66.8% | pass | 5 rows: 004 43-install +1, 005 52-house +3, 005 53-tech -1, 005 54-services -1, 006 61-savings -2 |
+| B15 | 1173 | 1 / 7 | 22 | none | pass | 3 rows: 004 43-install -1, 005 53-tech -1, 005 54-services -1 |
+
+### The 0% drawing-share rows (read only)
+
+Run with the report's own functions (`pilot-eval-c097/zero-rows/cause.mjs`) on C096's cut. It reproduces all eight scenes' drawing shares.
+
+| Scene | Ink at scene frame 0 | Fullest hand-free frame (scene frame) | Coverage at frame 0 | Drawing share |
+| --- | ---: | --- | ---: | ---: |
+| 001 | 4,218 | 32,437 (180) | 13.0% | 80.7% |
+| 002 | 32,418 | 32,418 (0) | 100% | 0% |
+| 003 | 22,204 | 37,736 (122) | 58.8% | 87.7% |
+| 004 | 37,697 | 37,697 (0) | 100% | 0% |
+| 005 | 26,452 | 30,266 (142) | 87.4% | 89.9% |
+| 006 | 30,259 | 30,259 (0) | 100% | 0% |
+| 007 | 25,125 | 31,437 (100) | 79.9% | 82.6% |
+| 008 | 31,315 | 31,315 (0) | 100% | 0% |
+
+The cause is the report's coverage curve, not the plan, the wipe layers or the hand mask. A scene's first frame still shows the previous scene's finished picture. In 002, 004, 006 and 008 that frame has more ink than any hand-free frame of the scene's own, so coverage is 100% at frame 0, drawing starts and ends on frame 0, and the share, hand-on-screen share and hand height read 0. The hand is on screen for 106, 95, 159 and 88 frames in those scenes. A fix is out of scope.
+
+### Probe repeatability and hashes
+
+The probe was run twice (`probe/run-1`, `probe/run-2`). `output.json` and `output.md` are byte-identical, and so are the B6, B10 and B15 project files and the first build's. Each export and report ran once. Paths are under `Documents/Animation Studio/pilot-eval-c097/`.
+
+| File | SHA-256 (first 8) |
+| --- | --- |
+| `probe/probe.mjs` | `E9E7E4D8` |
+| `probe/export.mjs` | `55224FDC` |
+| `probe/run-{1,2}/output.json` | `F75AEAFF` |
+| `probe/run-{1,2}/output.md` | `2E31A8F9` |
+| `zero-rows/cause.mjs` | `7BA46727` |
+| `zero-rows/cause.json` | `6A9157C4` |
+| `probe/a/project/project.json`, MP4, report | `D6E20DB2`, `9D35624D`, `8414FE65` |
+| `probe/b6/project/project.json`, MP4, report | `76971652`, `5B238DAA`, `AFB60165` |
+| `probe/b10/project/project.json`, MP4, report | `E0F77708`, `A0B09AD4`, `545E80BD` |
+| `probe/b15/project/project.json`, MP4, report | `C23CB883`, `C7594314`, `49EF88CF` |
+
+### C065 and C067 plans
+
+Their run folders are not on disk (only the card files `card-c065.md` and `card-c067.md`), so byte-identity could not be checked. Under the chosen A+L their scene cues move, so their projects would change.
+
+### Card #204 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| A table gives every object's start, drift and result for each option and combination, with the hashes | **Met.** Tables above. C, D and B+C classify the baseline and B rows as C or D do |
+| For A and B, each scene's hold and available pen time, and any scene that stops or needs more dense finish | **Met.** No scene stops. Traced share falls in 001 under A (79.9%) and rises in 002–004 under B |
+| For C and D, the project is unchanged by hash and what the report would classify differently | **Met.** `project.json` `8E610702…` as C096's. C reads 25 rows as pen waits, D reads the 7 first objects as passes |
+| Every option that clears all start rows is exported and graded, each Fail named | **Partly met.** C and B+C clear by classification only. A, B6, B10 and B15 were exported and graded. A+L clears but is not buildable today, so it was not exported |
+| The cause of the 0% rows is named, with the evidence | **Met** |
+| A decision record states the owner's choice and what the build card changes. 0064, 0067 and 0068 not edited, in-scene wipes refused | **Met.** Decision 0069 |
+| No code, threshold, rule or art changes. C096, C093 and C087's recorded files still hash to their recorded values | **Met.** Docs only |
+
+### Not verified
+
+- **A+L.** The hold of the three scene-wipe layers is a prediction. A's export confirms the timing it rests on (30 rows compared, 3 one frame off, no result differs).
+- **How any option looks to a viewer,** and whether Bulb & Board would accept it.
+- **C065 and C067 byte-identity.** Not on disk.
+- **MP4 repeatability.** Each export ran once.
