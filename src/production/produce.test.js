@@ -422,6 +422,8 @@ test('a blank layer the pen cannot draw rides the scene wipe instead of taking a
   assert.equal(pathsStep.detail.skippedPathTracing, undefined);
   const saved = projectScene(out);
   assert.ok(saved?.objectCues.every((cue) => cue.reveal.mode === 'draw'));
+  // A hand-set first scene keeps today's scene-wipe layers: visible from frame 0.
+  assert.ok(saved?.objectCues.every((cue) => cue.visibleFromTicks === undefined));
   assert.equal(result.ok, true, JSON.stringify(result.errors));
 });
 

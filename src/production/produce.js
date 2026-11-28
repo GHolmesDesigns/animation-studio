@@ -21,7 +21,7 @@ import { transcribeToFile } from '../providers/stt.js';
 import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
 import { planNonPenReveal } from './plan-path-skip.js';
-import { layersInDrawOrder, proposeTimings } from './propose.js';
+import { CUE_LEAD_FRAMES, layersInDrawOrder, proposeTimings } from './propose.js';
 
 /**
  * @typedef {import('./plan.js').PlanError} PlanError
@@ -70,6 +70,8 @@ const SCENE_WIPE_TICKS = DEFAULT_REVEAL_DURATION_TICKS;
  * every frame of the wipe.
  */
 const SCENE_WIPE_PEN_LEAD_TICKS = SCENE_WIPE_TICKS + PEN_LIFT_TICKS;
+/** Decision 0069 cues a scene this far before its opening word: the same lead the pen already waits. */
+const CUE_LEAD_TICKS = CUE_LEAD_FRAMES * TICKS_PER_FRAME;
 
 /**
  * How far a fitted scene moves later so its pen stays off through the incoming wipe. A scene can only
@@ -257,6 +259,9 @@ export async function produce(input) {
   // 2-3. Handoff, proposals and assembly for each scene.
   /** @type {Array<{ id: string, scene: import('../scene/import-prepared-scene.js').Scene, regionsResolved: number }>} */
   const assembled = [];
+  /** Layer names the pen cannot draw, by scene number. Decision 0069 holds these until the word. */
+  /** @type {Map<string, string[]>} */
+  const sceneWipeNames = new Map();
   for (const sceneNo of ids) {
     const handoffDir = join(outDir, 'handoffs', sceneNo);
     const prepared = await run('handoff', sceneNo, () => {
@@ -322,7 +327,7 @@ export async function produce(input) {
       const regionsResolved = perLayer.reduce((sum, l) => sum + l.regionsResolved, 0);
       return {
         ok: true,
-        value: { plans, regionsResolved },
+        value: { plans, regionsResolved, sceneWipeLayers: sceneWipe.map((row) => row.layer) },
         detail: {
           regionsResolved,
           layers: perLayer,
@@ -333,6 +338,7 @@ export async function produce(input) {
     });
     if (!proposed.ok) return stop('paths', sceneNo, proposed.errors);
     const { regionsResolved } = proposed.value;
+    sceneWipeNames.set(sceneNo, proposed.value.sceneWipeLayers);
 
     const assembledDir = join(outDir, 'assembled', sceneNo);
     const built = await run('assemble', sceneNo, () => {
@@ -484,18 +490,41 @@ export async function produce(input) {
   });
   if (!firstSave.ok) return stop('save', null, firstSave.errors);
 
-  // The paced fit, scene by scene, into the narration window (decision 0047).
-  // Decision 0064: do not add an in-scene wipe to buy time. A scene that cannot
-  // finish its pen draws and still hold for the scene wipe stops by name.
+  // The paced fit, scene by scene, into the narration window (decisions 0047 and 0069).
+  // Each window runs from this scene's cue to the next cue, so the first scene's
+  // window is 21 frames shorter and the last scene's 21 frames longer than when
+  // a later scene started on its word. Decision 0064: do not add an in-scene wipe
+  // to buy time. A scene that cannot finish its pen draws and still hold for the
+  // scene wipe stops by name.
   const narrationTicks = session.project?.narration?.durationTicks ?? 0;
   for (let i = 0; i < cues.value.length; i++) {
     const cue = cues.value[i];
+    const proposed = proposedScenes[i];
     const end = i + 1 < cues.value.length ? cues.value[i + 1].cueTicks : narrationTicks;
     const windowTicks = end - cue.cueTicks;
     const fitted = await run('fit', cue.scene, () => {
       const sceneId = sceneIdOf(cue.scene);
       const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
       const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
+      // Decision 0069: fit a rule-cued scene with its cue on the opening word, using
+      // the window the earlier cue gives it. The cue then moves back by the lead, so
+      // the one pen delay lands the first stroke on the word. No second delay is added.
+      const ruled = proposed?.cue.step === 'lead';
+      if (ruled) {
+        const atWord = session.setSceneCue(sceneId, cue.cueTicks + CUE_LEAD_TICKS);
+        if (!atWord.ok) {
+          return {
+            ok: false,
+            errors: atWord.errors.map((error) => ({
+              ...error,
+              message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
+            })),
+          };
+        }
+      }
+      const restoreCue = () => {
+        if (ruled) session.setSceneCue(sceneId, cue.cueTicks);
+      };
       // Decision 0067: a scene the fit would refuse as too dense finishes by tracing its longest
       // contours, faster. A scene that fits is fitted as before, and no in-scene wipe is added.
       const r = session.fitSceneDrawWindow(sceneId, windowTicks, {
@@ -503,6 +532,7 @@ export async function produce(input) {
         finishDense: { leadTicks: lead, tailTicks: tail },
       });
       if (!r.ok) {
+        restoreCue();
         return {
           ok: false,
           errors: r.errors.map((error) => ({
@@ -522,6 +552,7 @@ export async function produce(input) {
       if (pen.length > 0) {
         const last = Math.max(...pen.map((stroke) => stroke.endTicks)) + delay;
         if (last > windowTicks - tail) {
+          restoreCue();
           const why = tail > 0
             ? `cannot finish its pen draws and still leave a 15-frame hold before the wipe`
             : `cannot keep the pen off during the scene wipe and still finish its draws`;
@@ -537,6 +568,7 @@ export async function produce(input) {
       if (delay > 0) {
         const delayed = session.delayScenePlayback(sceneId, delay, windowTicks);
         if (!delayed.ok) {
+          restoreCue();
           return {
             ok: false,
             errors: delayed.errors.map((error) => ({
@@ -546,6 +578,48 @@ export async function produce(input) {
           };
         }
       }
+      if (ruled) {
+        const back = session.setSceneCue(sceneId, cue.cueTicks);
+        if (!back.ok) {
+          return {
+            ok: false,
+            errors: back.errors.map((error) => ({
+              ...error,
+              message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
+            })),
+          };
+        }
+      }
+      /** @type {string[]} */
+      const heldUntilWord = [];
+      if (ruled) {
+        const names = sceneWipeNames.get(cue.scene) ?? [];
+        const current = session.project?.scenes.find((scene) => scene.scene.id === sceneId);
+        if (!current) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${cue.scene} is not in the project.` }] };
+        for (const name of names) {
+          const layer = current.scene.layers.find((item) => item.name === name);
+          if (!layer) {
+            return {
+              ok: false,
+              errors: [{
+                code: 'object.unknown-layer',
+                message: `Scene ${cue.scene} has no scene-wipe layer named "${name}". No layer was wiped inside the scene.`,
+              }],
+            };
+          }
+          const held = session.setObjectVisibleFrom(sceneId, layer.id, CUE_LEAD_TICKS);
+          if (!held.ok) {
+            return {
+              ok: false,
+              errors: held.errors.map((error) => ({
+                ...error,
+                message: `Scene ${cue.scene} "${name}": ${error.message} No wipe, fade or pop was added.`,
+              })),
+            };
+          }
+          heldUntilWord.push(name);
+        }
+      }
       const saved = session.save(projectDir);
       if (!saved.ok) return { ok: false, errors: saved.errors };
       const fit = /** @type {{ waits?: unknown[], pauses?: unknown[], dense?: { contoursOffPen: number, contoursOnPen: number, lineShareTraced: number, ceilingPxPerSecond: number } }} */ (r);
@@ -553,11 +627,15 @@ export async function produce(input) {
         ok: true,
         value: null,
         detail: {
+          cueTicks: cue.cueTicks,
+          cueFrame: cue.cueFrame,
+          cueStep: proposed?.cue.step ?? cue.step,
           windowTicks,
           waits: fit.waits?.length ?? 0,
           pauses: fit.pauses?.length ?? 0,
           holdTicks: tail,
           penLeadTicks: delay,
+          heldUntilWord,
           ...(fit.dense ? {
             dense: {
               contoursOffPen: fit.dense.contoursOffPen,
