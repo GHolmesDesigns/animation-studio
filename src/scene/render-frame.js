@@ -76,15 +76,18 @@ export function renderFrame(target, timeline, frame, layerRasters = null, pen = 
   for (let i = 0; i < data.length; i += 4) data.set(BACKGROUND, i);
 
   const ticks = frameToTicks(frame);
+  const hidden = hiddenLayerIds(timeline, ticks);
   /** @type {Map<string, import('../project/reveal.js').TimelineReveal>} */
   const revealByLayer = new Map((timeline.reveals ?? []).map((r) => [r.layerId, r]));
   if (layerRasters === null || layerRasters.size === 0) {
     paintStrokeOnly(target, timeline, ticks);
   } else {
-    const order = orderedLayerIds(timeline, layerRasters);
-    const occlusion = occlusionMapsFor(width, height, order, layerRasters);
+    const rastersNow = hidden.size === 0 ? layerRasters : rastersExcept(layerRasters, hidden);
+    const order = orderedLayerIds(timeline, rastersNow);
+    const occlusion = occlusionMapsFor(width, height, order, rastersNow);
     for (const layerId of order) {
-      const raster = layerRasters.get(layerId);
+      if (hidden.has(layerId)) continue;
+      const raster = rastersNow.get(layerId);
       if (!raster) {
         paintLayerStrokes(target, timeline, layerId, ticks);
         continue;
@@ -120,6 +123,50 @@ export function renderFrame(target, timeline, frame, layerRasters = null, pen = 
 
 /** @type {WeakMap<object, OcclusionMaps>} */
 const OCCLUSION_CACHE = new WeakMap();
+/** @type {WeakMap<object, Map<string, ReadonlyMap<string, LayerRaster>>>} */
+const RASTER_FILTERS = new WeakMap();
+
+/**
+ * Layers held until a later tick (decision 0069). Empty when none are waiting.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {number} ticks
+ * @returns {Set<string>}
+ */
+function hiddenLayerIds(timeline, ticks) {
+  /** @type {Set<string>} */
+  const hidden = new Set();
+  for (const row of timeline.appears ?? []) {
+    if (ticks < row.ticks) hidden.add(row.layerId);
+  }
+  return hidden;
+}
+
+/**
+ * The same raster map without layers that are still held. Cached so occlusion
+ * for a given hold set is built once.
+ * @param {ReadonlyMap<string, LayerRaster>} layerRasters
+ * @param {Set<string>} hidden
+ * @returns {ReadonlyMap<string, LayerRaster>}
+ */
+function rastersExcept(layerRasters, hidden) {
+  const key = [...hidden].sort().join('\0');
+  let cache = RASTER_FILTERS.get(layerRasters);
+  if (!cache) {
+    cache = new Map();
+    RASTER_FILTERS.set(layerRasters, cache);
+  }
+  let filtered = cache.get(key);
+  if (!filtered) {
+    /** @type {Map<string, LayerRaster>} */
+    const next = new Map();
+    for (const [id, raster] of layerRasters) {
+      if (!hidden.has(id)) next.set(id, raster);
+    }
+    filtered = next;
+    cache.set(key, filtered);
+  }
+  return filtered;
+}
 
 /**
  * Cached final-opaque stack map and per-layer visible src/dst index pairs.

@@ -14,10 +14,10 @@ Issues: [C065 - Produce an exported, scored cut from a production plan with one 
 | `assemble` | Assembles the scene in its numbered draw order | `assembleScene`, `remasterScene` |
 | `project` | Creates the project and imports the narration WAV | `ProjectSession` |
 | `words` | Imports the plan's word timings, or transcribes the narration on this machine when the plan names none (`WHISPER_MODEL`, decision 0039) | `importNarrationWords`, `transcribeToFile` |
-| `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), with the plan's own values kept as written, and starts a closing scene with no words by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md). Writes `proposal.json` and prints it as a table. A phrase it cannot place, or a closing scene with no time left, is refused here, before any cue is set | `proposeTimings` |
+| `propose` | Proposes each scene's cue and each object's word by [decision 0047](../decisions/0047-propose-scene-cues-and-object-words-from-the-narration.md), as amended by [decision 0069](../decisions/0069-c097-start-rule-cue-before-word-wipe-layers-at-word.md), with the plan's own values kept as written, and starts a closing scene with no words by [decision 0048](../decisions/0048-start-a-closing-scene-with-no-words-by-rule.md). Writes `proposal.json` and prints it as a table. A phrase it cannot place, a cue that would not fall after the previous scene, or a closing scene with no time left, is refused here, before any cue is set | `proposeTimings` |
 | `cues` | Sets each scene's cue from the proposal, in plan order | `setSceneCue` |
 | `objects` | Sets each object's reveal from the plan and its word anchor from the proposal: the plan's objects in plan order, then the scene's other layers in draw order | `setObjectReveal`, `setObjectAnchor` |
-| `fit` | Runs the paced fit for each scene into the window before the next cue (the last scene runs to the narration's end). The finished picture holds with the pen off, and the change into the next scene is one 15-frame left-to-right wipe with the pen off ([decision 0064](../decisions/0064-wipe-between-scenes-and-hold.md)). A scene that would be refused as too dense finishes by tracing its longest contours, faster ([decision 0067](../decisions/0067-dense-scene-finish-trace-longest-faster.md)). A scene that still cannot finish its pen draws and leave that hold stops, by name. Produce does not add an in-scene wipe to buy the time | `fitSceneDrawWindow` |
+| `fit` | Runs the paced fit for each scene into the window from its cue to the next cue (the last scene runs to the narration's end). A scene the new cue rule placed is fitted with its cue on the opening word and the cue is then moved back, so the pen's first stroke lands on the word. The finished picture holds with the pen off, and the change into the next scene is one 15-frame left-to-right wipe with the pen off ([decision 0064](../decisions/0064-wipe-between-scenes-and-hold.md)). A scene that would be refused as too dense finishes by tracing its longest contours, faster ([decision 0067](../decisions/0067-dense-scene-finish-trace-longest-faster.md)). A scene that still cannot finish its pen draws and leave that hold stops, by name. Produce does not add an in-scene wipe to buy the time | `fitSceneDrawWindow` |
 | `freeze`, `export` | Freezes the project and exports the narrated 1080p MP4 | `freeze`, `exportSnapshot` |
 | `scene-starts`, `report` | Writes `scenes.json` from the project's cues and the plan's character layers, then runs the motion report | `runMotionReport` |
 
@@ -59,7 +59,7 @@ The plan is JSON, checked in full before anything runs. A field the schema does 
 | `words` | Optional. A word-timings file whose `narrationSha256` matches the WAV. A re-run uses it instead of transcribing again |
 | `hand` | Optional. The hand art the pen draws with |
 | `scenes[].id` | The three-digit scene number, in the order the scenes play |
-| `scenes[].phrase` | The scene's opening words, typed from the script (at least 3). The command finds them in the narration and places the cue by decision 0047 (see below). `null` on the last scene marks a closing scene with no words of its own, which starts where the narration's last spoken word ends (decision 0048, see below) |
+| `scenes[].phrase` | The scene's opening words, typed from the script (at least 3). The command finds them in the narration and places the cue by decisions 0047 and 0069 (see below). `null` on the last scene marks a closing scene with no words of its own, which starts where the narration's last spoken word ends (decision 0048, see below) |
 | `scenes[].cueWord` | The scene starts at this narration word's start (an index into the project's words, `[MUSIC]` markers included; a marker is refused) |
 | `scenes[].cueTicks` | The scene starts at this tick, **set by hand**. The command's output and `run-log.json` mark every such cue, so a reader can see which timings did not come from the narration |
 | `scenes[].objects` | Per layer, by its name: `word` (the anchor word index, as `anchor-object.mjs` uses it, or `null` to keep the object untied to any word), `reveal` (`draw`, `wipe`, `fade` or `pop`, with a `direction` for a wipe) and `character` (true for the character's parts) |
@@ -78,14 +78,14 @@ Inside a scene, a layer the plan left on the pen is drawn by the hand. Produce d
   - a contour that leaves the pen appears when its layer finishes, at one line weight (decision 0063). It takes no pen time;
   - the fit step's entry in `run-log.json` gives, for each scene so treated, the contours off the pen, the contours on it and the share of contour length still traced. The dense finish applies only to a scene with no plan reveal of its own and no anchored reveal. Other scenes are fitted as before.
 - **When it still will not fit.** If even each layer's longest contour at 11,400 px/s does not fit, produce stops and names the scene. It does not wipe a layer inside the scene to buy the hold.
-- **A layer the pen cannot draw.** If path proposal refuses it (`input.no-line-art`, `input.not-line-art` or `input.too-complex`) and the plan did not set a wipe, fade or pop, the layer is not given its own wipe. It is visible from the start of its scene, so the scene-change wipe carries it in while the pen draws the other layers. The paths step lists it as `sceneWipeLayers`. A plan wipe, fade or pop is unchanged (decision 0060).
+- **A layer the pen cannot draw.** If path proposal refuses it (`input.no-line-art`, `input.not-line-art` or `input.too-complex`) and the plan did not set a wipe, fade or pop, the layer is not given its own wipe, fade or pop, and no new reveal mode is added. The paths step lists it as `sceneWipeLayers`. In a scene after the first that the 21-frame rule cued, the layer stays off screen until the opening word and then appears at once (`visibleFromTicks` on its object cue; omitted when the layer shows from the first frame). The first scene, and a scene whose cue the plan set with `cueWord` or `cueTicks`, keeps the layer visible from the first frame, so the scene-change wipe carries it in. A plan wipe, fade or pop is unchanged (decision 0060).
 
 ## Proposed cues and object words (decision 0047)
 
 A plan only has to give each scene's opening phrase. The `propose` step, after the words are imported and before anything is set:
 
 1. **Finds each phrase** in the narration words, in plan order. Words and phrase are compared lower case with everything but letters, digits and apostrophes removed, and `[MUSIC]` markers are skipped. A phrase of *n* words matches where its first word is exact and at least ⌈2*n*/3⌉ of its words are in place, so a transcription error or two still lands on the real first word. Each scene searches after the previous scene's opening word, and the earliest match wins.
-2. **Places the cue.** The first scene starts at 0. A later scene starts 15 frames (0.5 s) before its opening word, but never before the previous spoken word ends, rounded down to a whole frame.
+2. **Places the cue.** The first scene starts at 0. A later scene starts 21 frames before its opening word (the 15-frame wipe plus the 6-frame lift, decision 0069), rounded down to a whole frame. It is not pulled forward to the previous spoken word's end. If that cue would land at or before the previous scene's cue, the proposal stops and names the scene, and nothing is exported.
 3. **Ties every object without a `word`** to the scene's opening word, wipes, fades and pops included. The single pen then draws them in draw order, so each one after the first is a pen wait (decision 0045).
 
 The opening word is the phrase's first word, or the plan's `cueWord`, or for a `cueTicks` scene the first spoken word that starts at or after the cue. A `cueTicks` scene with no spoken word after its cue leaves its objects untied.
@@ -99,14 +99,14 @@ The opening word is the phrase's first word, or the plan's `cueWord`, or for a `
 
 The refusal names the scene and lists the three best-scoring positions by word index and text, with how many words were in place. Every refused phrase in the plan is reported in one run.
 
-`proposal.json` is the same bytes for the same plan and words. Per scene it records the cue (`ticks`, `frame`, `set`, `step`: `first-scene`, `lead`, `previous-end`, `after-narration`, `cueWord` or `cueTicks`, `setByHand`, and for a rule cue the opening word's start and the previous word's end; a closing scene has only the previous word's end), the matched phrase with its word indexes, the opening word, and each object in draw order with its word, text, start frame and `set`. The command prints it like this:
+`proposal.json` is schema 2 (`cueRule` `0069`) and the same bytes for the same plan and words. Per scene it records the cue (`ticks`, `frame`, `set`, `step`: `first-scene`, `lead`, `after-narration`, `cueWord` or `cueTicks`, `setByHand`, and for a rule cue the opening word's start and the previous word's end; a closing scene has only the previous word's end), the matched phrase with its word indexes, the opening word, and each object in draw order with its word, text, start frame and `set`. A proposed cue no longer uses the step `previous-end`. The command prints it like this:
 
 ```
 Proposed cues and object words (decision 0047; values in the plan win):
-  scene  cue frame  cue set by                               opening word            phrase        objects by the rule
-  003    0          rule: first scene, at 0                  1 "The" (frame 142.8)   5 of 5 words  8 on word 1
-  004    402        rule: 15 frames before the opening word  17 "So" (frame 417.6)   6 of 6 words  8 on word 17
-  005    738        rule: 15 frames before the opening word  41 "The" (frame 753.6)  5 of 5 words  10 on word 41
+  scene  cue frame  cue set by                                              opening word            phrase        objects by the rule
+  003    0          rule: first scene, at 0                                 1 "The" (frame 142.8)   5 of 5 words  8 on word 1
+  004    396        rule: 21 frames before the opening word (decision 0069)  17 "So" (frame 417.6)   6 of 6 words  8 on word 17
+  005    732        rule: 21 frames before the opening word (decision 0069)  41 "The" (frame 753.6)  5 of 5 words  10 on word 41
 ```
 
 A line under the table lists, per scene, the objects whose word the plan set.
@@ -126,7 +126,7 @@ A video can end on a scene that has no narration of its own, such as Week 1's sc
 
 The scene is then fitted like any last scene, into the window from its cue to the narration's end. The motion report grades it like any scene with no word anchors: the Wave 3 pacing rows gate, because decision 0045's report-only rows apply only to anchored scenes.
 
-With the full Week 1 words (C063), phrases for 001–006 and `"phrase": null` for 007 give cues 0 / 402 / 738 / 1095 / 1415 / 1686 / 1899, none set by hand.
+With the full Week 1 words (C063), phrases for 001–006 and `"phrase": null` for 007 give cues 0 / 396 / 732 / 1089 / 1409 / 1680 / 1899, none set by hand. Scenes 002–006 are 21 frames before the opening word. Cue E had placed those six frames later (0 / 402 / 738 / 1095 / 1415 / 1686), and 007 is unchanged because a closing scene still starts where the last spoken word ends.
 
 ## Output folder
 
@@ -142,6 +142,8 @@ The folder must be new or empty. It defaults to `<plan folder>/<id>`.
 | `<id>.mp4` | The narrated export |
 | `scenes.json` | Scene starts and character layers for the report |
 | `report/` | The motion report |
+
+The fit step of `run-log.json` records, per scene, the cue, the rule step that set it, the window, and `heldUntilWord` (the scene-wipe layers held until the opening word; empty when none are held).
 
 The same plan and inputs give byte-identical `proposal.json`, `project.json`, `scenes.json` and `motion-report.json`. The run log's wall-clock fields differ by run.
 

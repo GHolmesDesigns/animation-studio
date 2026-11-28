@@ -135,6 +135,26 @@ export function timelineRevealsFromCues(objectCues) {
 
 /**
  * Attach reveal spans to a timeline. Draw-only cues yield an empty list.
+ * @param {ReadonlyArray<{ layerId: string, visibleFromTicks?: number | null }>} objectCues
+ * @returns {ReadonlyArray<{ layerId: string, ticks: number }>}
+ */
+function timelineAppearsFromCues(objectCues) {
+  /** @type {Array<{ layerId: string, ticks: number }>} */
+  const appears = [];
+  for (const cue of objectCues) {
+    const at = cue.visibleFromTicks;
+    if (Number.isInteger(at) && /** @type {number} */ (at) > 0) {
+      appears.push({ layerId: cue.layerId, ticks: /** @type {number} */ (at) });
+    }
+  }
+  return Object.freeze(appears);
+}
+
+/**
+ * Attach reveal spans to a timeline. Draw-only cues yield an empty reveal list.
+ * A pathless layer held until a tick (decision 0069) is listed on `appears`
+ * and is not a reveal. An empty hold list is omitted so older timelines stay
+ * the same shape.
  * @template {import('../scene/timeline.js').Timeline} T
  * @param {T} timeline
  * @param {ReadonlyArray<{
@@ -142,13 +162,24 @@ export function timelineRevealsFromCues(objectCues) {
  *   cueTicks: number,
  *   reveal?: ObjectReveal,
  *   anchor?: { wordIndex: number } | null,
+ *   visibleFromTicks?: number | null,
  * }>} objectCues
  * @returns {T & { reveals: ReadonlyArray<TimelineReveal> }}
  */
 export function withTimelineReveals(timeline, objectCues) {
+  const reveals = timelineRevealsFromCues(objectCues);
+  const appears = timelineAppearsFromCues(objectCues);
+  if (appears.length === 0) {
+    if (timeline.appears === undefined) {
+      return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({ ...timeline, reveals });
+    }
+    const { appears: _drop, ...rest } = timeline;
+    return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({ ...rest, reveals });
+  }
   return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({
     ...timeline,
-    reveals: timelineRevealsFromCues(objectCues),
+    reveals,
+    appears,
   });
 }
 
@@ -304,12 +335,14 @@ export function fadeCoverage(elapsed, duration) {
  *   drawDurationTicks?: number | null,
  *   reveal?: ObjectReveal,
  *   anchor?: { wordIndex: number } | null,
+ *   visibleFromTicks?: number | null,
  * }} cue
  */
 export function cloneObjectCue(cue) {
   const reveal = cue.reveal ? { ...cue.reveal } : defaultObjectReveal();
   const wordIndex = cue.anchor?.wordIndex;
-  return {
+  /** @type {import('./project-schema.js').ObjectCue} */
+  const cloned = {
     layerId: cue.layerId,
     cueTicks: cue.cueTicks,
     drawDurationTicks: cue.drawDurationTicks ?? null,
@@ -320,4 +353,9 @@ export function cloneObjectCue(cue) {
     },
     anchor: Number.isInteger(wordIndex) ? { wordIndex: /** @type {number} */ (wordIndex) } : null,
   };
+  // Omitted when unset, so a project that holds nothing stays byte-identical.
+  if (Number.isInteger(cue.visibleFromTicks) && /** @type {number} */ (cue.visibleFromTicks) > 0) {
+    cloned.visibleFromTicks = /** @type {number} */ (cue.visibleFromTicks);
+  }
+  return cloned;
 }

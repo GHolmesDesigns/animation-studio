@@ -43,6 +43,7 @@ const TICKS_PER_FRAME = 20;
  *   drawDurationTicks: number | null,
  *   reveal: ObjectReveal,
  *   anchor: ObjectAnchor,
+ *   visibleFromTicks?: number,
  * }} ObjectCue
  * @typedef {{
  *   file: string,
@@ -323,6 +324,12 @@ function validateSceneCues(scene, at, schemaVersion, narrationWords, fail) {
     }
     if (schemaVersion >= 6) {
       validateObjectAnchor(cue, cueAt, narrationWords, fail);
+    }
+    if (Object.prototype.hasOwnProperty.call(cue, 'visibleFromTicks')) {
+      if (!Number.isInteger(cue.visibleFromTicks) || /** @type {number} */ (cue.visibleFromTicks) <= 0
+        || /** @type {number} */ (cue.visibleFromTicks) % TICKS_PER_FRAME !== 0) {
+        fail('cue.invalid', `${cueAt}/visibleFromTicks`, 'visibleFromTicks must be a positive multiple of one frame, and is omitted when the layer shows from the scene start.');
+      }
     }
   });
 }

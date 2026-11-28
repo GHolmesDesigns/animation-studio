@@ -9,12 +9,15 @@
 // records every step's wall-clock and every input's SHA-256.
 //
 // A scene given only its opening `phrase` gets its cue, and every object
-// without a `word` gets its word, by decision 0047. The proposal is written to
-// proposal.json and printed as a table before anything is set; a cueWord,
-// cueTicks or word in the plan is used as written. A scene cue given as
-// cueTicks is set by hand, not from the narration, and is marked so in the
-// output and the run log. A last scene with "phrase": null has no words of its
-// own and starts where the narration's last spoken word ends (decision 0048).
+// without a `word` gets its word, by decision 0047 as amended by decision 0069.
+// A scene after the first is cued 21 frames before its opening word. The
+// proposal is written to proposal.json and printed as a table before anything
+// is set; a cueWord, cueTicks or word in the plan is used as written. A scene
+// cue given as cueTicks is set by hand, not from the narration, and is marked
+// so in the output and the run log. A last scene with "phrase": null has no
+// words of its own and starts where the narration's last spoken word ends
+// (decision 0048). A cue that would not fall after the previous scene's cue
+// stops the proposal, and nothing is exported.
 //
 // Word timings come from the plan's `words` file when it names one, otherwise
 // the narration is transcribed on this machine (WHISPER_MODEL, decision 0039).
@@ -22,8 +25,10 @@
 // A layer the plan sets to wipe, fade or pop is not path-traced (C089 /
 // decision 0060). It stays in the handoff and the assembled scene; the reveal
 // paints the layer PNG with no pen strokes. A layer the pen cannot draw, and
-// that the plan left on the pen, is not given an in-scene wipe: it rides the
-// scene-change wipe (decision 0064).
+// that the plan left on the pen, is not given an in-scene wipe, fade or pop
+// (decision 0064). In a scene the 21-frame rule cues, that layer stays off
+// until the opening word and then appears at once. The first scene, and a
+// scene whose cue the plan set, keeps it visible from the first frame.
 //
 // Usage:
 //   node scripts/produce.mjs <plan.json> [--out <new-or-empty-folder>]
