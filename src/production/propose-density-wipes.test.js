@@ -287,8 +287,9 @@ test('produce fit recovery: propose, apply, record proposal.json, then fit succe
     /** @type {import('./propose.js').Proposal} */
     const proposal = {
       kind: 'animation-studio.produce-proposal',
-      schemaVersion: 1,
+      schemaVersion: 2,
       decision: '0047',
+      cueRule: '0069',
       planId: 'dense_cut',
       wordsSha256: null,
       scenes: [{

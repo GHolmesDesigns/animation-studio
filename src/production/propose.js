@@ -51,8 +51,9 @@ import { isMarker, matchPhrase, PHRASE_MIN_WORDS, phraseTokens, spokenWords } fr
  * }} ProposedScene
  * @typedef {{
  *   kind: 'animation-studio.produce-proposal',
- *   schemaVersion: 1,
+ *   schemaVersion: 2,
  *   decision: '0047',
+ *   cueRule: '0069',
  *   planId: string,
  *   wordsSha256: string | null,
  *   scenes: ProposedScene[],
@@ -60,9 +61,13 @@ import { isMarker, matchPhrase, PHRASE_MIN_WORDS, phraseTokens, spokenWords } fr
  * @typedef {{ id: string, name: string }} LayerRef
  */
 
-/** A later scene starts this many frames (0.5 s) before its opening word. */
-export const CUE_LEAD_FRAMES = 15;
-export const PROPOSAL_SCHEMA_VERSION = 1;
+/**
+ * A later scene starts this many frames before its opening word (decision 0069):
+ * the 15-frame scene wipe plus the 6-frame pen lift, so the pen's first stroke
+ * lands on the word. Cue E's 15-frame lead is no longer used for a proposed cue.
+ */
+export const CUE_LEAD_FRAMES = 21;
+export const PROPOSAL_SCHEMA_VERSION = 2;
 export { PHRASE_MIN_WORDS };
 
 /** @param {number} ticks */
@@ -92,8 +97,9 @@ export function layersInDrawOrder(scene) {
 }
 
 /**
- * Cue E: 15 frames before the opening word, never before the end of the last
- * spoken word before it, rounded down to a whole frame.
+ * Decision 0069: CUE_LEAD_FRAMES before the opening word, rounded down to a
+ * whole frame. The previous spoken word's end is recorded and is not a floor.
+ * The caller refuses the cue when it would not fall after the previous scene.
  * @param {ReadonlyArray<NarrationWord>} words
  * @param {ReadonlyArray<import('./phrase.js').SpokenWord>} spoken
  * @param {number} opening
@@ -103,12 +109,11 @@ function leadCue(words, spoken, opening) {
   const openingStartFrame = frameOf(words[opening].startTicks);
   const previous = spoken.filter((w) => w.index < opening).at(-1);
   const previousEndFrame = previous === undefined ? 0 : frameOf(words[previous.index].endTicks);
-  const lead = openingStartFrame - CUE_LEAD_FRAMES;
-  const frame = Math.floor(Math.max(previousEndFrame, lead));
+  const frame = Math.floor(openingStartFrame - CUE_LEAD_FRAMES);
   return {
     ticks: frame * TICKS_PER_FRAME,
     set: 'rule',
-    step: previousEndFrame > lead ? 'previous-end' : 'lead',
+    step: 'lead',
     openingStartFrame,
     previousEndFrame,
   };
@@ -150,10 +155,12 @@ function phraseError(scene, path, match, of, after) {
 }
 
 /**
- * Propose each scene's cue and each object's word by decision 0047:
+ * Propose each scene's cue and each object's word by decisions 0047 and 0069:
  * 1. a `phrase` is matched after the previous scene's opening word;
- * 2. the first scene starts at tick 0, a later one 15 frames before its opening
- *    word but never before the previous spoken word ends;
+ * 2. the first scene starts at tick 0, a later one 21 frames before its opening
+ *    word (decision 0069). A cue that would not fall after the previous scene's
+ *    cue is refused. Cue E's "never before the previous spoken word ends" is
+ *    not applied;
  * 3. every object without a `word` in the plan takes the scene's opening word.
  * A last scene with `phrase: null` has no words of its own: it starts where the
  * narration's last spoken word ends, and its objects are untied (decision 0048).
@@ -231,6 +238,21 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
       cue = { ticks, set: 'plan', step: 'cueTicks' };
     }
 
+    if (s.phrase !== undefined && s.phrase !== null && i > 0) {
+      const previous = proposed.at(-1);
+      if (cue.ticks < 0 || (previous !== undefined && cue.ticks <= previous.cue.ticks)) {
+        const afterCue = previous === undefined
+          ? 'frame 0'
+          : `scene ${previous.id}'s cue (frame ${previous.cue.frame})`;
+        errors.push({
+          code: 'cue.not-after-previous',
+          path: `${at}/phrase`,
+          message: `Scene ${s.id} would start at frame ${frameOf(cue.ticks)}, ${CUE_LEAD_FRAMES} frames before its opening word. That is not after ${afterCue}, so it is refused (decision 0069).`,
+        });
+        return;
+      }
+    }
+
     searchAfter = opening ?? words.length - 1;
     after = opening === null
       ? `scene ${s.id}'s cue (no spoken word follows it)`
@@ -278,6 +300,7 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
       kind: 'animation-studio.produce-proposal',
       schemaVersion: PROPOSAL_SCHEMA_VERSION,
       decision: '0047',
+      cueRule: '0069',
       planId: plan.id,
       wordsSha256,
       scenes: proposed,
@@ -291,7 +314,7 @@ const f1 = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 /** @type {Record<CueStep, string>} */
 const CUE_SET_BY = {
   'first-scene': 'rule: first scene, at 0',
-  lead: `rule: ${CUE_LEAD_FRAMES} frames before the opening word`,
+  lead: `rule: ${CUE_LEAD_FRAMES} frames before the opening word (decision 0069)`,
   'previous-end': 'rule: where the previous spoken word ends',
   'after-narration': 'rule: after the last spoken word (no words)',
   cueWord: 'plan: cueWord',
