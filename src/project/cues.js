@@ -484,6 +484,82 @@ export function setObjectCue(project, sceneId, layerId, cueTicks) {
 }
 
 /**
+ * Hold a pathless draw layer off screen until `visibleFromTicks`, then show it
+ * at once (decision 0069). This is not a wipe, fade or pop, and it does not
+ * add a reveal mode. `null` or 0 clears the hold. Stroke timing is left as it is.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {number | null} visibleFromTicks
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
+ */
+export function setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks) {
+  const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
+  if (index < 0) {
+    return {
+      ok: false,
+      errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }],
+    };
+  }
+  const entry = project.scenes[index];
+  if (!entry.scene.layers.some((l) => l.id === layerId)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'cue.unknown-object',
+        path: '/objectCues',
+        message: `Scene "${sceneId}" has no object "${layerId}".`,
+      }],
+    };
+  }
+  if (visibleFromTicks !== null && !isFrameAligned(visibleFromTicks)) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'cue.invalid',
+        path: '/objectCues',
+        message: 'visibleFromTicks must be a non-negative multiple of one frame (20 ticks). The timing was left unchanged.',
+      }],
+    };
+  }
+  const existing = entry.objectCues.find((c) => c.layerId === layerId);
+  if (existing && isNonPenReveal(existing.reveal ?? defaultObjectReveal())) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'reveal.not-draw',
+        path: '/objectCues',
+        message: `Object "${layerId}" uses a ${existing.reveal.mode}. Holding it back would need that reveal, which this does not add. The timing was left unchanged.`,
+      }],
+    };
+  }
+  const hold = visibleFromTicks === null || visibleFromTicks === 0 ? null : visibleFromTicks;
+  if (hold !== null && hold >= entry.timeline.durationTicks) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'cue.invalid',
+        path: '/objectCues',
+        message: `Object "${layerId}" would first show at tick ${hold}, at or after this scene ends (${entry.timeline.durationTicks} ticks), so the final frame would miss it. No wipe, fade or pop was added. The timing was left unchanged.`,
+      }],
+    };
+  }
+  const objectCues = existing
+    ? entry.objectCues.map((c) => cloneObjectCue(c.layerId === layerId ? { ...c, visibleFromTicks: hold } : c))
+    : [...entry.objectCues.map((c) => cloneObjectCue(c)), cloneObjectCue({
+      layerId,
+      cueTicks: 0,
+      drawDurationTicks: null,
+      reveal: defaultObjectReveal(),
+      anchor: null,
+      visibleFromTicks: hold,
+    })];
+  const timeline = withTimelineReveals(entry.timeline, objectCues);
+  const scenes = project.scenes.map((s, i) => (i === index ? { ...s, objectCues, timeline } : s));
+  return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/**
  * Give one object a draw duration. Other objects keep their timing.
  * A duration that cannot give every stroke and lift one frame is refused.
  * @param {Project} project
@@ -2784,6 +2860,9 @@ export function delayScenePlayback(project, sceneId, delayTicks, durationTicks) 
   const objectCues = entry.objectCues.map((cue) => cloneObjectCue({
     ...cue,
     cueTicks: cue.cueTicks + delayTicks,
+    visibleFromTicks: Number.isInteger(cue.visibleFromTicks)
+      ? /** @type {number} */ (cue.visibleFromTicks) + delayTicks
+      : null,
   }));
   const strokes = entry.timeline.strokes.map((stroke) => ({
     ...stroke,

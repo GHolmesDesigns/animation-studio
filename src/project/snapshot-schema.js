@@ -412,6 +412,12 @@ function validateCues(scene, at, fail) {
         fail('anchor.invalid', `${cueAt}/anchor`, 'anchor must be null or { wordIndex } with a non-negative integer.');
       }
     }
+    if (Object.prototype.hasOwnProperty.call(cue, 'visibleFromTicks')) {
+      if (!Number.isInteger(cue.visibleFromTicks) || /** @type {number} */ (cue.visibleFromTicks) <= 0
+        || /** @type {number} */ (cue.visibleFromTicks) % TICKS_PER_FRAME !== 0) {
+        fail('cue.invalid', `${cueAt}/visibleFromTicks`, 'visibleFromTicks must be a positive multiple of one frame, and is omitted when the layer shows from the scene start.');
+      }
+    }
   });
 }
 

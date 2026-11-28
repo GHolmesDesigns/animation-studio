@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import {
   delayScenePlayback, fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
-  setSceneCue, setSceneHold,
+  setObjectVisibleFrom, setSceneCue, setSceneHold,
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
@@ -174,6 +174,17 @@ export class ProjectSession {
    */
   setObjectCue(sceneId, layerId, cueTicks) {
     return this.#editProject((project) => setObjectCue(project, sceneId, layerId, cueTicks));
+  }
+
+  /**
+   * Hold a pathless draw layer until `visibleFromTicks`. Null clears the hold.
+   * Not a reveal mode.
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {number | null} visibleFromTicks
+   */
+  setObjectVisibleFrom(sceneId, layerId, visibleFromTicks) {
+    return this.#editProject((project) => setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks));
   }
 
   /**
