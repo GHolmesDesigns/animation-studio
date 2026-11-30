@@ -25,18 +25,27 @@ export function countInkPixels(rgb, handMask, width, height) {
  * Coverage curve as share of the scene's fullest unmasked ink frame.
  * When `handFree` is provided, the denominator is the max ink among frames
  * with no hand (the card's "fullest frame without a hand").
+ * Frames in an incoming scene wipe (decision 0064) set neither the fullest
+ * frame nor the start or end of drawing (C100).
  * @param {ReadonlyArray<number>} inkPerFrame
  * @param {ReadonlyArray<boolean>} [handFree] true when that frame has no hand
+ * @param {{ excludeLeadingFrames?: number }} [options]
  * @returns {number[]}
  */
-export function coverageCurve(inkPerFrame, handFree) {
+export function coverageCurve(inkPerFrame, handFree, options = {}) {
+  const exclude = Math.max(0, Math.min(
+    options.excludeLeadingFrames ?? 0,
+    inkPerFrame.length,
+  ));
   let max = 0;
-  for (let i = 0; i < inkPerFrame.length; i += 1) {
+  for (let i = exclude; i < inkPerFrame.length; i += 1) {
     if (handFree && !handFree[i]) continue;
     if (inkPerFrame[i] > max) max = inkPerFrame[i];
   }
   if (max <= 0) {
-    for (const v of inkPerFrame) if (v > max) max = v;
+    for (let i = exclude; i < inkPerFrame.length; i += 1) {
+      if (inkPerFrame[i] > max) max = inkPerFrame[i];
+    }
   }
   if (max <= 0) return inkPerFrame.map(() => 0);
   return inkPerFrame.map((v) => v / max);
@@ -44,6 +53,7 @@ export function coverageCurve(inkPerFrame, handFree) {
 
 /**
  * @param {ReadonlyArray<number>} coverage 0–1 per scene frame
+ * @param {{ excludeLeadingFrames?: number }} [options]
  * @returns {{
  *   drawStartFrame: number,
  *   drawEndFrame: number,
@@ -57,8 +67,9 @@ export function coverageCurve(inkPerFrame, handFree) {
  *   stallEndFrame: number | null,
  * }}
  */
-export function summarizeCoverage(coverage) {
+export function summarizeCoverage(coverage, options = {}) {
   const n = coverage.length;
+  const exclude = Math.max(0, Math.min(options.excludeLeadingFrames ?? 0, n));
   if (n === 0) {
     return {
       drawStartFrame: 0,
@@ -74,7 +85,7 @@ export function summarizeCoverage(coverage) {
     };
   }
 
-  let drawStart = 0;
+  let drawStart = exclude;
   while (drawStart < n && coverage[drawStart] < DRAW_COVERAGE_START) drawStart += 1;
   let drawEnd = drawStart;
   while (drawEnd < n && coverage[drawEnd] < DRAW_COVERAGE_END) drawEnd += 1;

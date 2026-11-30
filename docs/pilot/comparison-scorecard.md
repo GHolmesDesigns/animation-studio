@@ -2839,3 +2839,66 @@ Paths are under `Documents/Animation Studio/pilot-eval-c099/`. SHA-256.
 - **How the cut looks in motion,** including the earlier wipe and the held logos. Nobody has watched it for this record.
 - **Whether Bulb & Board would accept it.**
 - **Median hand height in 002, 004, 006 and 008,** which the report does not measure.
+
+## Wave 8 measure after wipe (C100) — **Fail (2026-11-30)**
+
+Card: [C100 - Measure each scene's drawing after its incoming wipe](https://github.com/GHolmesDesigns/animation-studio/issues/210). Decision record: [`0071-measure-drawing-after-scene-wipe.md`](../decisions/0071-measure-drawing-after-scene-wipe.md). It cites decisions [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md), [0045](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md), [0064](../decisions/0064-wipe-between-scenes-and-hold.md) and [0070](../decisions/0070-c099-brightwell-word-cue-result.md), and edits none of them. Decision 0070's Pass was graded by the earlier report. C099's scorecard section above is not rewritten.
+
+**Result: Fail.** The motion report no longer treats the incoming scene wipe as the scene's own drawing. On C099's unchanged cut, scenes 002, 004, 006 and 008 now report a drawing share, hand on screen and median hand height. Scene 008's median hand height is 69.4%, outside the 43–66% band. No threshold was changed.
+
+### The re-grade
+
+`scripts/motion-report.mjs` twice on `pilot-eval-c099/run1/brightwell_full.mp4` with `--whole-video --reference`, into `Documents/Animation Studio/pilot-eval-c100/report-{1,2}/`. The MP4, project, scenes and stills were only read. No new export.
+
+### Values that moved (C099 report → fixed report)
+
+| Scene | Drawing share | Hand on screen | Median hand height | Hold (s) | Stall (s) | Speed source / p50 / p90 |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| 001 | 80.7% → 80.7% | 95.6% → 95.6% | 46.7% Pass → 46.7% Pass | 1.03 → 1.03 | 0.13 → 0.13 | handCentroid unchanged |
+| 002 | 0.0% → 72.3% | 0.0% → 99.0% | — → 51.8% Pass | 4.67 → 0.70 | 0.00 → 0.07 | penTip → handCentroid 2,829 / 5,883 |
+| 003 | 87.7% → 75.4% | 84.3% → 98.0% | 45.6% Pass → 45.6% Pass | 0.50 → 0.50 | 0.50 → 0.20 | handCentroid p50/p90 unchanged |
+| 004 | 0.0% → 74.8% | 0.0% → 99.0% | — → 51.9% Pass | 4.20 → 0.47 | 0.00 → 0.10 | penTip → handCentroid 3,092 / 5,737 |
+| 005 | 90.6% → 79.4% | 86.3% → 98.4% | 62.1% Pass → 62.1% Pass | 0.47 → 0.47 | 0.53 → 0.13 | handCentroid p50/p90 unchanged |
+| 006 | 0.0% → 81.2% | 0.0% → 96.4% | — → 48.3% Pass | 6.70 → 0.67 | 0.00 → 0.13 | penTip → handCentroid 3,663 / 5,795 |
+| 007 | 82.6% → 68.6% | 82.2% → 98.8% | 62.2% Pass → 62.2% Pass | 0.67 → 0.67 | 0.50 → 0.13 | handCentroid p50/p90 unchanged |
+| 008 | 0.0% → 74.6% | 0.0% → 100% | — → **69.4% Fail** | 4.17 → 0.47 | 0.00 → 0.10 | penTip → handCentroid 2,403 / 5,854 |
+
+**Failing graded row:** scene 008 median hand height 69.4% (band 43–66%).
+
+Unchanged: every object-start row, every pen wait, every jump count, every final-frame SSIM, whole-video checks, and every approved-cut reference measure.
+
+### Report repeatability
+
+The two passes are byte-identical in `motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json`. Only `run-stats.json` differs.
+
+### Evidence and hashes
+
+Paths under `Documents/Animation Studio/pilot-eval-c100/` (inputs under `pilot-eval-c099/`). SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `pilot-eval-c099/run1/brightwell_full.mp4` (unchanged) | `ABE6C497694EED748D1841B247EBA3811038ECA81934B70F15587AA65859E67E` |
+| `pilot-eval-c099/run1/project/project.json` (unchanged) | `4BF545C05D169043492CAFE12A45B54B8839EA6AC2D8FDAAE82BE3CF5A9E168C` |
+| `report-{1,2}/motion-report.json` | `25E8648886A13160A16EBD1D7BF8CB60A3531D587A7169A23FE1C99CC91A864A` |
+| `report-{1,2}/motion-report.md` | `47048F35ADD0DF9B60F5B2721E5DAED8A9C2B6ACF11D0553A4CF85AE977519A1` |
+| `contact-sheet.png` (both) | `FE2CB86D58D5F15E8C9C298176285CC0273C12522EA9ADC40024A8FEA739905B` |
+| `flagged-frames.png` (both) | `4C1C0506D919E1EA9CDC396C3A85A6FD57DCA1682E210B9D3D04149CD1A10497` |
+| `flagged-frames.json` (both) | `54402F37B144C0D0BAD0DDC4CB5A973EA1096C3611DDF0B1B8DA719E20969DBD` |
+| `report-1/run-stats.json` | `3A725FFB745F4CEEB7F2B4D3BCE2784CBD1A139D08A9BC76A881B347B42F47B2` |
+| `report-2/run-stats.json` | `F1544195E057BD1447A5B5AF194A68768D9EF9A890C8061C772C5C20648EDE04` |
+
+### Card #210 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| On C099's cut, scenes 002, 004, 006 and 008 report drawing share, hand on screen and median hand height above 0 / present | **Met** |
+| Two-scene fuller-outgoing case: drawing starts after the wipe; share matches the scene alone | **Met** (unit tests) |
+| No-wipe video and first scene unchanged byte for byte vs prior fixtures | **Met** |
+| Object starts, pen waits, SSIM, jumps and whole-video on C099 unchanged | **Met** |
+| Approved cut reference measures unchanged | **Met** |
+| Record names every moved row with both values and Pass or Fail | **Met.** Fail: 008 hand height |
+| No Brightwell art, audio or video committed | **Met** |
+
+### Not verified
+
+- How the cut looks in motion, and whether Bulb & Board would accept it.

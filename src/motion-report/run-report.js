@@ -16,6 +16,7 @@ import { frameStillSsim, scaleRgbNearest } from './ssim.js';
 import { analyzeProjectScene, analyzeSceneTimeline } from './timeline-metrics.js';
 import { FPS, HAND_MASK_MARGIN_PX } from './targets.js';
 import { analyzeFrame, handHeightByObject, summarizeSceneVideo } from './video-metrics.js';
+import { incomingWipeFramesForScene } from './scene-wipe.js';
 import { SceneSession } from '../scene/session.js';
 import { loadSceneObjectAssets } from './load-object-assets.js';
 import {
@@ -447,11 +448,16 @@ export async function runMotionReport(input) {
   /** @type {object[]} */
   const sceneReports = [];
 
-  for (const scene of windows.scenes) {
+  for (let sceneIndex = 0; sceneIndex < windows.scenes.length; sceneIndex += 1) {
+    const scene = windows.scenes[sceneIndex];
     const bucket = /** @type {{ ink: number[], hands: import('./video-metrics.js').HandFrame[], lastRgb: Buffer | null }} */ (
       buckets.get(scene.id)
     );
-    const video = summarizeSceneVideo(bucket.ink, bucket.hands, ANALYSIS_WIDTH, analysisHeight);
+    // Export wipes the first 15 frames of every scene after the first
+    // (decision 0064). Exclude those from fullest-frame and drawing span (C100).
+    const video = summarizeSceneVideo(bucket.ink, bucket.hands, ANALYSIS_WIDTH, analysisHeight, {
+      incomingWipeFrames: incomingWipeFramesForScene(sceneIndex, windows.scenes.length),
+    });
     const timeline = timelineByScene.get(scene.id) ?? null;
 
     let finalSsim = null;

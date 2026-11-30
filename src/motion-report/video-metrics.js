@@ -143,11 +143,16 @@ export function handHeightByObject(hands, windows, objects) {
  * @param {ReadonlyArray<HandFrame>} hands
  * @param {number} width
  * @param {number} height
+ * @param {{ incomingWipeFrames?: number }} [options]
+ *   `incomingWipeFrames` is the export's scene-wipe length for this scene
+ *   (decision 0064). Those frames set neither the fullest frame nor drawing
+ *   start/end (C100). Omit or 0 for the first scene and for a video with no wipe.
  */
-export function summarizeSceneVideo(inkPerFrame, hands, width, height) {
+export function summarizeSceneVideo(inkPerFrame, hands, width, height, options = {}) {
+  const excludeLeadingFrames = Math.max(0, options.incomingWipeFrames ?? 0);
   const handFree = hands.map((h) => !h.hasHand);
-  const coverage = coverageCurve(inkPerFrame, handFree);
-  const ink = summarizeCoverage(coverage);
+  const coverage = coverageCurve(inkPerFrame, handFree, { excludeLeadingFrames });
+  const ink = summarizeCoverage(coverage, { excludeLeadingFrames });
   const hand = summarizeHand(hands, ink.drawStartFrame, ink.drawEndFrame, height);
   return {
     frameCount: inkPerFrame.length,
