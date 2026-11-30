@@ -2663,3 +2663,179 @@ Their run folders are not on disk (only the card files `card-c065.md` and `card-
 - **How any option looks to a viewer,** and whether Bulb & Board would accept it.
 - **C065 and C067 byte-identity.** Not on disk.
 - **MP4 repeatability.** Each export ran once.
+
+## Wave 8 Brightwell re-run (C099) — **Pass (2026-11-30)**
+
+Card: [C099 - Produce Brightwell again under the word cue and record its result](https://github.com/GHolmesDesigns/animation-studio/issues/208). Decision record: [`0070-c099-brightwell-word-cue-result.md`](../decisions/0070-c099-brightwell-word-cue-result.md). It cites decisions [0041](../decisions/0041-c056-wave4-sync-conflict-policy.md), [0045](../decisions/0045-wave4-pen-waits-and-narration-pacing-reported.md), [0064](../decisions/0064-wipe-between-scenes-and-hold.md), [0067](../decisions/0067-dense-scene-finish-trace-longest-faster.md) and [0069](../decisions/0069-c097-start-rule-cue-before-word-wipe-layers-at-word.md), and changes none of them.
+
+**Result: Pass.** All 8 scenes fit and export at 1,173 frames, the narration's length. The whole-video checks pass and no graded row fails: 12 object starts pass, 18 are pen waits, none fail. Median hand height is graded in only four scenes: in 002, 004, 006 and 008 the report finds no hand (the 0% rows below). The approved cut is reference only.
+
+### The run
+
+`node scripts/produce.mjs <plan> --out <run folder>` from the repository at `bbd5730` (the commit that merged C098, and the base this card's branch was cut from). Folder: `Documents/Animation Studio/pilot-eval-c099/run1/`. Plan v3 was not edited, no cue was set by hand, and every project scene has 0 in-scene reveals. `proposal.json` records `cueRule` `0069`.
+
+| Run | Plan | Where it ended | Wall-clock |
+| --- | --- | --- | --- |
+| `run1/` | `production-plan-v3.json` | Fit and export for all 8 scenes, then **stopped** at the produce report step: `still.missing` (the known still-naming mismatch, exit 1). The report was run by hand on the export, twice | export 3.06 min, 8 fits 0.50 min |
+
+Every input matches its recorded value: plan v3 `E708F644…`, PSD `2D3BD9B7…`, narration WAV `4E160ED2…`, narration words `A0D485B9…`, hand `82224226…`, approved cut `B149F246…`, and each of the 8 report stills against the manifest. Intake was not run on its own again. The manifest is unchanged.
+
+`run1/project/project.json` (`4BF545C0…`) and `run1/brightwell_full.mp4` (`ABE6C497…`) are byte-identical to C098's ungraded smoke run. C098's folder was not reused.
+
+### Cues, windows and fit
+
+From `run1/proposal.json`, `run1/run-log.json` and the saved project. Cues are the ones decision 0069 predicted. Available pen time is the lesser of 80% of the window and the window less the pen lead and the 15-frame hold. "Traced" is the share of contour length the pen draws.
+
+| Scene | Cue (frame) | Window | Available pen time | Fit | Traced | Contours on the pen | Contours that appear instead | Layers held until the word | First pen stroke (timeline frame) | Opening word (frame) |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| 001 | 0 | 5.53 s | 4.43 s | dense finish | 79.9% | 54 | 73 | none | 2.1 | 2.1 |
+| 002 | 166 | 4.70 s | 3.50 s | dense finish | 91.8% | 55 | 20 | none | 187.8 | 187.8 |
+| 003 | 307 | 4.33 s | 3.13 s | dense finish | 62.4% | 28 | 107 | none | 328.2 | 328.2 |
+| 004 | 437 | 4.23 s | 3.03 s | dense finish | 58.9% | 39 | 101 | `41-logo` | 458.4 | 458.4 |
+| 005 | 564 | 5.33 s | 4.13 s | dense finish | 80.8% | 70 | 68 | `51-logo` | 585.6 | 585.6 |
+| 006 | 724 | 6.73 s | 5.39 s | dense finish | 88.5% | 75 | 65 | none | 745.5 | 745.5 |
+| 007 | 926 | 4.03 s | 2.83 s | fits, not touched | — | — | — | `71-logo` | 947.4 | 947.4 |
+| 008 | 1047 | 4.20 s | 3.36 s | dense finish | 76.9% | 50 | 39 | none | 1068.6 | 1068.6 |
+
+Each scene's first pen stroke starts on its opening word in the saved timeline. The report measures the first drawn object's first appearance 1 to 6 frames after the word (start rows below).
+
+### Scene rows
+
+| Scene | Speed p50 | Speed p90 | Jumps over 150 px | Median hand height (band 43–66%) | Final frame SSIM | Start rows | Pen waits | Result |
+| --- | ---: | ---: | ---: | --- | ---: | --- | ---: | --- |
+| 001 | 3,623 | 8,042 | 0 | 46.7% Pass | 0.9938 | 2 Pass | 2 | Pass |
+| 002 | 3,586 | 7,498 | 0 | — | 0.9945 | 1 Pass | 2 | Pass |
+| 003 | 5,064 | 10,750 | 0 | 45.6% Pass | 0.9917 | 1 Pass | 3 | Pass |
+| 004 | 3,548 | 6,419 | 0 | — | 0.9942 | 2 Pass | 2 | Pass |
+| 005 | 2,855 | 6,030 | 0 | 62.1% Pass | 0.9928 | 2 Pass | 2 | Pass |
+| 006 | 3,705 | 9,111 | 0 | — | 0.9982 | 1 Pass | 3 | Pass |
+| 007 | 2,781 | 5,505 | 0 | 62.2% Pass | 0.9942 | 2 Pass | 1 | Pass |
+| 008 | 2,719 | 4,890 | 0 | — | 0.9944 | 1 Pass | 3 | Pass |
+
+**Failing rows: none.**
+
+Drawing share, hold, stall and hand on screen are report only in a scene tied to words (decision 0045):
+
+| Scene | Drawing share | Hold (s) | Stall (s) | Hand on screen |
+| --- | ---: | ---: | ---: | ---: |
+| 001 | 80.7% | 1.03 | 0.13 | 95.6% |
+| 002 | 0.0% | 4.67 | 0.00 | 0.0% |
+| 003 | 87.7% | 0.50 | 0.50 | 84.3% |
+| 004 | 0.0% | 4.20 | 0.00 | 0.0% |
+| 005 | 90.6% | 0.47 | 0.53 | 86.3% |
+| 006 | 0.0% | 6.70 | 0.00 | 0.0% |
+| 007 | 82.6% | 0.67 | 0.50 | 82.2% |
+| 008 | 0.0% | 4.17 | 0.00 | 0.0% |
+
+**The 0% rows are still present** in 002, 004, 006 and 008: 0% drawing share, 0% hand on screen and no median hand height. C097 traced the cause to the report's coverage curve (the scorecard section "Wave 8 start rule options"). They are not fixed here. Scene 005's hold reads 0.47 s, one frame under 15 frames; it is report only and was not investigated.
+
+### Start rows
+
+The video start is the frame the report first sees the object. Pass is within 15 frames of the word (decision 0041). Drift is video minus word, in frames. A pen wait is listed and not graded (decision 0045).
+
+| Scene | Word frame | Objects: video start (drift) | Result |
+| --- | ---: | --- | --- |
+| 001 | 2 | `01-rain` 0 (−2) Pass; `02-roof-drain` 8 (+6) Pass; `03-house` 53 (+51) and `04-sidwalk-flowers` 97 (+95) waited | Pass |
+| 002 | 187 | `21-old-way` 193 (+6) Pass; `22-new-way` 240 (+53) and `23-flowers` 280 (+93) waited | Pass |
+| 003 | 328 | `31-logo` 329 (+1) Pass; `32-options` 336 (+8), `33-laptop` 370 (+42) and `34-items` 405 (+77) waited | Pass |
+| 004 | 458 | `42-truck` 460 (+2) Pass; `41-logo` 463 (+5) Pass; `43-install` 490 (+32) and `44-raining` 521 (+63) waited | Pass |
+| 005 | 585 | `51-logo` 585 (0) Pass; `52-house` 590 (+5) Pass; `53-tech` 635 (+50) and `54-services` 701 (+116) waited | Pass |
+| 006 | 745 | `61-savings` 747 (+2) Pass; `62-home` 790 (+45), `63-logo` 840 (+95) and `64-sidewalk` 847 (+102) waited | Pass |
+| 007 | 947 | `71-logo` 947 (0) Pass; `72-barrel` 950 (+3) Pass; `73-offer` 984 (+37) waited | Pass |
+| 008 | 1068 | `81-logo` 1069 (+1) Pass; `82-cta` 1110 (+42), `83-offer` 1145 (+77) and `84-url` 1157 (+89) waited | Pass |
+
+**Against the prediction.** Decision 0069 predicted cues 0, 166, 307, 437, 564, 724, 926 and 1047, every scene fitting, and 12 passes, 18 pen waits and no failure. All of these match. 0069 calls these "28 object rows"; plan v3's scenes hold 30 objects, and 12 + 18 is 30. 0069 is not edited.
+
+A pen wait is not graded however long it is. The longest here is 116 frames (3.9 s), `54-services` after its word.
+
+### Whole video
+
+| Check | Result |
+| --- | --- |
+| The first scene starts at frame 0 | Pass |
+| The video runs as long as the narration | Pass, 1,173 frames |
+| Every project scene is in the scene starts, and the reverse | Pass, 8 of 8 |
+| Every scene has its still | Pass |
+| Every final frame matches its still (SSIM ≥ 0.95) | Pass. Lowest is 003 at 0.9917 |
+
+### Reference columns (the approved cut)
+
+Reference only. They set no Pass or Fail. The report matched all 8 scenes. Reference starts and the voiceover offset are C093's. Production start in narration time is the cue frame divided by 30. Difference is production minus reference, in narration time.
+
+| Scene | Reference start | In narration time | C099 start | In narration time | Difference | Reference hand height | C099 hand height | Reference hold | C099 hold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 001 | frame 0 | −2.01 s | frame 0 | 0.00 s | +2.01 s | 50.3% | 46.7% | 1.40 s | 1.03 s |
+| 002 | frame 250 | 6.27 s | frame 166 | 5.53 s | −0.74 s | 37.5% | — | 1.60 s | 4.67 s |
+| 003 | frame 382 | 10.73 s | frame 307 | 10.23 s | −0.50 s | 40.3% | 45.6% | 2.37 s | 0.50 s |
+| 004 | frame 527 | 15.34 s | frame 437 | 14.57 s | −0.77 s | 48.2% | — | 1.30 s | 4.20 s |
+| 005 | frame 668 | 19.54 s | frame 564 | 18.80 s | −0.74 s | 49.2% | 62.1% | 1.93 s | 0.47 s |
+| 006 | frame 824 | 24.79 s | frame 724 | 24.13 s | −0.65 s | 48.2% | — | 2.97 s | 6.70 s |
+| 007 | frame 1033 | 31.45 s | frame 926 | 30.87 s | −0.59 s | 52.8% | 62.2% | 1.87 s | 0.67 s |
+| 008 | frame 1163 | 35.59 s | frame 1047 | 34.90 s | −0.69 s | 58.1% | — | 4.23 s | 4.17 s |
+
+### How it looks
+
+**The cut was not watched.** Twelve frames were extracted to `pilot-eval-c099/stills/` (`sheet.png` lays them out): for 004, 005 and 007, the cue frame, 10 frames later, 20 frames later and 21 frames later. They show the previous picture wiping away, a page with only the hand on the frame before the word, and `41-logo`, `51-logo` and `71-logo` first on screen on the word frame (458, 585 and 947). Whether the earlier wipe and the held logos read well is not judged. The last words of the previous scene are spoken while its picture wipes away (003 "You", 004 "needs.", 005 "a week.", 006 "leaks.", 007 "drain.", 008 "is free.", from C097).
+
+### Time
+
+This card's hands-on time is revision only: the input hash check, the run, the stills and this record. The produce run and the wait for the two reports are not included. The minutes are the session running the card, not the owner's, and the owner's own minutes were not logged or estimated.
+
+| Category | Minutes | Where |
+| --- | ---: | --- |
+| Revision | 4 | `run1/time-log.json` |
+| Artwork preparation | 0 | PSD unchanged since C093 |
+| Cue timing | 0 | No cue or word was changed |
+| Motion cleanup | 0 | No reveal was added |
+| **This card, hands-on** | **4** | |
+
+- **Render wait, run 1 (3.56 minutes).** From `run1/time-summary.md`, read from `run-log.json`.
+- **Outside the run log.** The two `--reference` reports took 3.36 and 3.39 minutes (`run-stats.json`: 201,691 ms and 203,201 ms; peak memory about 1.1 GiB).
+
+C087's 35, C088's 9, C093's 19 and C096's 14 minutes are unchanged. Added up here without rewriting any: 35 + 9 + 19 + 14 + 4 = **81** hands-on minutes. Engineering on C097 and C098 is not Brightwell revision time (decision 0002).
+
+C087's `run3/` files, C093's `run1/` files and C096's `run1/` files were re-hashed on 2026-11-30 and match their recorded values (C087 `time-log.json` `39D9D6D1…`; C093 `time-log.json` `2DD0BDF8…`, `time-summary.md` `F920A873…`; C096 `time-log.json` `D7673B54…`, `time-summary.md` `B3693793…`, `run-log.json` `879BBAE7…`).
+
+### Report repeatability
+
+The two `--reference` passes are byte-identical in `motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json`. Only `run-stats.json` differs.
+
+### Evidence and hashes
+
+Paths are under `Documents/Animation Studio/pilot-eval-c099/`. SHA-256.
+
+| File | SHA-256 |
+| --- | --- |
+| `run1/run-log.json` (`stopped` at report) | `5BAB0C49ED6B4D53EE30F0603A34BBE8DA8756F4C46E3E05BF99430E8DF9E263` |
+| `run1/proposal.json` | `858AAABCDB4A783E4D3C30290AA4A1A2736533B55ACB0E4EE186D8377C562E0C` |
+| `run1/project/project.json` | `4BF545C05D169043492CAFE12A45B54B8839EA6AC2D8FDAAE82BE3CF5A9E168C` |
+| `run1/brightwell_full.mp4` (1,173 frames) | `ABE6C497694EED748D1841B247EBA3811038ECA81934B70F15587AA65859E67E` |
+| `run1/scenes.json` | `B2BEEBA5B66BB7F427B39A64A47426D14529C1629DE51ED80BDDE6468A3B8A5E` |
+| `run1/time-log.json` | `E12AE7EFDDE106BD65E9ECF8DECDB7C7709EC225BED5EE2AAB18CB5ABC90E5F2` |
+| `run1/time-summary.md` | `63194D74160026A617B30EA5D0074739211EEACB54866C2FC465731D5EFB8A66` |
+| `report-{1,2}/motion-report.json` | `778A64B759033F0E7B65AE87F9604B9060C1931D64924E08DCA44095C5191371` |
+| `report-{1,2}/motion-report.md` | `934A35A27C38B17B5416F5C27E39FA902BC81C2E15079FA3AF4BB5F0658D9491` |
+| `contact-sheet.png` (both) | `FE2CB86D58D5F15E8C9C298176285CC0273C12522EA9ADC40024A8FEA739905B` |
+| `flagged-frames.png` (both) | `5DC47429EB29461561D297BEA92A231EB3636FB8029A59BE08E505335DD133CA` |
+| `flagged-frames.json` (both) | `206BD59D2D9290F53CC1207A31840B0152BB75C0A19E62B74F104103946D8E1B` |
+| `report-1/run-stats.json` | `92CA1AB165C1AF3273942E2AC36C8B7C10D49974A481D7DBFE32E1F48528304C` |
+| `report-2/run-stats.json` | `2FF4D2D22524665DD77A94E2770176236404BFC524B6110F87426A8C81541329` |
+
+### Card #208 acceptance criteria
+
+| Criterion | Status |
+| --- | --- |
+| Every input hash matches the recorded value, and the run's commit is the one this card built on | **Met.** All match. `bbd5730` |
+| The run reaches export at the narration's length, or stops by scene and names why. The run is kept | **Met.** 1,173 frames. One run, kept |
+| Each scene's cue, window, available pen time, traced share, held layers, start rows, pen waits and final-frame SSIM. Every failing row named | **Met.** No failing row |
+| Reference columns are separate and set no Pass or Fail | **Met** |
+| The report ran twice, byte-identical apart from `run-stats.json` | **Met** |
+| The decision record states Pass or Fail. 0041, 0045, 0064, 0067, 0069 not edited, earlier scorecard sections unchanged | **Met** |
+| The time summary traces to `time-log.json` and `run-log.json`. Earlier figures unchanged | **Met** |
+| No code, threshold, rule or art change, and no Brightwell file committed | **Met.** Docs only |
+
+### Not verified
+
+- **How the cut looks in motion,** including the earlier wipe and the held logos. Nobody has watched it for this record.
+- **Whether Bulb & Board would accept it.**
+- **Median hand height in 002, 004, 006 and 008,** which the report does not measure.
