@@ -14,6 +14,7 @@ export {
 export {
   analyzeFrame, handHeightByObject, summarizeSceneVideo, summarizeHand,
 } from './video-metrics.js';
+export { incomingWipeFramesForScene } from './scene-wipe.js';
 export { parseSceneStarts } from './scenes.js';
 export { scoreSceneGates, wave3Reading } from './gates.js';
 export { stableStringify, formatMarkdown } from './format.js';
