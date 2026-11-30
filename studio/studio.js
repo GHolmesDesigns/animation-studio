@@ -1,4 +1,15 @@
 // Local studio page client. No CDN, no remote assets.
+import {
+  clearSceneTimingError,
+  cuePreviewFrame,
+  focusSceneTimingField,
+  projectMetaRows,
+  renderSceneTimingList,
+  saveSceneTiming,
+  sceneTimingView,
+  scrubMaxFrame,
+  showSceneTimingError,
+} from './scene-timing.js';
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -26,6 +37,12 @@ let previewAbort = null;
 let previewObjectUrl = null;
 /** @type {number} */
 let previewToken = 0;
+/** @type {ReturnType<typeof sceneTimingView> | null} */
+let currentTimingView = null;
+/** @type {number} */
+let timingGeneration = 0;
+/** @type {boolean} */
+let timingSaveInFlight = false;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -37,6 +54,8 @@ const proposalList = document.getElementById('proposal-list');
 const projectName = document.getElementById('project-name');
 const projectMeta = document.getElementById('project-meta');
 const projectError = document.getElementById('project-error');
+const sceneTimingStatus = document.getElementById('scene-timing-status');
+const sceneList = document.getElementById('scene-list');
 const proposalName = document.getElementById('proposal-name');
 const proposalProgress = document.getElementById('proposal-progress');
 const proposalError = document.getElementById('proposal-error');
@@ -270,7 +289,84 @@ function fillMeta(rows) {
   }
 }
 
+function setSceneTimingStatus(text) {
+  if (!sceneTimingStatus) return;
+  sceneTimingStatus.textContent = text;
+}
+
+function clearSceneTiming() {
+  currentTimingView = null;
+  if (sceneList) sceneList.replaceChildren();
+  setSceneTimingStatus('');
+}
+
+/**
+ * @param {ReturnType<typeof sceneTimingView>} view
+ * @param {{ focusSceneId?: string, focusField?: 'cue' | 'hold' }} [options]
+ */
+function applyTimingView(view, options = {}) {
+  currentTimingView = view;
+  durationFrames = view.durationFrames;
+  fillMeta(projectMetaRows(view));
+  const maxFrame = scrubMaxFrame(durationFrames);
+  scrub.min = '0';
+  scrub.max = String(maxFrame);
+  if (currentFrame > maxFrame) {
+    void showFrame(maxFrame);
+  } else {
+    scrub.value = String(currentFrame);
+    if (frameReadout) frameReadout.textContent = `Frame ${currentFrame} of ${maxFrame}`;
+  }
+  if (sceneList) {
+    renderSceneTimingList(document, sceneList, view, {
+      onSave: (detail) => {
+        void onSaveSceneTiming(detail);
+      },
+      onJump: (detail) => {
+        stopPlayback();
+        void showFrame(cuePreviewFrame(detail.cueFrames));
+      },
+    });
+  }
+  if (options.focusSceneId && options.focusField) {
+    focusSceneTimingField(document, options.focusSceneId, options.focusField);
+  }
+}
+
+/**
+ * @param {import('./scene-timing.js').SceneTimingSaveDetail} detail
+ */
+async function onSaveSceneTiming(detail) {
+  if (currentProjectId === null || currentTimingView === null || timingSaveInFlight) return;
+  const generation = timingGeneration;
+  const projectId = currentProjectId;
+  const view = currentTimingView;
+  timingSaveInFlight = true;
+  clearSceneTimingError(document, detail.sceneId);
+  try {
+    const result = await saveSceneTiming(
+      fetch,
+      projectId,
+      detail.field,
+      detail.sceneId,
+      detail.raw,
+      view,
+    );
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok || !result.view) {
+      showSceneTimingError(document, detail.sceneId, detail.field, result.message);
+      return;
+    }
+    const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
+    applyTimingView(result.view, { focusSceneId: detail.sceneId, focusField: detail.field });
+    setSceneTimingStatus(`Saved the ${detail.field} for ${scene?.name ?? detail.sceneId}.`);
+  } finally {
+    timingSaveInFlight = false;
+  }
+}
+
 async function loadHome() {
+  timingGeneration += 1;
   stopPlayback();
   currentProjectId = null;
   currentProposalId = null;
@@ -356,6 +452,8 @@ async function loadHome() {
  * @param {{ keepExport?: boolean }} [options]
  */
 async function loadProject(projectId, options = {}) {
+  timingGeneration += 1;
+  const generation = timingGeneration;
   stopPlayback();
   currentProposalId = null;
   homeView?.setAttribute('hidden', '');
@@ -384,37 +482,21 @@ async function loadProject(projectId, options = {}) {
     }
     currentProjectId = null;
     durationFrames = 0;
+    clearSceneTiming();
     btnExport.disabled = true;
     return;
   }
+  if (generation !== timingGeneration) return;
 
   const project = body.project;
   currentProjectId = project.folderId;
-  durationFrames = project.durationFrames;
   if (projectName) projectName.textContent = project.name;
-  const narration = project.narration?.status === 'present'
-    ? `Present (${project.narration.durationTicks} ticks)`
-    : 'Missing';
-  const freeze = project.freeze?.snapshots?.length
-    ? project.freeze.snapshots.join(', ')
-    : 'None';
-  fillMeta({
-    Scenes: String(project.sceneCount),
-    Duration: `${project.durationFrames} frames (${project.durationTicks} ticks)`,
-    Narration: narration,
-    Freeze: freeze,
-  });
-
-  scrub.min = '0';
-  scrub.max = String(Math.max(0, durationFrames - 1));
-  if (!options.keepExport) {
-    scrub.value = '0';
-    btnExport.disabled = false;
-    await showFrame(0);
-  } else {
-    btnExport.disabled = false;
-    await showFrame(currentFrame);
-  }
+  if (!options.keepExport) currentFrame = 0;
+  const view = sceneTimingView(project);
+  applyTimingView(view);
+  setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
+  btnExport.disabled = false;
+  await showFrame(currentFrame);
 }
 
 /**
@@ -662,8 +744,10 @@ async function loadProposalSource(proposalId) {
  * @param {string} proposalId
  */
 async function loadProposal(proposalId) {
+  timingGeneration += 1;
   stopPlayback();
   currentProjectId = null;
+  clearSceneTiming();
   homeView?.setAttribute('hidden', '');
   projectView?.setAttribute('hidden', '');
   proposalView?.removeAttribute('hidden');

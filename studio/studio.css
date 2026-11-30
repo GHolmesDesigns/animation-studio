@@ -388,3 +388,66 @@ textarea:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+.scene-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.scene-list li {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--space-4) 0;
+}
+
+.scene-timing-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.scene-timing-fields legend.type-heading {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}
+
+.scene-timing-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.frame-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.frame-field input {
+  width: 8rem;
+  max-width: 100%;
+  font-family: var(--font-family);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+}
+
+.scene-timing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.scene-timing-error {
+  margin: var(--space-3) 0 0;
+}
+
+.scene-timing-error:empty {
+  margin: 0;
+}

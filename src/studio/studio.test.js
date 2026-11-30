@@ -24,6 +24,9 @@ import {
   fitStudioPreviewBitmap, renderStudioPreviewFrame, STUDIO_PREVIEW_BUDGET_MS,
 } from './preview.js';
 import { clearStudioProjectCache } from './projects.js';
+import {
+  projectMetaRows, saveSceneTiming, sceneTimingView, scrubMaxFrame,
+} from '../../studio/scene-timing.js';
 import { clearStudioProposalCache } from './proposals.js';
 import { DEFAULT_PORT } from './config.js';
 
@@ -1141,6 +1144,100 @@ test('wipe, fade, and pop anchors follow the session: a late word is refused and
       assert.equal(cue?.reveal.mode, mode);
       assert.equal(cue?.anchor?.wordIndex, 0);
     }
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('project page scene cue and hold survive reload, and a refusal writes nothing', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-scene-page-'));
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'page_cut');
+    await withStudio({ projectsDir }, async (port) => {
+      /** @type {(path: string, init?: RequestInit) => Promise<Response>} */
+      const clientFetch = (path, init) => fetch(`http://127.0.0.1:${port}${path}`, init);
+      const before = await fetchJson(port, '/api/projects/page_cut');
+      assert.equal(before.response.status, 200);
+      const view = sceneTimingView(before.body.project);
+      const sceneA = view.scenes.find((scene) => scene.id === 'scn_a');
+      const sceneB = view.scenes.find((scene) => scene.id === 'scn_b');
+      assert.ok(sceneA && sceneB);
+      assert.equal(sceneA.cueFrames, 0);
+      assert.equal(sceneA.holdFrames, 1);
+      assert.equal(sceneB.cueFrames, 15);
+
+      const savedCue = await saveSceneTiming(clientFetch, 'page_cut', 'cue', 'scn_b', '22', view);
+      assert.equal(savedCue.ok, true, savedCue.message);
+      assert.equal(savedCue.posted, true);
+      assert.notEqual(savedCue.view, view);
+      const cueA = savedCue.view?.scenes.find((scene) => scene.id === 'scn_a');
+      const cueB = savedCue.view?.scenes.find((scene) => scene.id === 'scn_b');
+      assert.equal(cueA?.cueFrames, sceneA.cueFrames);
+      assert.equal(cueA?.holdFrames, sceneA.holdFrames);
+      assert.equal(cueB?.cueFrames, 22);
+      assert.equal(cueB?.holdFrames, sceneB.holdFrames);
+      assert.equal(savedCue.view?.durationTicks, view.durationTicks + 7 * TICKS_PER_FRAME);
+      assert.equal(
+        projectMetaRows(/** @type {Record<string, any>} */ (savedCue.view)).Duration,
+        `${savedCue.view?.durationFrames} frames (${savedCue.view?.durationTicks} ticks)`,
+      );
+      assert.ok(scrubMaxFrame(/** @type {number} */ (savedCue.view?.durationFrames)) >= 22);
+
+      const savedHold = await saveSceneTiming(
+        clientFetch,
+        'page_cut',
+        'hold',
+        'scn_a',
+        '4',
+        /** @type {any} */ (savedCue.view),
+      );
+      assert.equal(savedHold.ok, true, savedHold.message);
+      const holdA = savedHold.view?.scenes.find((scene) => scene.id === 'scn_a');
+      const holdB = savedHold.view?.scenes.find((scene) => scene.id === 'scn_b');
+      assert.equal(holdA?.holdFrames, 4);
+      assert.equal(holdA?.cueFrames, 0);
+      assert.equal(holdB?.cueFrames, 22);
+      assert.equal(holdB?.holdFrames, sceneB.holdFrames);
+
+      const again = await fetchJson(port, '/api/projects/page_cut');
+      const reloaded = sceneTimingView(again.body.project);
+      assert.equal(reloaded.scenes.find((scene) => scene.id === 'scn_a')?.holdFrames, 4);
+      assert.equal(reloaded.scenes.find((scene) => scene.id === 'scn_a')?.cueFrames, 0);
+      assert.equal(reloaded.scenes.find((scene) => scene.id === 'scn_b')?.cueFrames, 22);
+      assert.equal(reloaded.scenes.find((scene) => scene.id === 'scn_b')?.holdFrames, sceneB.holdFrames);
+
+      const page = await fetch(`http://127.0.0.1:${port}/projects/page_cut`);
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /id="scene-list"/);
+      const module = await fetch(`http://127.0.0.1:${port}/scene-timing.js`);
+      assert.equal(module.status, 200);
+      assert.match(module.headers.get('content-type') ?? '', /javascript/);
+
+      const hash = sha256File(join(projectDir, 'project.json'));
+      const refused = await saveSceneTiming(clientFetch, 'page_cut', 'cue', 'scn_missing', '3', reloaded);
+      assert.equal(refused.ok, false);
+      assert.equal(refused.posted, true);
+      assert.match(refused.message, /no scene "scn_missing"/);
+      assert.equal(refused.view, reloaded);
+      assert.equal(sha256File(join(projectDir, 'project.json')), hash);
+
+      const typed = await saveSceneTiming(clientFetch, 'page_cut', 'hold', 'scn_b', '2.5', reloaded);
+      assert.equal(typed.ok, false);
+      assert.equal(typed.posted, false);
+      assert.match(typed.message, /whole number of frames/);
+      assert.equal(typed.view, reloaded);
+      assert.equal(sha256File(join(projectDir, 'project.json')), hash);
+    });
+
+    const opened = new ProjectSession();
+    assert.equal(opened.open(projectDir).ok, true);
+    const keptA = opened.project?.scenes.find((scene) => scene.scene.id === 'scn_a');
+    const keptB = opened.project?.scenes.find((scene) => scene.scene.id === 'scn_b');
+    assert.equal(keptA?.cueTicks, 0);
+    assert.equal(keptA?.holdTicks, 4 * TICKS_PER_FRAME);
+    assert.equal(keptB?.cueTicks, 22 * TICKS_PER_FRAME);
   } finally {
     clearStudioProjectCache();
     cleanup(projectsDir);
