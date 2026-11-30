@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
-import { listStudioProjects, openStudioProject } from './projects.js';
+import { applyStudioTiming, listStudioProjects, openStudioProject } from './projects.js';
 import {
   approveStudioProposal,
   getOpenStudioProposal,
@@ -27,6 +27,7 @@ import {
   parsePathActionBody,
   parsePreviewFormat,
   parseResolveRegionBody,
+  parseTimingBody,
 } from './validate.js';
 
 /**
@@ -357,6 +358,58 @@ export function createStudioServer(options = {}) {
           });
           return;
         }
+      }
+
+      const timingMatch = pathname.match(
+        /^\/api\/projects\/([^/]+)\/timing\/(scene-cue|scene-hold|object-cue|object-duration|object-anchor)$/,
+      );
+      if (timingMatch) {
+        if (method !== 'POST') {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(timingMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req);
+        } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+          return;
+        }
+        const parsed = parseTimingBody(timingMatch[2], body);
+        if (!parsed.ok) {
+          sendErrors(res, 400, parsed.errors);
+          return;
+        }
+        const request = parsed.request;
+        const result = applyStudioTiming(config.projectsDir, decoded.value, (session) => {
+          if (request.action === 'scene-cue') return session.setSceneCue(request.body.sceneId, request.body.cueTicks);
+          if (request.action === 'scene-hold') return session.setSceneHold(request.body.sceneId, request.body.holdTicks);
+          if (request.action === 'object-cue') {
+            return session.setObjectCue(request.body.sceneId, request.body.layerId, request.body.cueTicks);
+          }
+          if (request.action === 'object-duration') {
+            return session.setObjectDrawDuration(
+              request.body.sceneId,
+              request.body.layerId,
+              request.body.durationTicks,
+            );
+          }
+          return session.setObjectAnchor(request.body.sceneId, request.body.layerId, request.body.wordIndex);
+        });
+        if (!result.ok) {
+          const notFound = result.errors.some((e) => e.code === 'project.not-found'
+            || e.code === 'projects.missing');
+          sendErrors(res, notFound ? 404 : 400, result.errors);
+          return;
+        }
+        sendJson(res, 200, { ok: true, project: result.summary });
+        return;
       }
 
       const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview|export))?$/);

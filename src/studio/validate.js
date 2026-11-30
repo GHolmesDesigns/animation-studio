@@ -1,4 +1,5 @@
 // @ts-check
+import { TICKS_PER_FRAME } from '../scene/timeline.js';
 import { studioError } from './paths.js';
 
 /**
@@ -195,4 +196,179 @@ export function parsePathActionBody(body) {
     };
   }
   return { ok: true, body: { pathId: record.pathId } };
+}
+
+const TIMING_ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+/**
+ * @typedef {{ action: 'scene-cue', body: { sceneId: string, cueTicks: number } }} SceneCueRequest
+ * @typedef {{ action: 'scene-hold', body: { sceneId: string, holdTicks: number } }} SceneHoldRequest
+ * @typedef {{ action: 'object-cue', body: { sceneId: string, layerId: string, cueTicks: number } }} ObjectCueRequest
+ * @typedef {{ action: 'object-duration', body: { sceneId: string, layerId: string, durationTicks: number } }} ObjectDurationRequest
+ * @typedef {{ action: 'object-anchor', body: { sceneId: string, layerId: string, wordIndex: number | null } }} ObjectAnchorRequest
+ * @typedef {SceneCueRequest | SceneHoldRequest | ObjectCueRequest | ObjectDurationRequest | ObjectAnchorRequest} TimingRequest
+ */
+
+/**
+ * @param {unknown} body
+ * @param {ReadonlyArray<string>} allowed
+ * @returns {{ ok: true, record: Record<string, unknown> } | { ok: false, errors: StudioError[] }}
+ */
+function parseTimingRecord(body, allowed) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (!allowed.includes(key)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  for (const key of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Field "${key}" is required.`)],
+      };
+    }
+  }
+  return { ok: true, record };
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} field
+ * @returns {{ ok: true, id: string } | { ok: false, errors: StudioError[] }}
+ */
+function parseTimingId(value, field) {
+  if (typeof value !== 'string' || !TIMING_ID.test(value)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', `/${field}`, `${field} must be a short id.`)],
+    };
+  }
+  return { ok: true, id: value };
+}
+
+/**
+ * Scene cues, holds, and object cues land on a whole frame.
+ * Draw durations are a positive integer tick count, which may fall between frames.
+ * @param {unknown} value
+ * @param {string} field
+ * @param {'frame' | 'duration'} kind
+ * @returns {{ ok: true, ticks: number } | { ok: false, errors: StudioError[] }}
+ */
+function parseTimingTicks(value, field, kind) {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    const message = kind === 'frame'
+      ? `${field} must be a non-negative multiple of one frame (${TICKS_PER_FRAME} ticks).`
+      : `${field} must be a positive integer number of ticks.`;
+    return { ok: false, errors: [studioError('body.invalid', `/${field}`, message)] };
+  }
+  if (kind === 'frame') {
+    if (value < 0 || value % TICKS_PER_FRAME !== 0) {
+      return {
+        ok: false,
+        errors: [studioError(
+          'body.invalid',
+          `/${field}`,
+          `${field} must be a non-negative multiple of one frame (${TICKS_PER_FRAME} ticks).`,
+        )],
+      };
+    }
+    return { ok: true, ticks: value };
+  }
+  if (value <= 0) {
+    return {
+      ok: false,
+      errors: [studioError(
+        'body.invalid',
+        `/${field}`,
+        `${field} must be a positive integer number of ticks.`,
+      )],
+    };
+  }
+  return { ok: true, ticks: value };
+}
+
+/**
+ * @param {string} action
+ * @param {unknown} body
+ * @returns {{ ok: true, request: TimingRequest } | { ok: false, errors: StudioError[] }}
+ */
+export function parseTimingBody(action, body) {
+  if (action === 'scene-cue' || action === 'scene-hold') {
+    const field = action === 'scene-cue' ? 'cueTicks' : 'holdTicks';
+    const parsed = parseTimingRecord(body, ['sceneId', field]);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const ticks = parseTimingTicks(parsed.record[field], field, 'frame');
+    if (!ticks.ok) return ticks;
+    if (action === 'scene-cue') {
+      return { ok: true, request: { action, body: { sceneId: sceneId.id, cueTicks: ticks.ticks } } };
+    }
+    return { ok: true, request: { action, body: { sceneId: sceneId.id, holdTicks: ticks.ticks } } };
+  }
+
+  if (action === 'object-cue' || action === 'object-duration') {
+    const field = action === 'object-cue' ? 'cueTicks' : 'durationTicks';
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', field]);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const ticks = parseTimingTicks(parsed.record[field], field, action === 'object-cue' ? 'frame' : 'duration');
+    if (!ticks.ok) return ticks;
+    if (action === 'object-cue') {
+      return {
+        ok: true,
+        request: { action, body: { sceneId: sceneId.id, layerId: layerId.id, cueTicks: ticks.ticks } },
+      };
+    }
+    return {
+      ok: true,
+      request: { action, body: { sceneId: sceneId.id, layerId: layerId.id, durationTicks: ticks.ticks } },
+    };
+  }
+
+  if (action === 'object-anchor') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', 'wordIndex']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const wordIndex = parsed.record.wordIndex;
+    if (wordIndex !== null && (typeof wordIndex !== 'number' || !Number.isInteger(wordIndex) || wordIndex < 0)) {
+      return {
+        ok: false,
+        errors: [studioError(
+          'body.invalid',
+          '/wordIndex',
+          'wordIndex must be a non-negative integer, or null to clear the anchor.',
+        )],
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        body: { sceneId: sceneId.id, layerId: layerId.id, wordIndex: /** @type {number | null} */ (wordIndex) },
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    errors: [studioError('route.not-found', '/timing', 'Not found.')],
+  };
 }
