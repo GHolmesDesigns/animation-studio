@@ -1,0 +1,379 @@
+// @ts-check
+// Scene cue and hold controls for the local studio project page.
+// Whole frames only. One frame is 20 ticks, matching the scene engine
+// (600 ticks per second at 30 fps). This file is served to the browser,
+// so it does not import from src/.
+
+/** @type {20} */
+export const TICKS_PER_FRAME = 20;
+
+/**
+ * @typedef {'cue' | 'hold'} SceneTimingField
+ * @typedef {{
+ *   id: string,
+ *   name: string,
+ *   order: number,
+ *   cueTicks: number,
+ *   holdTicks: number,
+ *   cueFrames: number,
+ *   holdFrames: number,
+ * }} SceneTimingRow
+ * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
+ * @typedef {{
+ *   field: SceneTimingField,
+ *   sceneId: string,
+ *   raw: string,
+ *   input: { focus: () => void, value: string },
+ * }} SceneTimingSaveDetail
+ * @typedef {{ sceneId: string, cueFrames: number }} SceneTimingJumpDetail
+ */
+
+/**
+ * @param {unknown} raw
+ * @returns {{ ok: true, frames: number, ticks: number } | { ok: false, message: string }}
+ */
+export function parseWholeFrames(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!/^\d+$/.test(text)) {
+    return { ok: false, message: 'Enter a whole number of frames, 0 or more.' };
+  }
+  const frames = Number(text);
+  if (!Number.isSafeInteger(frames)) {
+    return { ok: false, message: 'Enter a whole number of frames, 0 or more.' };
+  }
+  return { ok: true, frames, ticks: frames * TICKS_PER_FRAME };
+}
+
+/**
+ * @param {number} durationFrames
+ */
+export function scrubMaxFrame(durationFrames) {
+  if (!Number.isInteger(durationFrames) || durationFrames < 1) return 0;
+  return durationFrames - 1;
+}
+
+/**
+ * Project-absolute preview frame for a saved scene cue.
+ * @param {number} cueFrames
+ */
+export function cuePreviewFrame(cueFrames) {
+  if (!Number.isInteger(cueFrames) || cueFrames < 0) return 0;
+  return cueFrames;
+}
+
+/**
+ * @param {Record<string, any>} project
+ * @returns {Record<string, string>}
+ */
+export function projectMetaRows(project) {
+  const narration = project.narration?.status === 'present'
+    ? `Present (${project.narration.durationTicks} ticks)`
+    : 'Missing';
+  const snapshots = project.freeze?.snapshots;
+  const freeze = Array.isArray(snapshots) && snapshots.length > 0
+    ? snapshots.join(', ')
+    : 'None';
+  const sceneCount = typeof project.sceneCount === 'number'
+    ? project.sceneCount
+    : (project.scenes?.length ?? 0);
+  return {
+    Scenes: String(sceneCount),
+    Duration: `${project.durationFrames} frames (${project.durationTicks} ticks)`,
+    Narration: narration,
+    Freeze: freeze,
+  };
+}
+
+/**
+ * @param {Record<string, any>} scene
+ * @returns {SceneTimingRow}
+ */
+function sceneRow(scene) {
+  const cueTicks = typeof scene.cueTicks === 'number' ? scene.cueTicks : 0;
+  const holdTicks = typeof scene.holdTicks === 'number' ? scene.holdTicks : 0;
+  const name = typeof scene.name === 'string' && scene.name.length > 0 ? scene.name : String(scene.id);
+  return {
+    id: String(scene.id),
+    name,
+    order: typeof scene.order === 'number' ? scene.order : 0,
+    cueTicks,
+    holdTicks,
+    cueFrames: cueTicks / TICKS_PER_FRAME,
+    holdFrames: holdTicks / TICKS_PER_FRAME,
+  };
+}
+
+/**
+ * @param {Record<string, any>} project
+ * @returns {SceneTimingView}
+ */
+export function sceneTimingView(project) {
+  const scenes = (Array.isArray(project.scenes) ? project.scenes : [])
+    .map((scene) => sceneRow(/** @type {Record<string, any>} */ (scene)))
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  return { ...project, scenes };
+}
+
+/**
+ * @param {unknown} body
+ */
+export function timingErrorMessage(body) {
+  const record = /** @type {{ errors?: Array<{ message?: string }> }} */ (body);
+  const message = record?.errors?.[0]?.message;
+  return typeof message === 'string' && message.length > 0
+    ? message
+    : 'The timing change was refused.';
+}
+
+/**
+ * Save one scene cue or one scene hold. A refusal returns the same view
+ * the caller passed in, so a failed write cannot replace another field.
+ * @param {(path: string, init?: RequestInit) => Promise<Response>} fetchImpl
+ * @param {string} projectId
+ * @param {SceneTimingField} field
+ * @param {string} sceneId
+ * @param {string} raw
+ * @param {SceneTimingView | null} view
+ */
+export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw, view) {
+  const parsed = parseWholeFrames(raw);
+  if (!parsed.ok) {
+    return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
+  }
+  const action = field === 'cue' ? 'scene-cue' : 'scene-hold';
+  const body = field === 'cue'
+    ? { sceneId, cueTicks: parsed.ticks }
+    : { sceneId, holdTicks: parsed.ticks };
+  /** @type {Response} */
+  let response;
+  /** @type {any} */
+  let payload;
+  try {
+    response = await fetchImpl(
+      `/api/projects/${encodeURIComponent(projectId)}/timing/${action}`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: /** @type {const} */ (false),
+        posted: true,
+        message: 'The timing change was refused.',
+        view,
+      };
+    }
+    payload = await response.json();
+  } catch (error) {
+    return {
+      ok: /** @type {const} */ (false),
+      posted: true,
+      message: error instanceof Error ? error.message : 'The timing change was refused.',
+      view,
+    };
+  }
+  if (!response.ok || payload?.ok !== true || !payload.project) {
+    return {
+      ok: /** @type {const} */ (false),
+      posted: true,
+      message: timingErrorMessage(payload),
+      view,
+    };
+  }
+  return {
+    ok: /** @type {const} */ (true),
+    posted: true,
+    message: '',
+    view: sceneTimingView(payload.project),
+  };
+}
+
+/**
+ * @param {number} frames
+ */
+function formatFrameField(frames) {
+  return Number.isInteger(frames) ? String(frames) : '';
+}
+
+/**
+ * @param {Document} document
+ * @param {HTMLElement} parent
+ * @param {{ id: string, label: string, value: string, describedBy: string }} spec
+ */
+function appendFrameField(document, parent, spec) {
+  const label = document.createElement('label');
+  label.className = 'type-label frame-field';
+  label.htmlFor = spec.id;
+  label.textContent = spec.label;
+  const input = document.createElement('input');
+  input.id = spec.id;
+  input.type = 'number';
+  input.min = '0';
+  input.step = '1';
+  input.value = spec.value;
+  input.setAttribute('inputmode', 'numeric');
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('aria-describedby', spec.describedBy);
+  label.append(input);
+  parent.append(label);
+  return input;
+}
+
+/**
+ * @param {Document} document
+ * @param {string} text
+ * @param {string} accessibleName
+ * @param {string} action
+ * @param {string} sceneId
+ */
+function actionButton(document, text, accessibleName, action, sceneId) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'control';
+  button.textContent = text;
+  button.setAttribute('aria-label', accessibleName);
+  button.setAttribute('data-timing-action', action);
+  button.setAttribute('data-scene-id', sceneId);
+  return button;
+}
+
+/**
+ * @param {Document} document
+ * @param {HTMLElement} list
+ * @param {SceneTimingView} view
+ * @param {{
+ *   onSave: (detail: SceneTimingSaveDetail) => void,
+ *   onJump: (detail: SceneTimingJumpDetail) => void,
+ * }} handlers
+ */
+export function renderSceneTimingList(document, list, view, handlers) {
+  list.replaceChildren();
+  for (const scene of view.scenes) {
+    const item = document.createElement('li');
+    const fields = document.createElement('fieldset');
+    fields.className = 'scene-timing-fields';
+    const legend = document.createElement('legend');
+    legend.className = 'type-heading';
+    legend.textContent = scene.name;
+    fields.append(legend);
+
+    const grid = document.createElement('div');
+    grid.className = 'scene-timing-grid';
+    const cueId = `scene-cue-${scene.id}`;
+    const holdId = `scene-hold-${scene.id}`;
+    const errorId = `scene-timing-error-${scene.id}`;
+    const cueInput = appendFrameField(document, grid, {
+      id: cueId,
+      label: `Cue for ${scene.name} (frames)`,
+      value: formatFrameField(scene.cueFrames),
+      describedBy: errorId,
+    });
+    const holdInput = appendFrameField(document, grid, {
+      id: holdId,
+      label: `Hold for ${scene.name} (frames)`,
+      value: formatFrameField(scene.holdFrames),
+      describedBy: errorId,
+    });
+    fields.append(grid);
+
+    const actions = document.createElement('div');
+    actions.className = 'scene-timing-actions';
+    const saveCue = actionButton(
+      document,
+      'Save cue',
+      `Save cue for ${scene.name}`,
+      'save-cue',
+      scene.id,
+    );
+    const saveHold = actionButton(
+      document,
+      'Save hold',
+      `Save hold for ${scene.name}`,
+      'save-hold',
+      scene.id,
+    );
+    const jump = actionButton(
+      document,
+      'Jump to cue',
+      `Jump preview to ${scene.name} cue`,
+      'jump-cue',
+      scene.id,
+    );
+    /**
+     * @param {SceneTimingField} field
+     * @param {HTMLInputElement} input
+     */
+    const save = (field, input) => {
+      handlers.onSave({ field, sceneId: scene.id, raw: input.value, input });
+    };
+    saveCue.addEventListener('click', () => save('cue', /** @type {HTMLInputElement} */ (cueInput)));
+    saveHold.addEventListener('click', () => save('hold', /** @type {HTMLInputElement} */ (holdInput)));
+    cueInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      save('cue', /** @type {HTMLInputElement} */ (cueInput));
+    });
+    holdInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      save('hold', /** @type {HTMLInputElement} */ (holdInput));
+    });
+    jump.addEventListener('click', () => {
+      handlers.onJump({ sceneId: scene.id, cueFrames: scene.cueFrames });
+    });
+    actions.append(saveCue, saveHold, jump);
+    fields.append(actions);
+
+    const error = document.createElement('p');
+    error.id = errorId;
+    error.className = 'type-body notice scene-timing-error';
+    error.setAttribute('role', 'alert');
+    fields.append(error);
+    item.append(fields);
+    list.append(item);
+  }
+}
+
+/**
+ * @param {Document} document
+ * @param {string} sceneId
+ * @param {SceneTimingField} field
+ * @param {string} message
+ */
+export function showSceneTimingError(document, sceneId, field, message) {
+  const error = document.getElementById(`scene-timing-error-${sceneId}`);
+  if (error) error.textContent = message;
+  const input = document.getElementById(field === 'cue' ? `scene-cue-${sceneId}` : `scene-hold-${sceneId}`);
+  if (input) {
+    input.setAttribute('aria-invalid', 'true');
+    if (typeof input.focus === 'function') input.focus();
+  }
+}
+
+/**
+ * @param {Document} document
+ * @param {string} sceneId
+ */
+export function clearSceneTimingError(document, sceneId) {
+  const error = document.getElementById(`scene-timing-error-${sceneId}`);
+  if (error) error.textContent = '';
+  for (const id of [`scene-cue-${sceneId}`, `scene-hold-${sceneId}`]) {
+    document.getElementById(id)?.removeAttribute('aria-invalid');
+  }
+}
+
+/**
+ * @param {Document} document
+ * @param {string} sceneId
+ * @param {SceneTimingField} field
+ */
+export function focusSceneTimingField(document, sceneId, field) {
+  const input = document.getElementById(field === 'cue' ? `scene-cue-${sceneId}` : `scene-hold-${sceneId}`);
+  if (input && typeof input.focus === 'function') input.focus();
+}
