@@ -34,6 +34,20 @@ export function readFreezeState(projectDirectory) {
 }
 
 /**
+ * Word picker rows. An empty list means this project has no narration words.
+ * @param {Project} project
+ */
+function narrationWords(project) {
+  const words = project.narration?.words;
+  if (!Array.isArray(words)) return [];
+  return words.map((word, index) => ({
+    index,
+    text: word.text,
+    startTicks: word.startTicks,
+  }));
+}
+
+/**
  * Studio-facing summary built on summarizeProject.
  * @param {Project} project
  * @param {string} folderId
@@ -49,30 +63,37 @@ export function studioProjectSummary(project, folderId) {
     durationTicks,
     durationFrames: ticksToFrame(durationTicks),
     narration: summary.narration === null
-      ? { status: /** @type {const} */ ('missing') }
+      ? { status: /** @type {const} */ ('missing'), words: /** @type {const} */ ([]) }
       : {
         status: /** @type {const} */ ('present'),
         file: summary.narration.file,
         durationTicks: summary.narration.durationTicks,
         sampleRate: summary.narration.sampleRate,
+        words: narrationWords(project),
       },
     narrationOverrun: summary.narrationOverrun,
     freeze: project.directory === null ? null : readFreezeState(project.directory),
-    scenes: summary.scenes.map((scene) => ({
-      id: scene.id,
-      name: scene.name,
-      order: scene.order,
-      approval: scene.approval,
-      durationTicks: scene.durationTicks,
-      cueTicks: scene.cueTicks,
-      holdTicks: scene.holdTicks,
-      objectCues: scene.objectCues.map((cue) => ({
-        layerId: cue.layerId,
-        cueTicks: cue.cueTicks,
-        drawDurationTicks: cue.drawDurationTicks ?? null,
-        anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
-      })),
-    })),
+    scenes: summary.scenes.map((scene) => {
+      const entry = project.scenes.find((item) => item.scene.id === scene.id);
+      const layerNames = new Map((entry?.scene.layers ?? []).map((layer) => [layer.id, layer.name]));
+      return {
+        id: scene.id,
+        name: scene.name,
+        order: scene.order,
+        approval: scene.approval,
+        durationTicks: scene.durationTicks,
+        cueTicks: scene.cueTicks,
+        holdTicks: scene.holdTicks,
+        objectCues: scene.objectCues.map((cue) => ({
+          layerId: cue.layerId,
+          name: layerNames.get(cue.layerId) || cue.layerId,
+          cueTicks: cue.cueTicks,
+          drawDurationTicks: cue.drawDurationTicks ?? null,
+          reveal: cue.reveal?.mode ?? 'draw',
+          anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
+        })),
+      };
+    }),
   };
 }
 

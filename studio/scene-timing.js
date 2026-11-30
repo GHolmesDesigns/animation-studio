@@ -17,6 +17,7 @@ export const TICKS_PER_FRAME = 20;
  *   holdTicks: number,
  *   cueFrames: number,
  *   holdFrames: number,
+ *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
  * @typedef {{
@@ -100,6 +101,9 @@ function sceneRow(scene) {
     holdTicks,
     cueFrames: cueTicks / TICKS_PER_FRAME,
     holdFrames: holdTicks / TICKS_PER_FRAME,
+    objectCues: Array.isArray(scene.objectCues)
+      ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))
+      : [],
   };
 }
 
