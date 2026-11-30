@@ -64,6 +64,14 @@ export function studioProjectSummary(project, folderId) {
       order: scene.order,
       approval: scene.approval,
       durationTicks: scene.durationTicks,
+      cueTicks: scene.cueTicks,
+      holdTicks: scene.holdTicks,
+      objectCues: scene.objectCues.map((cue) => ({
+        layerId: cue.layerId,
+        cueTicks: cue.cueTicks,
+        drawDurationTicks: cue.drawDurationTicks ?? null,
+        anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
+      })),
     })),
   };
 }
@@ -141,6 +149,26 @@ export function listStudioProjects(projectsDir) {
 const PROJECT_CACHE = new Map();
 
 /**
+ * @param {string} projectsDir
+ * @param {string} projectId
+ */
+function projectCacheKey(projectsDir, projectId) {
+  return `${projectsDir}\0${projectId}`;
+}
+
+/**
+ * @param {ReadonlyArray<{ code: string, path: string, message: string }>} errors
+ * @returns {StudioError[]}
+ */
+function asStudioErrors(errors) {
+  return errors.map((error) => ({
+    code: error.code,
+    path: error.path,
+    message: error.message,
+  }));
+}
+
+/**
  * Open a project through ProjectSession so load, migration and validation stay shared.
  * @param {string} projectsDir
  * @param {string} projectId
@@ -193,7 +221,7 @@ export function openStudioProject(projectsDir, projectId) {
     return openStudioProjectUncached(projectsDir, projectId);
   }
 
-  const cacheKey = `${projectsDir}\0${resolved.id}`;
+  const cacheKey = projectCacheKey(projectsDir, resolved.id);
   const hit = PROJECT_CACHE.get(cacheKey);
   if (hit && hit.mtimeMs === mtimeMs && hit.opened.ok) return hit.opened;
 
@@ -206,4 +234,38 @@ export function openStudioProject(projectsDir, projectId) {
 /** Drop cached studio projects (tests). */
 export function clearStudioProjectCache() {
   PROJECT_CACHE.clear();
+}
+
+/**
+ * Open the project, run one ProjectSession timing edit, and save.
+ * A refusal or failed save does not write. The preview cache is dropped after
+ * a successful save so the next open reads the updated project.
+ * @param {string} projectsDir
+ * @param {string} projectId
+ * @param {(session: ProjectSession) => { ok: true } | { ok: false, errors: ReadonlyArray<{ code: string, path: string, message: string }> }} edit
+ * @returns {{ ok: true, summary: ReturnType<typeof studioProjectSummary> } | { ok: false, errors: StudioError[] }}
+ */
+export function applyStudioTiming(projectsDir, projectId, edit) {
+  const resolved = resolveProjectPath(projectsDir, projectId);
+  if (!resolved.ok) return resolved;
+
+  const session = new ProjectSession();
+  const opened = session.open(resolved.directory);
+  if (!opened.ok) return { ok: false, errors: asStudioErrors(opened.errors) };
+
+  const edited = edit(session);
+  if (!edited.ok) return { ok: false, errors: asStudioErrors(edited.errors) };
+
+  const saved = session.save(resolved.directory);
+  if (!saved.ok) return { ok: false, errors: asStudioErrors(saved.errors) };
+
+  PROJECT_CACHE.delete(projectCacheKey(projectsDir, resolved.id));
+  const project = session.project;
+  if (project === null) {
+    return {
+      ok: false,
+      errors: [studioError('project.not-found', '/project', 'Project not found.')],
+    };
+  }
+  return { ok: true, summary: studioProjectSummary(project, resolved.id) };
 }
