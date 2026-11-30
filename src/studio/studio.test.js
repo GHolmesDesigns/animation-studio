@@ -840,3 +840,309 @@ test('proposal review request bodies are validated', async () => {
     clearStudioProposalCache();
   }
 });
+
+/**
+ * @param {string} path
+ */
+function sha256File(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+/**
+ * @param {number} port
+ * @param {string} folderId
+ * @param {string} action
+ * @param {unknown} body
+ */
+function postTiming(port, folderId, action, body) {
+  return fetchJson(port, `/api/projects/${folderId}/timing/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * @param {string} projectDir
+ * @param {ReadonlyArray<{ text: string, startSeconds: number, endSeconds: number }>} words
+ */
+function attachNarrationWords(projectDir, words) {
+  const session = new ProjectSession();
+  const opened = session.open(projectDir);
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  const sha = session.project?.narration?.sha256;
+  assert.equal(typeof sha, 'string');
+  const wordsPath = join(dirname(projectDir), 'words.json');
+  writeFileSync(wordsPath, JSON.stringify({
+    narrationSha256: sha,
+    engine: 'fixture-aligner',
+    model: 'hand-timed',
+    words,
+  }));
+  const imported = session.importNarrationWords(wordsPath);
+  assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+  assert.equal(session.save(projectDir).ok, true);
+  return session;
+}
+
+/**
+ * @param {{ response: { status: number }, body: { ok?: boolean, errors?: Array<{ code?: string }> } }} result
+ * @param {number} status
+ * @param {string} code
+ */
+function assertNamedError(result, status, code) {
+  assert.equal(result.response.status, status, JSON.stringify(result.body));
+  assert.equal(result.body.ok, false);
+  assert.equal(result.body.errors?.[0]?.code, code, JSON.stringify(result.body));
+}
+
+test('studio timing edits persist across reopen and show on the project summary', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-timing-'));
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'timing_cut');
+    attachNarrationWords(projectDir, [
+      { text: 'mark', startSeconds: 0, endSeconds: 0.2 },
+    ]);
+    await withStudio({ projectsDir }, async (port) => {
+      const before = await fetchJson(port, '/api/projects/timing_cut');
+      assert.equal(before.response.status, 200);
+      const sceneA = before.body.project.scenes.find((scene) => scene.id === 'scn_a');
+      const sceneB = before.body.project.scenes.find((scene) => scene.id === 'scn_b');
+      assert.equal(sceneA.cueTicks, 0);
+      assert.equal(sceneA.holdTicks, TICKS_PER_FRAME);
+      assert.equal(sceneB.cueTicks, 15 * TICKS_PER_FRAME);
+      assert.deepEqual(sceneA.objectCues[0], {
+        layerId: 'lyr_mark',
+        cueTicks: sceneA.objectCues[0].cueTicks,
+        drawDurationTicks: null,
+        anchor: null,
+      });
+
+      const sceneCue = await postTiming(port, 'timing_cut', 'scene-cue', {
+        sceneId: 'scn_b',
+        cueTicks: 20 * TICKS_PER_FRAME,
+      });
+      assert.equal(sceneCue.response.status, 200, JSON.stringify(sceneCue.body));
+      assert.equal(sceneCue.body.project.scenes.find((scene) => scene.id === 'scn_b').cueTicks, 20 * TICKS_PER_FRAME);
+
+      const sceneHold = await postTiming(port, 'timing_cut', 'scene-hold', {
+        sceneId: 'scn_a',
+        holdTicks: 2 * TICKS_PER_FRAME,
+      });
+      assert.equal(sceneHold.response.status, 200, JSON.stringify(sceneHold.body));
+      assert.equal(sceneHold.body.project.scenes.find((scene) => scene.id === 'scn_a').holdTicks, 2 * TICKS_PER_FRAME);
+
+      const objectCue = await postTiming(port, 'timing_cut', 'object-cue', {
+        sceneId: 'scn_b',
+        layerId: 'lyr_mark',
+        cueTicks: TICKS_PER_FRAME,
+      });
+      assert.equal(objectCue.response.status, 200, JSON.stringify(objectCue.body));
+
+      const duration = await postTiming(port, 'timing_cut', 'object-duration', {
+        sceneId: 'scn_a',
+        layerId: 'lyr_mark',
+        durationTicks: 7,
+      });
+      assert.equal(duration.response.status, 200, JSON.stringify(duration.body));
+
+      const anchor = await postTiming(port, 'timing_cut', 'object-anchor', {
+        sceneId: 'scn_a',
+        layerId: 'lyr_mark',
+        wordIndex: 0,
+      });
+      assert.equal(anchor.response.status, 200, JSON.stringify(anchor.body));
+      const savedMark = anchor.body.project.scenes.find((scene) => scene.id === 'scn_a').objectCues[0];
+      assert.deepEqual(savedMark, {
+        layerId: 'lyr_mark',
+        cueTicks: sceneA.objectCues[0].cueTicks,
+        drawDurationTicks: 7,
+        anchor: { wordIndex: 0 },
+      });
+
+      const again = await fetchJson(port, '/api/projects/timing_cut');
+      assert.equal(again.response.status, 200);
+      assert.equal(again.body.project.scenes.find((scene) => scene.id === 'scn_b').cueTicks, 20 * TICKS_PER_FRAME);
+      assert.equal(
+        again.body.project.scenes.find((scene) => scene.id === 'scn_b').objectCues[0].cueTicks,
+        TICKS_PER_FRAME,
+      );
+      assert.deepEqual(again.body.project.scenes.find((scene) => scene.id === 'scn_a').objectCues[0], savedMark);
+    });
+
+    const reopened = new ProjectSession();
+    assert.equal(reopened.open(projectDir).ok, true);
+    const project = /** @type {NonNullable<ProjectSession['project']>} */ (reopened.project);
+    const keptA = project.scenes.find((scene) => scene.scene.id === 'scn_a');
+    const keptB = project.scenes.find((scene) => scene.scene.id === 'scn_b');
+    assert.ok(keptA && keptB);
+    assert.equal(keptA.holdTicks, 2 * TICKS_PER_FRAME);
+    assert.equal(keptB.cueTicks, 20 * TICKS_PER_FRAME);
+    assert.equal(keptB.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.cueTicks, TICKS_PER_FRAME);
+    assert.equal(keptA.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.drawDurationTicks, 7);
+    assert.equal(keptA.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.anchor?.wordIndex, 0);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('invalid timing bodies and session refusals leave the project unchanged', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-timing-refuse-'));
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'refuse_cut');
+    const before = sha256File(join(projectDir, 'project.json'));
+    const session = new ProjectSession();
+    assert.equal(session.open(projectDir).ok, true);
+    const preview = renderStudioPreviewFrame(/** @type {any} */ (session.project), 5);
+    assert.equal(preview.ok, true);
+    await withStudio({ projectsDir }, async (port) => {
+      const cases = [
+        ['scene-cue', { sceneId: 'scn_a', cueTicks: 10 }, 'body.invalid'],
+        ['scene-cue', { cueTicks: 0 }, 'body.invalid'],
+        ['scene-hold', { sceneId: 'scn_a', holdTicks: '20' }, 'body.invalid'],
+        ['object-cue', { sceneId: 'scn_b', layerId: 'lyr_mark', cueTicks: 20.5 }, 'body.invalid'],
+        ['object-duration', { sceneId: 'scn_a', layerId: 'lyr_mark', durationTicks: 0 }, 'body.invalid'],
+        ['object-anchor', { sceneId: 'scn_a', layerId: 'lyr_mark', wordIndex: -1 }, 'body.invalid'],
+        ['object-anchor', { sceneId: 'scn_a', layerId: 'lyr_mark', wordIndex: 0, extra: true }, 'body.invalid'],
+        ['scene-cue', { sceneId: 'scn_missing', cueTicks: 0 }, 'scene.unknown'],
+        ['scene-hold', { sceneId: 'scn_missing', holdTicks: 0 }, 'scene.unknown'],
+        ['object-cue', { sceneId: 'scn_b', layerId: 'lyr_missing', cueTicks: 0 }, 'cue.unknown-object'],
+        ['object-duration', { sceneId: 'scn_a', layerId: 'lyr_missing', durationTicks: 40 }, 'duration.unknown-object'],
+        ['object-anchor', { sceneId: 'scn_a', layerId: 'lyr_missing', wordIndex: null }, 'anchor.unknown-object'],
+        ['object-anchor', { sceneId: 'scn_a', layerId: 'lyr_mark', wordIndex: 0 }, 'anchor.no-words'],
+      ];
+      for (const [action, body, code] of cases) {
+        const result = await postTiming(port, 'refuse_cut', action, body);
+        assertNamedError(result, 400, code);
+      }
+      const junk = await fetchJson(port, '/api/projects/refuse_cut/timing/scene-cue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{',
+      });
+      assertNamedError(junk, 400, 'body.invalid');
+      const wrongMethod = await fetchJson(port, '/api/projects/refuse_cut/timing/scene-cue');
+      assertNamedError(wrongMethod, 404, 'route.not-found');
+
+      const frame = await fetch(`http://127.0.0.1:${port}/api/projects/refuse_cut/preview?frame=5&format=rgba`);
+      assert.equal(frame.status, 200);
+      assert.equal(frame.headers.get('x-frame-sha256'), preview.sha256);
+    });
+    assert.equal(sha256File(join(projectDir, 'project.json')), before);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('a timing request for another project folder does not change this project', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-timing-scope-'));
+  const outside = mkdtempSync(join(tmpdir(), 'studio-timing-outside-'));
+  clearStudioProjectCache();
+  try {
+    const projectA = savePilotProject(projectsDir, 'cut_a');
+    const projectB = savePilotProject(projectsDir, 'cut_b');
+    const hashA = sha256File(join(projectA, 'project.json'));
+    const hashB = sha256File(join(projectB, 'project.json'));
+    await withStudio({ projectsDir }, async (port) => {
+      const paths = [
+        `/api/projects/${encodeURIComponent('../cut_b')}/timing/scene-cue`,
+        `/api/projects/${encodeURIComponent('..\\cut_b')}/timing/scene-cue`,
+        `/api/projects/${encodeURIComponent(outside)}/timing/scene-cue`,
+        `/api/projects/${encodeURIComponent(join(projectsDir, 'cut_b'))}/timing/scene-cue`,
+      ];
+      for (const path of paths) {
+        const result = await fetchJson(port, path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sceneId: 'scn_b', cueTicks: 20 * TICKS_PER_FRAME }),
+        });
+        assertNamedError(result, 404, 'project.not-found');
+      }
+      assert.equal(sha256File(join(projectA, 'project.json')), hashA);
+      assert.equal(sha256File(join(projectB, 'project.json')), hashB);
+
+      const edited = await postTiming(port, 'cut_b', 'scene-cue', {
+        sceneId: 'scn_b',
+        cueTicks: 20 * TICKS_PER_FRAME,
+      });
+      assert.equal(edited.response.status, 200, JSON.stringify(edited.body));
+      assert.equal(sha256File(join(projectA, 'project.json')), hashA);
+      assert.notEqual(sha256File(join(projectB, 'project.json')), hashB);
+    });
+    const other = new ProjectSession();
+    assert.equal(other.open(projectA).ok, true);
+    assert.equal(other.project?.scenes.find((scene) => scene.scene.id === 'scn_b')?.cueTicks, 15 * TICKS_PER_FRAME);
+    const target = new ProjectSession();
+    assert.equal(target.open(projectB).ok, true);
+    assert.equal(target.project?.scenes.find((scene) => scene.scene.id === 'scn_b')?.cueTicks, 20 * TICKS_PER_FRAME);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(outside);
+  }
+});
+
+test('wipe, fade, and pop anchors follow the session: a late word is refused and an early word is saved', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-timing-reveal-'));
+  clearStudioProjectCache();
+  try {
+    for (const mode of /** @type {const} */ (['wipe', 'fade', 'pop'])) {
+      const folderId = `reveal_${mode}`;
+      const projectDir = savePilotProject(projectsDir, folderId);
+      const session = new ProjectSession();
+      assert.equal(session.open(projectDir).ok, true);
+      const revealed = session.setObjectReveal('scn_a', 'lyr_mark', mode === 'wipe'
+        ? { mode, direction: 'left-to-right' }
+        : { mode });
+      assert.equal(revealed.ok, true, JSON.stringify(revealed.errors));
+      assert.equal(session.save(projectDir).ok, true);
+      attachNarrationWords(projectDir, [
+        { text: 'early', startSeconds: 0, endSeconds: 0.2 },
+        { text: 'late', startSeconds: 0.45, endSeconds: 0.6 },
+      ]);
+      const before = sha256File(join(projectDir, 'project.json'));
+      await withStudio({ projectsDir }, async (port) => {
+        const duration = await postTiming(port, folderId, 'object-duration', {
+          sceneId: 'scn_a',
+          layerId: 'lyr_mark',
+          durationTicks: 40,
+        });
+        assertNamedError(duration, 400, 'reveal.not-draw');
+        assert.equal(sha256File(join(projectDir, 'project.json')), before);
+
+        const late = await postTiming(port, folderId, 'object-anchor', {
+          sceneId: 'scn_a',
+          layerId: 'lyr_mark',
+          wordIndex: 1,
+        });
+        assertNamedError(late, 400, 'anchor.past-window');
+        assert.match(late.body.errors[0].message, new RegExp(mode));
+        assert.equal(sha256File(join(projectDir, 'project.json')), before);
+
+        const early = await postTiming(port, folderId, 'object-anchor', {
+          sceneId: 'scn_a',
+          layerId: 'lyr_mark',
+          wordIndex: 0,
+        });
+        assert.equal(early.response.status, 200, JSON.stringify(early.body));
+        assert.equal(
+          early.body.project.scenes.find((scene) => scene.id === 'scn_a').objectCues[0].anchor.wordIndex,
+          0,
+        );
+      });
+      const reopened = new ProjectSession();
+      assert.equal(reopened.open(projectDir).ok, true);
+      const cue = reopened.project?.scenes.find((scene) => scene.scene.id === 'scn_a')
+        ?.objectCues.find((item) => item.layerId === 'lyr_mark');
+      assert.equal(cue?.reveal.mode, mode);
+      assert.equal(cue?.anchor?.wordIndex, 0);
+    }
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
