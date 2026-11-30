@@ -2901,4 +2901,20 @@ Paths under `Documents/Animation Studio/pilot-eval-c100/` (inputs under `pilot-e
 
 ### Not verified
 
-- How the cut looks in motion, and whether Bulb & Board would accept it.
+- How the cut looks in motion, and whether Bulb & Board would accept it. (Owner acceptance for this stage is recorded below; Bulb & Board is still not verified.)
+
+## Wave 8 owner acceptance of C099's cut (2026-11-30)
+
+Decision record: [`0072-c099-cut-accepted-timing-controls-later.md`](../decisions/0072-c099-cut-accepted-timing-controls-later.md). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0070](../decisions/0070-c099-brightwell-word-cue-result.md) and [0071](../decisions/0071-measure-drawing-after-scene-wipe.md), and edits none of them.
+
+**The owner accepts C099's cut for this stage.** Path: `pilot-eval-c099/run1/brightwell_full.mp4`. C100's Fail (scene 008 median hand height 69.4%) does not block that acceptance. No row, threshold or export is changed.
+
+**Timing controls** are deferred to a later phase of the project. They are not opened as a Wave 8 card from this record. (Owner acceptance for this stage is recorded below; Bulb & Board is still not verified.)
+
+## Wave 8 owner acceptance of C099's cut (2026-11-30)
+
+Decision record: [`0072-c099-cut-accepted-timing-controls-later.md`](../decisions/0072-c099-cut-accepted-timing-controls-later.md). It cites decisions [0002](../decisions/0002-measure-revision-before-full-production.md), [0070](../decisions/0070-c099-brightwell-word-cue-result.md) and [0071](../decisions/0071-measure-drawing-after-scene-wipe.md), and edits none of them.
+
+**The owner accepts C099's cut for this stage.** Path: `pilot-eval-c099/run1/brightwell_full.mp4`. C100's Fail (scene 008 median hand height 69.4%) does not block that acceptance. No row, threshold or export is changed.
+
+**Timing controls** are deferred to a later phase of the project. They are not opened as a Wave 8 card from this record.
