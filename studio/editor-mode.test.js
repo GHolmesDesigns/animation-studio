@@ -241,18 +241,18 @@ test('switching modes keeps timing fields and export progress', () => {
   assert.equal(/replaceChildren/.test(body), false);
 });
 
-test('Compose stays an empty state and does not present canvas or layer editing', () => {
+test('Compose lists scenes and does not present canvas or layer editing', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const compose = sliceBetween(html, 'id="mode-panel-compose"', 'id="mode-panel-animate"');
-  assert.match(compose, /Compose comes later/);
-  assert.match(compose, /no editing controls yet/);
+  assert.match(compose, /id="compose-scene-list"/);
+  assert.match(compose, /id="compose-scene-empty"/);
+  assert.equal(/Compose comes later/.test(compose), false);
   assert.equal(/canvas/i.test(compose), false);
   assert.equal(/layer/i.test(compose), false);
   assert.equal(/inspector/i.test(compose), false);
   assert.equal(/\bundo\b/i.test(compose), false);
   assert.equal(/\bredo\b/i.test(compose), false);
   assert.equal(/aspect/i.test(compose), false);
-  assert.equal(/<button/i.test(compose), false);
   assert.equal(/<canvas/i.test(compose), false);
 
   const modeModule = readFileSync(join(ROOT, 'studio', 'editor-mode.js'), 'utf8');
