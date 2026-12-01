@@ -1275,12 +1275,20 @@ test('studio layer edits persist across reopen and change preview when a layer i
     mkdirSync(join(dir, 'layers'), { recursive: true });
     const w = 320;
     const h = 180;
-    const ink = new Uint8Array(w * h * 4);
-    ink.fill(0);
-    ink[3] = 255;
-    writeFileSync(join(dir, 'reference.png'), encodePng(ink, w, h));
-    writeFileSync(join(dir, 'layers', 'mark.png'), encodePng(ink, w, h));
-    writeFileSync(join(dir, 'layers', 'spare.png'), encodePng(ink, w, h));
+    const markW = 120;
+    const markH = 60;
+    const ref = new Uint8Array(w * h * 4);
+    ref.fill(0);
+    ref[3] = 255;
+    const mark = new Uint8Array(markW * markH * 4);
+    mark.fill(0);
+    mark[3] = 255;
+    const spare = new Uint8Array(w * h * 4);
+    spare.fill(0);
+    spare[3] = 255;
+    writeFileSync(join(dir, 'reference.png'), encodePng(ref, w, h));
+    writeFileSync(join(dir, 'layers', 'mark.png'), encodePng(mark, markW, markH));
+    writeFileSync(join(dir, 'layers', 'spare.png'), encodePng(spare, w, h));
     writeFileSync(join(dir, 'handoff.json'), JSON.stringify({
       schemaVersion: 1,
       sceneId: 'src_layers',
@@ -1289,7 +1297,12 @@ test('studio layer edits persist across reopen and change preview when a layer i
       colorRoles: { 'ink.primary': '#1F2933' },
       reference: { file: 'reference.png' },
       layers: [
-        { id: 'lyr_mark', name: 'Mark', file: 'layers/mark.png' },
+        {
+          id: 'lyr_mark',
+          name: 'Mark',
+          file: 'layers/mark.png',
+          bounds: { x: 40, y: 40, width: markW, height: markH },
+        },
         { id: 'lyr_spare', name: 'Spare plate', file: 'layers/spare.png' },
       ],
       paths: [{
@@ -1345,6 +1358,25 @@ test('studio layer edits persist across reopen and change preview when a layer i
       assert.equal(hidden.response.status, 200, JSON.stringify(hidden.body));
       assert.equal(hidden.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark').hidden, true);
 
+      const unlocked = await postLayer(port, 'layers_write', 'layer-lock', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        locked: false,
+      });
+      assert.equal(unlocked.response.status, 200, JSON.stringify(unlocked.body));
+
+      const translated = await postLayer(port, 'layers_write', 'layer-translate', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        offsetX: 6,
+        offsetY: 3,
+      });
+      assert.equal(translated.response.status, 200, JSON.stringify(translated.body));
+      assert.deepEqual(
+        translated.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark'),
+        { id: 'lyr_mark', name: 'Mark', stackIndex: 1, hidden: true, locked: false, offsetX: 6, offsetY: 3 },
+      );
+
       const frame = await fetch(`http://127.0.0.1:${port}/api/projects/layers_write/preview?frame=0&format=rgba`);
       assert.equal(frame.status, 200);
       const hiddenSha = frame.headers.get('x-frame-sha256');
@@ -1362,12 +1394,14 @@ test('studio layer edits persist across reopen and change preview when a layer i
     assert.ok(row);
     assert.deepEqual(row.scene.layers.map((l) => [l.id, l.stackIndex, l.hidden === true, l.locked === true]), [
       ['lyr_spare', 0, false, false],
-      ['lyr_mark', 1, true, true],
+      ['lyr_mark', 1, true, false],
     ]);
     const handoff = JSON.parse(readFileSync(join(projectDir, 'scenes', 'scn_layers', 'handoff.json'), 'utf8'));
-    assert.equal(handoff.schemaVersion, 3);
+    assert.equal(handoff.schemaVersion, SUPPORTED_SCHEMA_VERSION);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').hidden, true);
-    assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').locked, true);
+    assert.notEqual(handoff.layers.find((l) => l.id === 'lyr_mark').locked, true);
+    assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').offsetX, 6);
+    assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').offsetY, 3);
   } finally {
     clearStudioProjectCache();
     cleanup(root);
@@ -1388,6 +1422,8 @@ test('invalid layer bodies and session refusals leave the project unchanged', as
         ['layer-hidden', { sceneId: 'scn_a', layerId: 'lyr_missing', hidden: true }, 'layer.unknown'],
         ['layer-lock', { sceneId: 'scn_a', layerId: 'lyr_mark', locked: 'yes' }, 'body.invalid'],
         ['layer-hidden', { sceneId: 'scn_a', layerId: 'lyr_mark', hidden: true, extra: true }, 'body.invalid'],
+        ['layer-translate', { sceneId: 'scn_a', layerId: 'lyr_mark', offsetX: 1.5, offsetY: 0 }, 'body.invalid'],
+        ['layer-translate', { sceneId: 'scn_a', layerId: 'lyr_missing', offsetX: 1, offsetY: 0 }, 'layer.unknown'],
       ];
       for (const [action, body, code] of cases) {
         const result = await postLayer(port, 'layer_refuse', action, body);

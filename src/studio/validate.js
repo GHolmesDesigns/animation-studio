@@ -386,7 +386,8 @@ export function parseTimingBody(action, body) {
  * @typedef {{ action: 'stack-order', body: { sceneId: string, layerIds: ReadonlyArray<string> } }} StackOrderRequest
  * @typedef {{ action: 'layer-hidden', body: { sceneId: string, layerId: string, hidden: boolean } }} LayerHiddenRequest
  * @typedef {{ action: 'layer-lock', body: { sceneId: string, layerId: string, locked: boolean } }} LayerLockRequest
- * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest} LayerRequest
+ * @typedef {{ action: 'layer-translate', body: { sceneId: string, layerId: string, offsetX: number, offsetY: number } }} LayerTranslateRequest
+ * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest | LayerTranslateRequest} LayerRequest
  */
 
 /**
@@ -420,6 +421,41 @@ export function parseLayerBody(action, body) {
       ids.push(id);
     }
     return { ok: true, request: { action, body: { sceneId: sceneId.id, layerIds: ids } } };
+  }
+
+  if (action === 'layer-translate') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', 'offsetX', 'offsetY']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const offsetX = parsed.record.offsetX;
+    const offsetY = parsed.record.offsetY;
+    if (!Number.isInteger(offsetX)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/offsetX', 'offsetX must be an integer.')],
+      };
+    }
+    if (!Number.isInteger(offsetY)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/offsetY', 'offsetY must be an integer.')],
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        body: {
+          sceneId: sceneId.id,
+          layerId: layerId.id,
+          offsetX,
+          offsetY,
+        },
+      },
+    };
   }
 
   if (action === 'layer-hidden' || action === 'layer-lock') {

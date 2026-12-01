@@ -16,6 +16,26 @@ import { reviseProjectScene } from './io.js';
 const failed = (errors) => ({ ok: false, errors });
 
 /**
+ * @param {import('./project-schema.js').SceneApproval} approval
+ * @param {Scene} scene
+ */
+function syncApprovedPaths(approval, scene) {
+  if (approval.status !== 'approved') return approval;
+  const byId = new Map(scene.paths.map((path) => [path.id, path]));
+  return {
+    ...approval,
+    paths: approval.paths.map((path) => {
+      const current = byId.get(path.id);
+      if (!current) return path;
+      return {
+        ...path,
+        points: current.points.map((pt) => /** @type {const} */ ([pt[0], pt[1]])),
+      };
+    }),
+  };
+}
+
+/**
  * @param {Project} project
  * @param {string} sceneId
  * @returns {{ ok: true, scene: Scene, index: number } | { ok: false, errors: ProjectError[] }}
@@ -163,4 +183,94 @@ export function setLayerLocked(project, sceneId, layerId, locked) {
     layer.id === layerId ? { ...layer, locked } : layer
   ));
   return reviseProjectScene(project, sceneId, withLayers(entry.scene, layers));
+}
+
+/**
+ * @param {Scene} scene
+ * @param {{ x: number, y: number, width: number, height: number }} bounds
+ * @param {ReadonlyArray<import('../scene/import-prepared-scene.js').ScenePath>} paths
+ * @returns {ProjectError[]}
+ */
+function translationErrors(scene, bounds, paths) {
+  const { width, height } = scene.canvas;
+  /** @type {ProjectError[]} */
+  const errors = [];
+  if (bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+    errors.push({
+      code: 'layer.out-of-bounds',
+      path: '/offset',
+      message: 'Translated layer bounds do not fit inside the scene canvas.',
+    });
+  }
+  for (const path of paths) {
+    for (let i = 0; i < path.points.length; i += 1) {
+      const [x, y] = path.points[i];
+      if (x < 0 || x > width || y < 0 || y > height) {
+        errors.push({
+          code: 'path.out-of-bounds',
+          path: '/offset',
+          message: `Path "${path.id}" point ${i} lies outside the ${width}×${height} canvas after translation.`,
+        });
+        return errors;
+      }
+    }
+  }
+  return errors;
+}
+
+/**
+ * Move one layer by an absolute pixel offset. Bounds and that layer's paths shift
+ * together; locked layers refuse.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {number} offsetX
+ * @param {number} offsetY
+ */
+export function setLayerTranslate(project, sceneId, layerId, offsetX, offsetY) {
+  if (!Number.isInteger(offsetX) || !Number.isInteger(offsetY)) {
+    return failed([{
+      code: 'body.invalid',
+      path: '/offset',
+      message: 'offsetX and offsetY must be integers.',
+    }]);
+  }
+  const entry = sceneEntry(project, sceneId);
+  if (!entry.ok) return entry;
+  const found = findLayer(entry.scene.layers, layerId);
+  if (!found.ok) return found;
+  const { layer } = found;
+  if (layer.locked === true) {
+    return failed([{
+      code: 'layer.locked',
+      path: '/layerId',
+      message: `Layer "${layer.name}" is locked and cannot be translated.`,
+    }]);
+  }
+  const prevX = layer.offsetX ?? 0;
+  const prevY = layer.offsetY ?? 0;
+  const dx = offsetX - prevX;
+  const dy = offsetY - prevY;
+  if (dx === 0 && dy === 0) {
+    return reviseProjectScene(project, sceneId, entry.scene);
+  }
+  const bounds = {
+    ...layer.bounds,
+    x: layer.bounds.x + dx,
+    y: layer.bounds.y + dy,
+  };
+  const paths = entry.scene.paths.map((path) => (
+    path.layerId === layerId
+      ? { ...path, points: path.points.map((pt) => /** @type {const} */ ([pt[0] + dx, pt[1] + dy])) }
+      : path
+  ));
+  const placementErrors = translationErrors(entry.scene, bounds, paths.filter((p) => p.layerId === layerId));
+  if (placementErrors.length > 0) return failed(placementErrors);
+  const layers = entry.scene.layers.map((row) => (
+    row.id === layerId ? { ...row, bounds, offsetX, offsetY } : row
+  ));
+  const nextScene = withLayers({ ...entry.scene, paths }, layers);
+  const row = project.scenes[entry.index];
+  const approval = syncApprovedPaths(row.approval, nextScene);
+  return reviseProjectScene(project, sceneId, nextScene, approval);
 }

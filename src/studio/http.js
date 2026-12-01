@@ -500,7 +500,7 @@ export function createStudioServer(options = {}) {
       }
 
       const layerMatch = pathname.match(
-        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock)$/,
+        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock|layer-translate)$/,
       );
       if (layerMatch) {
         if (method !== 'POST') {
@@ -533,7 +533,15 @@ export function createStudioServer(options = {}) {
           if (request.action === 'layer-hidden') {
             return session.setLayerHidden(request.body.sceneId, request.body.layerId, request.body.hidden);
           }
-          return session.setLayerLocked(request.body.sceneId, request.body.layerId, request.body.locked);
+          if (request.action === 'layer-lock') {
+            return session.setLayerLocked(request.body.sceneId, request.body.layerId, request.body.locked);
+          }
+          return session.setLayerTranslate(
+            request.body.sceneId,
+            request.body.layerId,
+            request.body.offsetX,
+            request.body.offsetY,
+          );
         });
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'

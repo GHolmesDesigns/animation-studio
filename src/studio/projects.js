@@ -96,6 +96,8 @@ export function studioProjectSummary(project, folderId) {
           stackIndex: layer.stackIndex,
           hidden: layer.hidden === true,
           locked: layer.locked === true,
+          offsetX: layer.offsetX ?? 0,
+          offsetY: layer.offsetY ?? 0,
         })),
         objectCues: scene.objectCues.map((cue) => ({
           layerId: cue.layerId,
