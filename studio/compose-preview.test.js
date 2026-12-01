@@ -203,7 +203,7 @@ test('a Compose preview error is visible and the scene list remains', async () =
   };
   const selected = renderComposeSceneList(doc, doc.list, doc.empty, project, 'scn_b');
   assert.equal(selected, 'scn_b');
-  const buttonsBefore = walk(doc.list).filter((el) => el.tag === 'button');
+  const buttonsBefore = walk(doc.list).filter((el) => el.className === 'compose-scene-button');
   assert.equal(buttonsBefore.length, 2);
 
   const result = await fetchComposePreviewPng({
@@ -225,7 +225,7 @@ test('a Compose preview error is visible and the scene list remains', async () =
   assert.equal(doc.status.hidden, false);
   assert.match(doc.status.textContent, /Could not load the scene frame/);
 
-  const buttonsAfter = walk(doc.list).filter((el) => el.tag === 'button');
+  const buttonsAfter = walk(doc.list).filter((el) => el.className === 'compose-scene-button');
   assert.equal(buttonsAfter.length, 2);
   assert.equal(buttonsAfter[0].getAttribute('data-scene-id'), 'scn_a');
   assert.equal(buttonsAfter[1].getAttribute('data-scene-id'), 'scn_b');
