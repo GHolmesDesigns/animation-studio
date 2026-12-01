@@ -189,9 +189,10 @@ export class ProjectSession {
 
   /**
    * Set how long one object takes to draw, in integer ticks.
+   * Null clears the duration and restores the fixed pen speed.
    * @param {string} sceneId
    * @param {string} layerId
-   * @param {number} durationTicks
+   * @param {number | null} durationTicks
    */
   setObjectDrawDuration(sceneId, layerId, durationTicks) {
     return this.#editProject((project) => setObjectDrawDuration(project, sceneId, layerId, durationTicks));

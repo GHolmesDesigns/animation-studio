@@ -562,10 +562,11 @@ export function setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks
 /**
  * Give one object a draw duration. Other objects keep their timing.
  * A duration that cannot give every stroke and lift one frame is refused.
+ * Pass `null` to clear a duration and restore the fixed pen speed.
  * @param {Project} project
  * @param {string} sceneId
  * @param {string} layerId
- * @param {number} durationTicks
+ * @param {number | null} durationTicks
  * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
  */
 export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) {
@@ -598,6 +599,28 @@ export function setObjectDrawDuration(project, sceneId, layerId, durationTicks) 
       }],
     };
   }
+  if (durationTicks === null) {
+    const objectCues = entry.objectCues.some((c) => c.layerId === layerId)
+      ? entry.objectCues.map((c) => {
+        const cloned = cloneObjectCue(c);
+        if (c.layerId !== layerId) return cloned;
+        return { ...cloned, drawDurationTicks: null };
+      })
+      : [...entry.objectCues.map((c) => cloneObjectCue(c)), {
+        layerId,
+        cueTicks: deriveObjectCues(entry.scene, entry.timing).find((c) => c.layerId === layerId)?.cueTicks ?? 0,
+        drawDurationTicks: null,
+        reveal: defaultObjectReveal(),
+        anchor: null,
+      }];
+    const applied = applyCues(entry.scene, objectCues, entry.holdTicks);
+    if (!applied.ok) return applied;
+    const scenes = project.scenes.map((s, i) => (i === index
+      ? { ...s, objectCues, timing: applied.timing, timeline: applied.timeline }
+      : s));
+    return { ok: true, project: freezeProject({ ...project, scenes }) };
+  }
+
   const pathIds = objectPathIds(entry.scene, layerId);
   const strokeCount = pathIds.length;
   const base = resolveTimeline(entry.scene);

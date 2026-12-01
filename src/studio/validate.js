@@ -204,7 +204,7 @@ const TIMING_ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
  * @typedef {{ action: 'scene-cue', body: { sceneId: string, cueTicks: number } }} SceneCueRequest
  * @typedef {{ action: 'scene-hold', body: { sceneId: string, holdTicks: number } }} SceneHoldRequest
  * @typedef {{ action: 'object-cue', body: { sceneId: string, layerId: string, cueTicks: number } }} ObjectCueRequest
- * @typedef {{ action: 'object-duration', body: { sceneId: string, layerId: string, durationTicks: number } }} ObjectDurationRequest
+ * @typedef {{ action: 'object-duration', body: { sceneId: string, layerId: string, durationTicks: number | null } }} ObjectDurationRequest
  * @typedef {{ action: 'object-anchor', body: { sceneId: string, layerId: string, wordIndex: number | null } }} ObjectAnchorRequest
  * @typedef {SceneCueRequest | SceneHoldRequest | ObjectCueRequest | ObjectDurationRequest | ObjectAnchorRequest} TimingRequest
  */
@@ -326,6 +326,15 @@ export function parseTimingBody(action, body) {
     if (!sceneId.ok) return sceneId;
     const layerId = parseTimingId(parsed.record.layerId, 'layerId');
     if (!layerId.ok) return layerId;
+    if (action === 'object-duration' && parsed.record.durationTicks === null) {
+      return {
+        ok: true,
+        request: {
+          action,
+          body: { sceneId: sceneId.id, layerId: layerId.id, durationTicks: null },
+        },
+      };
+    }
     const ticks = parseTimingTicks(parsed.record[field], field, action === 'object-cue' ? 'frame' : 'duration');
     if (!ticks.ok) return ticks;
     if (action === 'object-cue') {

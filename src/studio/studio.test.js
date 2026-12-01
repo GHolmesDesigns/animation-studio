@@ -27,6 +27,7 @@ import { clearStudioProjectCache } from './projects.js';
 import {
   projectMetaRows, saveSceneTiming, sceneTimingView, scrubMaxFrame,
 } from '../../studio/scene-timing.js';
+import { saveObjectTiming } from '../../studio/object-timing.js';
 import { clearStudioProposalCache } from './proposals.js';
 import { DEFAULT_PORT } from './config.js';
 
@@ -917,10 +918,15 @@ test('studio timing edits persist across reopen and show on the project summary'
       assert.equal(sceneB.cueTicks, 15 * TICKS_PER_FRAME);
       assert.deepEqual(sceneA.objectCues[0], {
         layerId: 'lyr_mark',
+        name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: null,
+        reveal: 'draw',
         anchor: null,
       });
+      assert.deepEqual(before.body.project.narration.words, [
+        { index: 0, text: 'mark', startTicks: 0 },
+      ]);
 
       const sceneCue = await postTiming(port, 'timing_cut', 'scene-cue', {
         sceneId: 'scn_b',
@@ -959,8 +965,10 @@ test('studio timing edits persist across reopen and show on the project summary'
       const savedMark = anchor.body.project.scenes.find((scene) => scene.id === 'scn_a').objectCues[0];
       assert.deepEqual(savedMark, {
         layerId: 'lyr_mark',
+        name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: 7,
+        reveal: 'draw',
         anchor: { wordIndex: 0 },
       });
 
@@ -1238,6 +1246,224 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
     assert.equal(keptA?.cueTicks, 0);
     assert.equal(keptA?.holdTicks, 4 * TICKS_PER_FRAME);
     assert.equal(keptB?.cueTicks, 22 * TICKS_PER_FRAME);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('the project page mounts the object table and refreshes preview after a successful write', () => {
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
+  assert.match(html, /id="object-timing-heading"/);
+  assert.match(html, /id="object-timing"/);
+  assert.match(html, /aria-labelledby="object-timing-heading"/);
+  assert.match(js, /from '\.\/object-timing\.js'/);
+  assert.match(js, /saveObjectTiming\(/);
+  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*showObjectTimingError\(/);
+  assert.match(js, /setObjectTimingStatus\([\s\S]*?\);\s*await showFrame\(currentFrame\)/);
+});
+
+/**
+ * @param {string} projectDir
+ * @param {string} sceneId
+ */
+function sceneStrokeTicks(projectDir, sceneId) {
+  const session = new ProjectSession();
+  assert.equal(session.open(projectDir).ok, true);
+  const entry = session.project?.scenes.find((scene) => scene.scene.id === sceneId);
+  assert.ok(entry);
+  return entry.timing.strokes.map((stroke) => [stroke.pathId, stroke.startTicks, stroke.endTicks]);
+}
+
+test('object cue, duration and anchor persist across reopen, and a refusal writes nothing', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-object-page-'));
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'object_cut');
+    attachNarrationWords(projectDir, [
+      { text: 'mark', startSeconds: 0, endSeconds: 0.2 },
+    ]);
+    const noWordsDir = savePilotProject(projectsDir, 'no_words');
+    const noWordsHash = sha256File(join(noWordsDir, 'project.json'));
+    for (const mode of /** @type {const} */ (['wipe', 'fade', 'pop'])) {
+      const folderId = `reveal_${mode}`;
+      const revealDir = savePilotProject(projectsDir, folderId);
+      const session = new ProjectSession();
+      assert.equal(session.open(revealDir).ok, true);
+      const revealed = session.setObjectReveal('scn_a', 'lyr_mark', mode === 'wipe'
+        ? { mode, direction: 'left-to-right' }
+        : { mode });
+      assert.equal(revealed.ok, true, JSON.stringify(revealed.errors));
+      assert.equal(session.save(revealDir).ok, true);
+      attachNarrationWords(revealDir, [
+        { text: 'early', startSeconds: 0, endSeconds: 0.2 },
+        { text: 'late', startSeconds: 0.45, endSeconds: 0.6 },
+      ]);
+    }
+
+    await withStudio({ projectsDir }, async (port) => {
+      /** @type {(path: string, init?: RequestInit) => Promise<Response>} */
+      const clientFetch = (path, init) => fetch(`http://127.0.0.1:${port}${path}`, init);
+      const before = await fetchJson(port, '/api/projects/object_cut');
+      assert.equal(before.response.status, 200);
+      const view = sceneTimingView(before.body.project);
+      const sceneA = view.scenes.find((scene) => scene.id === 'scn_a');
+      const sceneB = view.scenes.find((scene) => scene.id === 'scn_b');
+      assert.ok(sceneA && sceneB);
+      const mark = sceneA.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+      const other = sceneB.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+      assert.ok(mark && other);
+      assert.equal(mark.name, 'Mark');
+      assert.equal(mark.reveal, 'draw');
+      assert.equal(mark.anchor, null);
+      assert.equal(mark.drawDurationTicks, null);
+      assert.deepEqual(before.body.project.narration.words, [
+        { index: 0, text: 'mark', startTicks: 0 },
+      ]);
+
+      const beforePreview = await fetch(
+        'http://127.0.0.1:' + port + '/api/projects/object_cut/preview?frame=0&format=rgba',
+      );
+      assert.equal(beforePreview.status, 200);
+      const beforeSha = beforePreview.headers.get('x-frame-sha256');
+      assert.equal(typeof beforeSha, 'string');
+
+      const savedCue = await saveObjectTiming(
+        clientFetch, 'object_cut', 'cue', 'scn_a', 'lyr_mark', '2', view,
+      );
+      assert.equal(savedCue.ok, true, savedCue.message);
+      assert.equal(savedCue.posted, true);
+      assert.notEqual(savedCue.view, view);
+      const cued = savedCue.view?.scenes.find((scene) => scene.id === 'scn_a')
+        ?.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+      assert.equal(cued?.cueTicks, 2 * TICKS_PER_FRAME);
+      assert.equal(
+        savedCue.view?.scenes.find((scene) => scene.id === 'scn_b')
+          ?.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.cueTicks,
+        other.cueTicks,
+      );
+      const afterPreview = await fetch(
+        'http://127.0.0.1:' + port + '/api/projects/object_cut/preview?frame=0&format=rgba',
+      );
+      assert.equal(afterPreview.status, 200);
+      assert.notEqual(afterPreview.headers.get('x-frame-sha256'), beforeSha);
+
+      const paced = sceneStrokeTicks(projectDir, 'scn_a');
+      const savedDuration = await saveObjectTiming(
+        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', '7', /** @type {any} */ (savedCue.view),
+      );
+      assert.equal(savedDuration.ok, true, savedDuration.message);
+      assert.equal(
+        savedDuration.view?.scenes.find((scene) => scene.id === 'scn_a')
+          ?.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.drawDurationTicks,
+        7,
+      );
+      assert.notDeepEqual(sceneStrokeTicks(projectDir, 'scn_a'), paced);
+
+      const savedAnchor = await saveObjectTiming(
+        clientFetch, 'object_cut', 'anchor', 'scn_a', 'lyr_mark', '0', /** @type {any} */ (savedDuration.view),
+      );
+      assert.equal(savedAnchor.ok, true, savedAnchor.message);
+      assert.deepEqual(
+        savedAnchor.view?.scenes.find((scene) => scene.id === 'scn_a')
+          ?.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.anchor,
+        { wordIndex: 0 },
+      );
+
+      const clearedDuration = await saveObjectTiming(
+        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', '', /** @type {any} */ (savedAnchor.view),
+      );
+      assert.equal(clearedDuration.ok, true, clearedDuration.message);
+      assert.equal(
+        clearedDuration.view?.scenes.find((scene) => scene.id === 'scn_a')
+          ?.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.drawDurationTicks,
+        null,
+      );
+      assert.deepEqual(sceneStrokeTicks(projectDir, 'scn_a'), paced);
+      assert.deepEqual(
+        clearedDuration.view?.scenes.find((scene) => scene.id === 'scn_a')
+          ?.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.anchor,
+        { wordIndex: 0 },
+      );
+
+      const clearedAnchor = await saveObjectTiming(
+        clientFetch, 'object_cut', 'anchor', 'scn_a', 'lyr_mark', '', /** @type {any} */ (clearedDuration.view),
+      );
+      assert.equal(clearedAnchor.ok, true, clearedAnchor.message);
+      const clearedMark = clearedAnchor.view?.scenes.find((scene) => scene.id === 'scn_a')
+        ?.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+      assert.equal(clearedMark?.cueTicks, 2 * TICKS_PER_FRAME);
+      assert.equal(clearedMark?.drawDurationTicks, null);
+      assert.equal(clearedMark?.anchor, null);
+
+      const again = await fetchJson(port, '/api/projects/object_cut');
+      const reloaded = sceneTimingView(again.body.project);
+      const kept = reloaded.scenes.find((scene) => scene.id === 'scn_a')
+        ?.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+      assert.equal(kept?.cueTicks, 2 * TICKS_PER_FRAME);
+      assert.equal(kept?.drawDurationTicks, null);
+      assert.equal(kept?.anchor, null);
+
+      const page = await fetch('http://127.0.0.1:' + port + '/projects/object_cut');
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /id="object-timing"/);
+      const module = await fetch('http://127.0.0.1:' + port + '/object-timing.js');
+      assert.equal(module.status, 200);
+      assert.match(module.headers.get('content-type') ?? '', /javascript/);
+
+      const hash = sha256File(join(projectDir, 'project.json'));
+      const typed = await saveObjectTiming(
+        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', '1.5', reloaded,
+      );
+      assert.equal(typed.ok, false);
+      assert.equal(typed.posted, false);
+      assert.match(typed.message, /positive whole number of ticks/);
+      assert.equal(typed.view, reloaded);
+      assert.equal(sha256File(join(projectDir, 'project.json')), hash);
+
+      const noWords = await fetchJson(port, '/api/projects/no_words');
+      const noWordsView = sceneTimingView(noWords.body.project);
+      assert.deepEqual(noWords.body.project.narration.words, []);
+      const refusedWords = await saveObjectTiming(
+        clientFetch, 'no_words', 'anchor', 'scn_a', 'lyr_mark', '0', noWordsView,
+      );
+      assert.equal(refusedWords.ok, false);
+      assert.equal(refusedWords.posted, true);
+      assert.match(refusedWords.message, /anchor\.no-words/);
+      assert.match(refusedWords.message, /no narration words/);
+      assert.equal(refusedWords.view, noWordsView);
+      assert.equal(sha256File(join(noWordsDir, 'project.json')), noWordsHash);
+
+      for (const mode of /** @type {const} */ (['wipe', 'fade', 'pop'])) {
+        const folderId = `reveal_${mode}`;
+        const revealDir = join(projectsDir, folderId);
+        const revealHash = sha256File(join(revealDir, 'project.json'));
+        const opened = await fetchJson(port, `/api/projects/${folderId}`);
+        const revealView = sceneTimingView(opened.body.project);
+        const revealCue = revealView.scenes.find((scene) => scene.id === 'scn_a')
+          ?.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+        assert.equal(revealCue?.reveal, mode);
+        const refused = await saveObjectTiming(
+          clientFetch, folderId, 'anchor', 'scn_a', 'lyr_mark', '1', revealView,
+        );
+        assert.equal(refused.ok, false);
+        assert.equal(refused.posted, true);
+        assert.match(refused.message, /anchor\.past-window/);
+        assert.match(refused.message, new RegExp(mode));
+        assert.match(refused.message, /left unchanged/);
+        assert.equal(refused.view, revealView);
+        assert.equal(sha256File(join(revealDir, 'project.json')), revealHash);
+      }
+    });
+
+    const opened = new ProjectSession();
+    assert.equal(opened.open(projectDir).ok, true);
+    const kept = opened.project?.scenes.find((scene) => scene.scene.id === 'scn_a')
+      ?.objectCues.find((cue) => cue.layerId === 'lyr_mark');
+    assert.equal(kept?.cueTicks, 2 * TICKS_PER_FRAME);
+    assert.equal(kept?.drawDurationTicks, null);
+    assert.equal(kept?.anchor, null);
   } finally {
     clearStudioProjectCache();
     cleanup(projectsDir);
