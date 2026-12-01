@@ -26,7 +26,13 @@ import {
   applyEditorMode,
   EDITOR_MODES,
   editorModeHref,
+  parseEditorMode,
 } from './editor-mode.js';
+import {
+  composeSceneHref,
+  parseComposeScene,
+  renderComposeSceneList,
+} from './compose-scenes.js';
 import {
   bindLaterRail,
   bindNewProject,
@@ -68,8 +74,12 @@ let previewObjectUrl = null;
 let previewToken = 0;
 /** @type {ReturnType<typeof sceneTimingView> | null} */
 let currentTimingView = null;
+/** @type {Record<string, any> | null} */
+let currentProjectSummary = null;
 /** @type {string | null} */
 let selectedObjectSceneId = null;
+/** @type {string | null} */
+let selectedComposeSceneId = null;
 /** @type {number} */
 let timingGeneration = 0;
 /** @type {boolean} */
@@ -89,6 +99,8 @@ const projectMeta = document.getElementById('project-meta');
 const projectError = document.getElementById('project-error');
 const sceneTimingStatus = document.getElementById('scene-timing-status');
 const sceneList = document.getElementById('scene-list');
+const composeSceneList = document.getElementById('compose-scene-list');
+const composeSceneEmpty = document.getElementById('compose-scene-empty');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
 const timelineStatus = document.getElementById('timeline-status');
@@ -603,15 +615,71 @@ function setSiteHeaderVisible(visible) {
 }
 
 /**
- * Point each mode tab at this project so a direct link restores the mode.
+ * Project path with the current mode and Compose scene selection.
+ * @param {string} projectId
+ * @param {string} mode
+ * @param {string | null | undefined} [sceneId]
+ */
+function projectEditorHref(projectId, mode, sceneId = selectedComposeSceneId) {
+  const path = `/projects/${encodeURIComponent(projectId)}`;
+  const withMode = editorModeHref(path, mode);
+  return composeSceneHref(withMode, parseEditorMode(withMode), sceneId);
+}
+
+/**
+ * Point each mode tab at this project so a direct link restores the mode
+ * and the Compose scene selection.
  * @param {string} projectId
  */
 function syncModeTabHrefs(projectId) {
-  const path = `/projects/${encodeURIComponent(projectId)}`;
   for (const mode of EDITOR_MODES) {
     const tab = document.getElementById(`mode-${mode}`);
     if (!tab) continue;
-    tab.setAttribute('href', editorModeHref(path, mode));
+    tab.setAttribute('href', projectEditorHref(projectId, mode));
+  }
+}
+
+/**
+ * Render Compose scenes from the open summary. Selection does not write.
+ * @param {string | null | undefined} [wantedSceneId]
+ * @returns {string | null}
+ */
+function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
+  if (!composeSceneList) {
+    selectedComposeSceneId = null;
+    return null;
+  }
+  selectedComposeSceneId = renderComposeSceneList(
+    document,
+    composeSceneList,
+    composeSceneEmpty,
+    currentProjectSummary,
+    wantedSceneId,
+    {
+      onSelect(sceneId) {
+        selectComposeScene(sceneId);
+      },
+    },
+  );
+  return selectedComposeSceneId;
+}
+
+/**
+ * Keep Compose selection in the URL. Does not load or write the project.
+ * @param {string} sceneId
+ */
+function selectComposeScene(sceneId) {
+  const id = routeProjectId();
+  if (!id) return;
+  selectedComposeSceneId = applyComposeScenes(sceneId);
+  const mode = parseEditorMode(window.location.search);
+  const selectedMode = mode === 'compose' ? mode : 'compose';
+  applyEditorMode(document, selectedMode);
+  syncModeTabHrefs(id);
+  const next = projectEditorHref(id, selectedMode, selectedComposeSceneId);
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (next !== current) {
+    history.pushState({ editorMode: selectedMode, composeScene: selectedComposeSceneId }, '', next);
   }
 }
 
@@ -625,9 +693,11 @@ function selectEditorMode(mode) {
   const id = routeProjectId();
   if (id) {
     syncModeTabHrefs(id);
-    const next = editorModeHref(`/projects/${encodeURIComponent(id)}`, selected);
+    const next = projectEditorHref(id, selected, selectedComposeSceneId);
     const current = `${window.location.pathname}${window.location.search}`;
-    if (next !== current) history.pushState({ editorMode: selected }, '', next);
+    if (next !== current) {
+      history.pushState({ editorMode: selected, composeScene: selectedComposeSceneId }, '', next);
+    }
   }
   return selected;
 }
@@ -636,6 +706,8 @@ async function loadHome() {
   timingGeneration += 1;
   stopPlayback();
   currentProjectId = null;
+  currentProjectSummary = null;
+  selectedComposeSceneId = null;
   currentProposalId = null;
   currentProposalView = null;
   setSiteHeaderVisible(true);
@@ -646,6 +718,11 @@ async function loadHome() {
   showHomeNotice(proposalsHomeMessage, '');
   if (projectList) projectList.replaceChildren();
   if (proposalList) proposalList.replaceChildren();
+  if (composeSceneList) composeSceneList.replaceChildren();
+  if (composeSceneEmpty) {
+    composeSceneEmpty.hidden = true;
+    composeSceneEmpty.textContent = '';
+  }
 
   const { response, body } = await api('/api/projects');
   if (!response.ok) {
@@ -701,8 +778,10 @@ async function loadProject(projectId, options = {}) {
       projectError.textContent = body.errors?.[0]?.message ?? 'Project not found.';
     }
     currentProjectId = null;
+    currentProjectSummary = null;
     durationFrames = 0;
     clearSceneTiming();
+    applyComposeScenes(null);
     if (preflightList) preflightList.replaceChildren();
     btnExport.disabled = true;
     return;
@@ -711,12 +790,15 @@ async function loadProject(projectId, options = {}) {
 
   const project = body.project;
   currentProjectId = project.folderId;
+  currentProjectSummary = project;
   if (preflightList) renderPreflight(document, preflightList, project);
   if (projectName) projectName.textContent = project.name;
   if (!options.keepExport) currentFrame = 0;
   const view = sceneTimingView(project);
   applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
+  applyComposeScenes(parseComposeScene(window.location.search) ?? selectedComposeSceneId);
+  syncModeTabHrefs(project.folderId);
   btnExport.disabled = false;
   await showFrame(currentFrame);
 }
@@ -1085,8 +1167,12 @@ async function route() {
     return;
   }
   applyEditorMode(document, window.location.search);
+  selectedComposeSceneId = parseComposeScene(window.location.search);
   syncModeTabHrefs(id);
-  if (currentProjectId === id && projectView && !projectView.hasAttribute('hidden')) return;
+  if (currentProjectId === id && projectView && !projectView.hasAttribute('hidden')) {
+    applyComposeScenes(selectedComposeSceneId);
+    return;
+  }
   await loadProject(id);
 }
 

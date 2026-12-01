@@ -353,6 +353,35 @@ body {
   display: none;
 }
 
+.compose-scene-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  max-width: 40rem;
+}
+
+.compose-scene-list li {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--space-3) 0;
+}
+
+.compose-scene-button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+}
+
+.compose-scene-button[aria-current="true"] {
+  font-weight: var(--type-heading-weight);
+}
+
 .animate-layout {
   display: flex;
   flex-direction: column;
