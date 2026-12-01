@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
-import { MANIFEST_FILE } from '../scene/handoff-schema.js';
+import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { resolveTimeline } from '../scene/timeline.js';
 import { applyCues, deriveObjectCues } from './cues.js';
 import { migrateProjectDocument } from './migrate.js';
@@ -19,6 +19,7 @@ import {
   NARRATION_DIR, PROJECT_FILE, PROJECT_KIND, PROJECT_LIMITS, PROJECT_SCHEMA_VERSION,
   RENDERS_DIR, SCENES_DIR, validateProjectDocument,
 } from './project-schema.js';
+import { withTimelineComposeHidden } from './layers.js';
 import { cloneObjectCue, withTimelineReveals } from './reveal.js';
 import { authorTiming, timelineFromAuthored } from './timing.js';
 
@@ -371,7 +372,7 @@ export function loadProject(directory) {
         strokes: ref.timing.strokes.map((s) => ({ ...s })),
         durationTicks: ref.timing.durationTicks,
       },
-      timeline: withTimelineReveals(timed.timeline, objectCues),
+      timeline: withTimelineComposeHidden(withTimelineReveals(timed.timeline, objectCues), scene),
       approval: cloneApproval(ref.approval),
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
@@ -501,7 +502,7 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
  */
 function sceneToManifest(scene) {
   return {
-    schemaVersion: 1,
+    schemaVersion: SUPPORTED_SCHEMA_VERSION,
     sceneId: scene.id,
     name: scene.name,
     canvas: { width: scene.canvas.width, height: scene.canvas.height },
@@ -513,6 +514,8 @@ function sceneToManifest(scene) {
       kind: 'raster',
       file: l.file,
       bounds: { ...l.bounds },
+      ...(l.hidden === true ? { hidden: true } : {}),
+      ...(l.locked === true ? { locked: true } : {}),
     })),
     paths: scene.paths.map((p) => ({
       id: p.id,

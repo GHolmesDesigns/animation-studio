@@ -220,8 +220,8 @@ test('project list and open match summarizeProject name, scene count and duratio
       for (const scene of opened.body.project.scenes) {
         assert.ok(Array.isArray(scene.layers));
         assert.deepEqual(
-          scene.layers.map((layer) => [layer.id, layer.name, layer.stackIndex]),
-          [['lyr_mark', 'Mark', 0]],
+          scene.layers.map((layer) => [layer.id, layer.name, layer.stackIndex, layer.hidden, layer.locked]),
+          [['lyr_mark', 'Mark', 0, false, false]],
         );
       }
     });
@@ -281,10 +281,10 @@ test('studio project summary lists every layer by id and name, including one wit
       const row = opened.body.project.scenes.find((item) => item.id === 'scn_layers');
       assert.ok(row);
       assert.deepEqual(
-        row.layers.map((layer) => [layer.id, layer.name, layer.stackIndex]),
+        row.layers.map((layer) => [layer.id, layer.name, layer.stackIndex, layer.hidden, layer.locked]),
         [
-          ['lyr_mark', 'Mark', 0],
-          ['lyr_spare', 'Spare plate', 1],
+          ['lyr_mark', 'Mark', 0, false, false],
+          ['lyr_spare', 'Spare plate', 1, false, false],
         ],
       );
       assert.deepEqual(
@@ -1007,6 +1007,20 @@ function postTiming(port, folderId, action, body) {
 }
 
 /**
+ * @param {number} port
+ * @param {string} folderId
+ * @param {string} action
+ * @param {unknown} body
+ */
+function postLayer(port, folderId, action, body) {
+  return fetchJson(port, `/api/projects/${folderId}/layers/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
  * @param {string} projectDir
  * @param {ReadonlyArray<{ text: string, startSeconds: number, endSeconds: number }>} words
  */
@@ -1230,6 +1244,178 @@ test('a timing request for another project folder does not change this project',
     const target = new ProjectSession();
     assert.equal(target.open(projectB).ok, true);
     assert.equal(target.project?.scenes.find((scene) => scene.scene.id === 'scn_b')?.cueTicks, 20 * TICKS_PER_FRAME);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(outside);
+  }
+});
+
+test('studio layer edits persist across reopen and change preview when a layer is hidden', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-layers-write-'));
+  clearStudioProjectCache();
+  const root = mkdtempSync(join(tmpdir(), 'studio-layers-write-src-'));
+  try {
+    const dir = join(root, 'src_layers');
+    mkdirSync(join(dir, 'layers'), { recursive: true });
+    const w = 320;
+    const h = 180;
+    const ink = new Uint8Array(w * h * 4);
+    ink.fill(0);
+    ink[3] = 255;
+    writeFileSync(join(dir, 'reference.png'), encodePng(ink, w, h));
+    writeFileSync(join(dir, 'layers', 'mark.png'), encodePng(ink, w, h));
+    writeFileSync(join(dir, 'layers', 'spare.png'), encodePng(ink, w, h));
+    writeFileSync(join(dir, 'handoff.json'), JSON.stringify({
+      schemaVersion: 1,
+      sceneId: 'src_layers',
+      name: 'Layer stack',
+      canvas: { width: w, height: h },
+      colorRoles: { 'ink.primary': '#1F2933' },
+      reference: { file: 'reference.png' },
+      layers: [
+        { id: 'lyr_mark', name: 'Mark', file: 'layers/mark.png' },
+        { id: 'lyr_spare', name: 'Spare plate', file: 'layers/spare.png' },
+      ],
+      paths: [{
+        id: 'pth_mark',
+        layerId: 'lyr_mark',
+        type: 'polyline',
+        pass: 'ink',
+        colorRole: 'ink.primary',
+        points: [[40, 90], [90, 90]],
+      }],
+      drawOrder: ['pth_mark'],
+    }, null, 2));
+    const imported = importPreparedScene(dir);
+    assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+    const scene = remasterScene(imported.scene, 'scn_layers', 'Layers');
+    const projectDir = join(projectsDir, 'layers_write');
+    mkdirSync(projectDir, { recursive: true });
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_layers', 'Layer writes', [{ scene, approval: approve(scene) }]).ok, true);
+    assert.equal(session.save(projectDir).ok, true);
+    const beforeSha = renderStudioPreviewFrame(/** @type {any} */ (session.project), 0).sha256;
+
+    await withStudio({ projectsDir }, async (port) => {
+      const reordered = await postLayer(port, 'layers_write', 'stack-order', {
+        sceneId: 'scn_layers',
+        layerIds: ['lyr_spare', 'lyr_mark'],
+      });
+      assert.equal(reordered.response.status, 200, JSON.stringify(reordered.body));
+      assert.deepEqual(
+        reordered.body.project.scenes[0].layers.map((layer) => layer.id),
+        ['lyr_spare', 'lyr_mark'],
+      );
+
+      const locked = await postLayer(port, 'layers_write', 'layer-lock', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        locked: true,
+      });
+      assert.equal(locked.response.status, 200, JSON.stringify(locked.body));
+      assert.equal(locked.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark').locked, true);
+
+      const blocked = await postLayer(port, 'layers_write', 'stack-order', {
+        sceneId: 'scn_layers',
+        layerIds: ['lyr_mark', 'lyr_spare'],
+      });
+      assertNamedError(blocked, 400, 'layer.locked');
+
+      const hidden = await postLayer(port, 'layers_write', 'layer-hidden', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        hidden: true,
+      });
+      assert.equal(hidden.response.status, 200, JSON.stringify(hidden.body));
+      assert.equal(hidden.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark').hidden, true);
+
+      const frame = await fetch(`http://127.0.0.1:${port}/api/projects/layers_write/preview?frame=0&format=rgba`);
+      assert.equal(frame.status, 200);
+      const hiddenSha = frame.headers.get('x-frame-sha256');
+      clearStudioProjectCache();
+      const after = new ProjectSession();
+      assert.equal(after.open(projectDir).ok, true);
+      const expectedSha = renderStudioPreviewFrame(/** @type {any} */ (after.project), 0).sha256;
+      assert.equal(hiddenSha, expectedSha);
+      assert.notEqual(hiddenSha, beforeSha);
+    });
+
+    const reopened = new ProjectSession();
+    assert.equal(reopened.open(projectDir).ok, true);
+    const row = reopened.project?.scenes[0];
+    assert.ok(row);
+    assert.deepEqual(row.scene.layers.map((l) => [l.id, l.stackIndex, l.hidden === true, l.locked === true]), [
+      ['lyr_spare', 0, false, false],
+      ['lyr_mark', 1, true, true],
+    ]);
+    const handoff = JSON.parse(readFileSync(join(projectDir, 'scenes', 'scn_layers', 'handoff.json'), 'utf8'));
+    assert.equal(handoff.schemaVersion, 2);
+    assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').hidden, true);
+    assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').locked, true);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(root);
+    cleanup(projectsDir);
+  }
+});
+
+test('invalid layer bodies and session refusals leave the project unchanged', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-layers-refuse-'));
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'layer_refuse');
+    const before = sha256File(join(projectDir, 'project.json'));
+    await withStudio({ projectsDir }, async (port) => {
+      const cases = [
+        ['stack-order', { sceneId: 'scn_a', layerIds: ['lyr_missing'] }, 'layer.unknown'],
+        ['stack-order', { sceneId: 'scn_missing', layerIds: ['lyr_mark'] }, 'scene.unknown'],
+        ['layer-hidden', { sceneId: 'scn_a', layerId: 'lyr_missing', hidden: true }, 'layer.unknown'],
+        ['layer-lock', { sceneId: 'scn_a', layerId: 'lyr_mark', locked: 'yes' }, 'body.invalid'],
+        ['layer-hidden', { sceneId: 'scn_a', layerId: 'lyr_mark', hidden: true, extra: true }, 'body.invalid'],
+      ];
+      for (const [action, body, code] of cases) {
+        const result = await postLayer(port, 'layer_refuse', action, body);
+        assertNamedError(result, 400, code);
+      }
+    });
+    assert.equal(sha256File(join(projectDir, 'project.json')), before);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('a layer request for another project folder does not change this project', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-layers-scope-'));
+  const outside = mkdtempSync(join(tmpdir(), 'studio-layers-outside-'));
+  clearStudioProjectCache();
+  try {
+    const projectA = savePilotProject(projectsDir, 'layer_a');
+    const projectB = savePilotProject(projectsDir, 'layer_b');
+    const hashA = sha256File(join(projectA, 'project.json'));
+    await withStudio({ projectsDir }, async (port) => {
+      const paths = [
+        `/api/projects/${encodeURIComponent('../layer_b')}/layers/layer-hidden`,
+        `/api/projects/${encodeURIComponent(outside)}/layers/layer-hidden`,
+      ];
+      for (const path of paths) {
+        const result = await fetchJson(port, path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sceneId: 'scn_a', layerId: 'lyr_mark', hidden: true }),
+        });
+        assertNamedError(result, 404, 'project.not-found');
+      }
+      assert.equal(sha256File(join(projectA, 'project.json')), hashA);
+      const edited = await postLayer(port, 'layer_b', 'layer-hidden', {
+        sceneId: 'scn_a',
+        layerId: 'lyr_mark',
+        hidden: true,
+      });
+      assert.equal(edited.response.status, 200, JSON.stringify(edited.body));
+      assert.equal(sha256File(join(projectA, 'project.json')), hashA);
+    });
   } finally {
     clearStudioProjectCache();
     cleanup(projectsDir);

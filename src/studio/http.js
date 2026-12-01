@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
-import { applyStudioTiming, listStudioProjects, openStudioProject } from './projects.js';
+import { applyStudioProjectEdit, listStudioProjects, openStudioProject } from './projects.js';
 import {
   approveStudioProposal,
   getOpenStudioProposal,
@@ -27,6 +27,7 @@ import {
   parsePathActionBody,
   parsePreviewFormat,
   parseResolveRegionBody,
+  parseLayerBody,
   parseTimingBody,
 } from './validate.js';
 
@@ -387,7 +388,7 @@ export function createStudioServer(options = {}) {
           return;
         }
         const request = parsed.request;
-        const result = applyStudioTiming(config.projectsDir, decoded.value, (session) => {
+        const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
           if (request.action === 'scene-cue') return session.setSceneCue(request.body.sceneId, request.body.cueTicks);
           if (request.action === 'scene-hold') return session.setSceneHold(request.body.sceneId, request.body.holdTicks);
           if (request.action === 'object-cue') {
@@ -401,6 +402,52 @@ export function createStudioServer(options = {}) {
             );
           }
           return session.setObjectAnchor(request.body.sceneId, request.body.layerId, request.body.wordIndex);
+        });
+        if (!result.ok) {
+          const notFound = result.errors.some((e) => e.code === 'project.not-found'
+            || e.code === 'projects.missing');
+          sendErrors(res, notFound ? 404 : 400, result.errors);
+          return;
+        }
+        sendJson(res, 200, { ok: true, project: result.summary });
+        return;
+      }
+
+      const layerMatch = pathname.match(
+        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock)$/,
+      );
+      if (layerMatch) {
+        if (method !== 'POST') {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(layerMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req);
+        } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+          return;
+        }
+        const parsed = parseLayerBody(layerMatch[2], body);
+        if (!parsed.ok) {
+          sendErrors(res, 400, parsed.errors);
+          return;
+        }
+        const request = parsed.request;
+        const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
+          if (request.action === 'stack-order') {
+            return session.setSceneLayerStack(request.body.sceneId, request.body.layerIds);
+          }
+          if (request.action === 'layer-hidden') {
+            return session.setLayerHidden(request.body.sceneId, request.body.layerId, request.body.hidden);
+          }
+          return session.setLayerLocked(request.body.sceneId, request.body.layerId, request.body.locked);
         });
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'
