@@ -243,21 +243,24 @@ test('switching modes keeps timing fields and export progress', () => {
   assert.equal(/replaceChildren/.test(body), false);
 });
 
-test('Compose lists scenes and does not present canvas or layer editing', () => {
+test('Compose lists scenes and a read-only layer dock without canvas editing', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const compose = sliceBetween(html, 'id="mode-panel-compose"', 'id="mode-panel-animate"');
   assert.match(compose, /id="compose-scene-list"/);
   assert.match(compose, /id="compose-scene-empty"/);
   assert.match(compose, /id="compose-preview-frame"/);
+  assert.match(compose, /id="compose-dock"/);
+  assert.match(compose, /id="compose-layer-list"/);
+  assert.match(compose, /id="compose-tab-layers"/);
   assert.equal(/Compose comes later/.test(compose), false);
   assert.equal(/canvas/i.test(compose), false);
-  assert.equal(/layer/i.test(compose), false);
   assert.equal(/inspector/i.test(compose), false);
   assert.equal(/\bundo\b/i.test(compose), false);
   assert.equal(/\bredo\b/i.test(compose), false);
   assert.equal(/aspect/i.test(compose), false);
   assert.equal(/<canvas/i.test(compose), false);
   assert.equal(/btn-play|btn-pause|id="scrub"/i.test(compose), false);
+  assert.equal(/\breorder\b|\bhide\b|\block\b|\brename\b|\bduplicate\b|\bdelete\b/i.test(compose), false);
 
   const modeModule = readFileSync(join(ROOT, 'studio', 'editor-mode.js'), 'utf8');
   assert.equal(/canvas|inspector|\bundo\b|\bredo\b|aspect|layer/i.test(modeModule), false);

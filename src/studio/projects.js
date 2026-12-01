@@ -75,7 +75,9 @@ export function studioProjectSummary(project, folderId) {
     freeze: project.directory === null ? null : readFreezeState(project.directory),
     scenes: summary.scenes.map((scene) => {
       const entry = project.scenes.find((item) => item.scene.id === scene.id);
-      const layerNames = new Map((entry?.scene.layers ?? []).map((layer) => [layer.id, layer.name]));
+      const sceneLayers = [...(entry?.scene.layers ?? [])]
+        .sort((a, b) => a.stackIndex - b.stackIndex);
+      const layerNames = new Map(sceneLayers.map((layer) => [layer.id, layer.name]));
       return {
         id: scene.id,
         name: scene.name,
@@ -84,6 +86,11 @@ export function studioProjectSummary(project, folderId) {
         durationTicks: scene.durationTicks,
         cueTicks: scene.cueTicks,
         holdTicks: scene.holdTicks,
+        layers: sceneLayers.map((layer) => ({
+          id: layer.id,
+          name: layer.name,
+          stackIndex: layer.stackIndex,
+        })),
         objectCues: scene.objectCues.map((cue) => ({
           layerId: cue.layerId,
           name: layerNames.get(cue.layerId) || cue.layerId,

@@ -217,8 +217,85 @@ test('project list and open match summarizeProject name, scene count and duratio
       assert.equal(listed.body.projects[0].sceneCount, opened.body.project.sceneCount);
       assert.equal(listed.body.projects[0].narration.status, opened.body.project.narration.status);
       assert.equal(listed.body.projects[0].sceneCount, summary.scenes.length);
+      for (const scene of opened.body.project.scenes) {
+        assert.ok(Array.isArray(scene.layers));
+        assert.deepEqual(
+          scene.layers.map((layer) => [layer.id, layer.name, layer.stackIndex]),
+          [['lyr_mark', 'Mark', 0]],
+        );
+      }
     });
   } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('studio project summary lists every layer by id and name, including one with no object cue', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-layers-'));
+  clearStudioProjectCache();
+  const root = mkdtempSync(join(tmpdir(), 'studio-layers-src-'));
+  try {
+    const dir = join(root, 'src_layers');
+    mkdirSync(join(dir, 'layers'), { recursive: true });
+    const w = 320;
+    const h = 180;
+    const ink = new Uint8Array(w * h * 4);
+    writeFileSync(join(dir, 'reference.png'), encodePng(ink, w, h));
+    writeFileSync(join(dir, 'layers', 'mark.png'), encodePng(ink, w, h));
+    writeFileSync(join(dir, 'layers', 'spare.png'), encodePng(ink, w, h));
+    writeFileSync(join(dir, 'handoff.json'), JSON.stringify({
+      schemaVersion: 1,
+      sceneId: 'src_layers',
+      name: 'Layer stack',
+      canvas: { width: w, height: h },
+      colorRoles: { 'ink.primary': '#1F2933' },
+      reference: { file: 'reference.png' },
+      layers: [
+        { id: 'lyr_mark', name: 'Mark', file: 'layers/mark.png' },
+        { id: 'lyr_spare', name: 'Spare plate', file: 'layers/spare.png' },
+      ],
+      paths: [{
+        id: 'pth_mark',
+        layerId: 'lyr_mark',
+        type: 'polyline',
+        pass: 'ink',
+        colorRole: 'ink.primary',
+        points: [[40, 90], [90, 90]],
+      }],
+      drawOrder: ['pth_mark'],
+    }, null, 2));
+    const imported = importPreparedScene(dir);
+    assert.equal(imported.ok, true, JSON.stringify(imported.errors));
+    const scene = remasterScene(imported.scene, 'scn_layers', 'Layers');
+    const projectDir = join(projectsDir, 'layers_cut');
+    mkdirSync(projectDir, { recursive: true });
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_layers', 'Layer summary', [
+      { scene, approval: approve(scene) },
+    ]).ok, true);
+    assert.equal(session.save(projectDir).ok, true);
+
+    await withStudio({ projectsDir }, async (port) => {
+      const opened = await fetchJson(port, '/api/projects/layers_cut');
+      assert.equal(opened.response.status, 200, JSON.stringify(opened.body));
+      const row = opened.body.project.scenes.find((item) => item.id === 'scn_layers');
+      assert.ok(row);
+      assert.deepEqual(
+        row.layers.map((layer) => [layer.id, layer.name, layer.stackIndex]),
+        [
+          ['lyr_mark', 'Mark', 0],
+          ['lyr_spare', 'Spare plate', 1],
+        ],
+      );
+      assert.deepEqual(
+        row.objectCues.map((cue) => cue.layerId),
+        ['lyr_mark'],
+      );
+      assert.equal(row.objectCues.some((cue) => cue.layerId === 'lyr_spare'), false);
+    });
+  } finally {
+    clearStudioProjectCache();
+    cleanup(root);
     cleanup(projectsDir);
   }
 });

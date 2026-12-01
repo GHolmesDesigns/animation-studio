@@ -212,7 +212,7 @@ test('reloading or opening a direct link restores Compose and the selected scene
   assert.match(js, /history\.pushState/);
   const selectBody = js.slice(
     js.indexOf('function selectComposeScene'),
-    js.indexOf('function selectEditorMode'),
+    js.indexOf('function selectComposeLayer'),
   );
   assert.match(selectBody, /history\.pushState/);
   assert.equal(/\bfetch\b|\bapi\(/.test(selectBody), false);
@@ -275,7 +275,7 @@ test('choosing a scene does not write the project', () => {
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   const selectBody = js.slice(
     js.indexOf('function selectComposeScene'),
-    js.indexOf('function selectEditorMode'),
+    js.indexOf('function selectComposeLayer'),
   );
   assert.match(selectBody, /applyComposeScenes/);
   assert.match(selectBody, /history\.pushState/);
