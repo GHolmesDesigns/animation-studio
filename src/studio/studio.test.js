@@ -16,8 +16,9 @@ import {
 import { APPROVED_PLAN_FILE } from '../scene/proposal-session.js';
 import { encodePng } from '../scene/testing/png-encode.js';
 import {
-  ProjectPreview, ProjectSession, remasterScene, summarizeProject, videoDurationTicks,
+  loadProject, ProjectPreview, ProjectSession, remasterScene, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
+import { SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { createStudioServer } from './http.js';
 import {
@@ -1021,6 +1022,20 @@ function postLayer(port, folderId, action, body) {
 }
 
 /**
+ * @param {number} port
+ * @param {string} folderId
+ * @param {string} action
+ * @param {unknown} body
+ */
+function postScene(port, folderId, action, body) {
+  return fetchJson(port, `/api/projects/${folderId}/scenes/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
  * @param {string} projectDir
  * @param {ReadonlyArray<{ text: string, startSeconds: number, endSeconds: number }>} words
  */
@@ -1350,7 +1365,7 @@ test('studio layer edits persist across reopen and change preview when a layer i
       ['lyr_mark', 1, true, true],
     ]);
     const handoff = JSON.parse(readFileSync(join(projectDir, 'scenes', 'scn_layers', 'handoff.json'), 'utf8'));
-    assert.equal(handoff.schemaVersion, 2);
+    assert.equal(handoff.schemaVersion, 3);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').hidden, true);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').locked, true);
   } finally {
@@ -1793,5 +1808,89 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
   } finally {
     clearStudioProjectCache();
     cleanup(projectsDir);
+  }
+});
+
+test('studio scene writes and blank project create persist across reopen', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-scenes-write-'));
+  clearStudioProjectCache();
+  try {
+    await withStudio({ projectsDir }, async (port) => {
+      const created = await fetchJson(port, '/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: 'blank_cut', name: 'Blank cut' }),
+      });
+      assert.equal(created.response.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.project.sceneCount, 1);
+      assert.equal(created.body.project.scenes[0].layers.length, 0);
+      assert.equal(created.body.project.scenes[0].order, 0);
+
+      const added = await postScene(port, 'blank_cut', 'scene-add', { name: 'Second' });
+      assert.equal(added.response.status, 200, JSON.stringify(added.body));
+      assert.equal(added.body.project.sceneCount, 2);
+
+      const firstId = created.body.project.scenes[0].id;
+      const dup = await postScene(port, 'blank_cut', 'scene-duplicate', { sceneId: firstId });
+      assert.equal(dup.response.status, 200, JSON.stringify(dup.body));
+      assert.equal(dup.body.project.sceneCount, 3);
+
+      const ids = dup.body.project.scenes.map((scene) => scene.id);
+      const reordered = await postScene(port, 'blank_cut', 'scene-reorder', { sceneIds: [ids[2], ids[0], ids[1]] });
+      assert.equal(reordered.response.status, 200, JSON.stringify(reordered.body));
+      assert.deepEqual(reordered.body.project.scenes.map((s) => s.id), [ids[2], ids[0], ids[1]]);
+
+      const ordered = reordered.body.project.scenes.map((scene) => scene.id);
+      assert.equal(await postScene(port, 'blank_cut', 'scene-delete', { sceneId: ordered[0] }).then((r) => r.response.status), 200);
+      assert.equal(await postScene(port, 'blank_cut', 'scene-delete', { sceneId: ordered[2] }).then((r) => r.response.status), 200);
+      const refused = await postScene(port, 'blank_cut', 'scene-delete', { sceneId: ordered[1] });
+      assertNamedError(refused, 400, 'scene.last');
+      assert.equal((await fetchJson(port, '/api/projects/blank_cut')).body.project.sceneCount, 1);
+    });
+
+    clearStudioProjectCache();
+    const reopened = loadProject(join(projectsDir, 'blank_cut'));
+    assert.equal(reopened.ok, true);
+    assert.deepEqual(reopened.project.scenes.map((s) => s.scene.id), ['scn_001']);
+    assert.deepEqual(reopened.project.scenes.map((_, i) => i), [0]);
+    const handoff = JSON.parse(readFileSync(join(projectsDir, 'blank_cut', 'scenes', 'scn_002', 'handoff.json'), 'utf8'));
+    assert.equal(handoff.schemaVersion, SUPPORTED_SCHEMA_VERSION);
+    assert.equal(handoff.layers.length, 0);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('a scene request for another project folder does not change this project', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-scenes-scope-'));
+  const outside = mkdtempSync(join(tmpdir(), 'studio-scenes-outside-'));
+  clearStudioProjectCache();
+  try {
+    const projectA = savePilotProject(projectsDir, 'scene_a');
+    savePilotProject(projectsDir, 'scene_b');
+    const hashA = sha256File(join(projectA, 'project.json'));
+    await withStudio({ projectsDir }, async (port) => {
+      const paths = [
+        `/api/projects/${encodeURIComponent('../scene_b')}/scenes/scene-add`,
+        `/api/projects/${encodeURIComponent(outside)}/scenes/scene-add`,
+      ];
+      for (const path of paths) {
+        const result = await fetchJson(port, path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        assertNamedError(result, 404, 'project.not-found');
+      }
+      assert.equal(sha256File(join(projectA, 'project.json')), hashA);
+      const edited = await postScene(port, 'scene_b', 'scene-add', {});
+      assert.equal(edited.response.status, 200, JSON.stringify(edited.body));
+      assert.equal(sha256File(join(projectA, 'project.json')), hashA);
+    });
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(outside);
   }
 });

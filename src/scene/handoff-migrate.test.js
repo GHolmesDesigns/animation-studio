@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importPreparedScene } from './import-prepared-scene.js';
+import { writeBlankSceneHandoff } from './blank-scene.js';
 import { SUPPORTED_SCHEMA_VERSION } from './handoff-schema.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -25,6 +26,20 @@ test('schema 1 handoffs migrate forward and open with compose defaults', () => {
       assert.notEqual(layer.hidden, true);
       assert.notEqual(layer.locked, true);
     }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('schema 2 handoffs migrate forward to allow empty compose scenes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'handoff-migrate-blank-'));
+  try {
+    writeBlankSceneHandoff(dir, 'scn_blank', 'Blank');
+    const opened = importPreparedScene(dir);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    assert.equal(opened.scene.schemaVersion, SUPPORTED_SCHEMA_VERSION);
+    assert.equal(opened.scene.layers.length, 0);
+    assert.equal(opened.scene.paths.length, 0);
   } finally {
     cleanup(dir);
   }

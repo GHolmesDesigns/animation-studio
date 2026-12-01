@@ -11,6 +11,12 @@ import { importNarration, narrationOverrun } from './narration.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
 import { freezeRenderSnapshot, loadRenderSnapshot, preflightFreeze } from './snapshot.js';
+import {
+  addBlankScene as addBlankSceneToProject,
+  deleteScene as deleteSceneFromProject,
+  duplicateScene as duplicateSceneInProject,
+  reorderScenes as reorderScenesInProject,
+} from './scenes.js';
 
 export const PROJECT_EMPTY_MESSAGE = 'No project is open. Open a saved project folder, or create one from prepared scenes.';
 
@@ -248,6 +254,29 @@ export class ProjectSession {
    */
   setLayerLocked(sceneId, layerId, locked) {
     return this.#editProject((project) => setLayerLocked(project, sceneId, layerId, locked));
+  }
+
+  /** @param {{ name?: string }} [options] */
+  addBlankScene(options = {}) {
+    return this.#editProject((project) => addBlankSceneToProject(project, options));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {{ name?: string, newSceneId?: string }} [options]
+   */
+  duplicateScene(sceneId, options = {}) {
+    return this.#editProject((project) => duplicateSceneInProject(project, sceneId, options));
+  }
+
+  /** @param {string} sceneId */
+  deleteScene(sceneId) {
+    return this.#editProject((project) => deleteSceneFromProject(project, sceneId));
+  }
+
+  /** @param {ReadonlyArray<string>} sceneIds */
+  reorderScenes(sceneIds) {
+    return this.#editProject((project) => reorderScenesInProject(project, sceneIds));
   }
 
   /**

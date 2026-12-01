@@ -1,6 +1,10 @@
 // @ts-check
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, sep } from 'node:path';
+import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
 import {
   PROJECT_FILE, ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
@@ -321,3 +325,86 @@ export function applyStudioProjectEdit(projectsDir, projectId, edit) {
 }
 
 export const applyStudioTiming = applyStudioProjectEdit;
+
+/**
+ * Create a blank project folder with one empty scene under the projects root.
+ * @param {string} projectsDir
+ * @param {string} folderId
+ * @param {string} projectId
+ * @param {string} name
+ */
+export function createStudioProject(projectsDir, folderId, projectId, name) {
+  if (typeof folderId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(folderId)) {
+    return {
+      ok: false,
+      errors: [studioError('project.not-found', '/folderId', 'Project not found.')],
+    };
+  }
+  const folderCheck = resolveProjectPath(projectsDir, folderId);
+  if (folderCheck.ok) {
+    return {
+      ok: false,
+      errors: [studioError('project.exists', '/folderId', `A project folder "${folderId}" already exists.`)],
+    };
+  }
+  if (!folderCheck.errors.some((e) => e.code === 'project.not-found')) {
+    return folderCheck;
+  }
+
+  let rootReal;
+  try {
+    mkdirSync(projectsDir, { recursive: true });
+    rootReal = realpathSync(projectsDir);
+  } catch {
+    return {
+      ok: false,
+      errors: [studioError(
+        'projects.unreadable',
+        '/projects',
+        `The projects folder "${projectsDir}" could not be opened.`,
+      )],
+    };
+  }
+
+  const candidate = resolve(rootReal, folderId);
+  const prefix = rootReal.endsWith(sep) ? rootReal : `${rootReal}${sep}`;
+  if (candidate !== rootReal && !candidate.startsWith(prefix)) {
+    return {
+      ok: false,
+      errors: [studioError('project.not-found', '/folderId', 'Project not found.')],
+    };
+  }
+  if (existsSync(candidate)) {
+    return {
+      ok: false,
+      errors: [studioError('project.exists', '/folderId', `A project folder "${folderId}" already exists.`)],
+    };
+  }
+
+  const staging = mkdtempSync(join(tmpdir(), 'blank-project-'));
+  try {
+    const built = writeBlankSceneHandoff(staging, 'scn_001', 'Scene 1');
+    if (!built.ok) {
+      return { ok: false, errors: asStudioErrors(built.errors) };
+    }
+    const session = new ProjectSession();
+    const created = session.create(projectId, name, [{ scene: built.scene }]);
+    if (!created.ok) {
+      return { ok: false, errors: asStudioErrors(created.errors) };
+    }
+    const saved = session.save(candidate);
+    if (!saved.ok) {
+      return { ok: false, errors: asStudioErrors(saved.errors) };
+    }
+    const project = session.project;
+    if (project === null) {
+      return {
+        ok: false,
+        errors: [studioError('project.not-found', '/project', 'Project not found.')],
+      };
+    }
+    return { ok: true, summary: studioProjectSummary(project, folderId) };
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}

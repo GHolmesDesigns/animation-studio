@@ -8,7 +8,9 @@ import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
-import { applyStudioProjectEdit, listStudioProjects, openStudioProject } from './projects.js';
+import {
+  applyStudioProjectEdit, createStudioProject, listStudioProjects, openStudioProject,
+} from './projects.js';
 import {
   approveStudioProposal,
   getOpenStudioProposal,
@@ -27,7 +29,9 @@ import {
   parsePathActionBody,
   parsePreviewFormat,
   parseResolveRegionBody,
+  parseCreateProjectBody,
   parseLayerBody,
+  parseSceneBody,
   parseTimingBody,
 } from './validate.js';
 
@@ -206,14 +210,44 @@ export function createStudioServer(options = {}) {
         return;
       }
 
-      if (method === 'GET' && pathname === '/api/projects') {
-        const listed = listStudioProjects(config.projectsDir);
-        if (!listed.ok) {
-          sendErrors(res, 500, listed.errors);
+      if (pathname === '/api/projects') {
+        if (method === 'GET') {
+          const listed = listStudioProjects(config.projectsDir);
+          if (!listed.ok) {
+            sendErrors(res, 500, listed.errors);
+            return;
+          }
+          sendJson(res, 200, listed);
           return;
         }
-        sendJson(res, 200, listed);
-        return;
+        if (method === 'POST') {
+          let body;
+          try {
+            body = await readJsonBody(req);
+          } catch (error) {
+            const err = /** @type {Error & { code?: string }} */ (error);
+            sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+            return;
+          }
+          const parsed = parseCreateProjectBody(body);
+          if (!parsed.ok) {
+            sendErrors(res, 400, parsed.errors);
+            return;
+          }
+          const result = createStudioProject(
+            config.projectsDir,
+            parsed.body.folderId,
+            parsed.body.id,
+            parsed.body.name,
+          );
+          if (!result.ok) {
+            const exists = result.errors.some((e) => e.code === 'project.exists');
+            sendErrors(res, exists ? 409 : 400, result.errors);
+            return;
+          }
+          sendJson(res, 201, { ok: true, project: result.summary });
+          return;
+        }
       }
 
       if (method === 'GET' && pathname === '/api/proposals') {
@@ -359,6 +393,58 @@ export function createStudioServer(options = {}) {
           });
           return;
         }
+      }
+
+      const sceneMatch = pathname.match(
+        /^\/api\/projects\/([^/]+)\/scenes\/(scene-add|scene-duplicate|scene-delete|scene-reorder)$/,
+      );
+      if (sceneMatch) {
+        if (method !== 'POST') {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(sceneMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req);
+        } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+          return;
+        }
+        const parsed = parseSceneBody(sceneMatch[2], body);
+        if (!parsed.ok) {
+          sendErrors(res, 400, parsed.errors);
+          return;
+        }
+        const request = parsed.request;
+        const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
+          if (request.action === 'scene-add') {
+            return session.addBlankScene(request.body.name === undefined ? {} : { name: request.body.name });
+          }
+          if (request.action === 'scene-duplicate') {
+            return session.duplicateScene(request.body.sceneId, {
+              ...(request.body.name === undefined ? {} : { name: request.body.name }),
+              ...(request.body.newSceneId === undefined ? {} : { newSceneId: request.body.newSceneId }),
+            });
+          }
+          if (request.action === 'scene-delete') {
+            return session.deleteScene(request.body.sceneId);
+          }
+          return session.reorderScenes(request.body.sceneIds);
+        });
+        if (!result.ok) {
+          const notFound = result.errors.some((e) => e.code === 'project.not-found'
+            || e.code === 'projects.missing');
+          sendErrors(res, notFound ? 404 : 400, result.errors);
+          return;
+        }
+        sendJson(res, 200, { ok: true, project: result.summary });
+        return;
       }
 
       const timingMatch = pathname.match(
