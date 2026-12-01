@@ -8,7 +8,7 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header">
+  <header class="site-header" id="site-header">
     <div class="brand-block">
       <img
         class="logo"
@@ -32,63 +32,84 @@
     </section>
 
     <section id="view-project" class="panel" hidden>
-      <p class="type-label"><a href="/" id="back-link">All projects</a></p>
-      <h1 id="project-name" class="type-title"></h1>
+      <header class="project-topbar">
+        <div class="project-identity">
+          <a href="/" id="back-link" class="home-link">
+            <img class="home-mark" src="/logo-icon.svg" width="32" height="32" alt="">
+            <span class="wordmark"><strong>Animation</strong> Studio</span>
+          </a>
+          <h1 id="project-name" class="type-title project-name"></h1>
+          <p id="project-error" class="type-body notice project-status" hidden></p>
+        </div>
+        <nav id="mode-nav" class="mode-nav" aria-label="Editor">
+          <a id="mode-compose" class="mode-tab" href="?mode=compose" data-editor-mode="compose">Compose</a>
+          <a id="mode-animate" class="mode-tab" href="?mode=animate" data-editor-mode="animate" aria-current="page">Animate</a>
+          <a id="mode-deliver" class="mode-tab" href="?mode=deliver" data-editor-mode="deliver">Deliver</a>
+        </nav>
+      </header>
       <dl id="project-meta" class="meta type-body"></dl>
-      <p id="project-error" class="type-body notice" hidden></p>
 
-      <section class="preview-block" aria-labelledby="preview-heading">
-        <h2 id="preview-heading" class="type-heading">Preview</h2>
-        <div class="preview-stage">
-          <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
-        </div>
-        <div class="transport" role="group" aria-label="Preview transport">
-          <button type="button" id="btn-step-back" class="control">Step back</button>
-          <button type="button" id="btn-play" class="control control-brand">Play</button>
-          <button type="button" id="btn-pause" class="control">Pause</button>
-          <button type="button" id="btn-step-forward" class="control">Step forward</button>
-          <label class="scrub type-label" for="scrub">
-            Frame
-            <input id="scrub" type="range" min="0" max="0" value="0" step="1">
-          </label>
-          <p id="frame-readout" class="type-caption" aria-live="polite">Frame 0</p>
-        </div>
+      <section id="mode-panel-compose" class="mode-panel" hidden aria-labelledby="compose-heading">
+        <h2 id="compose-heading" class="type-heading">Compose</h2>
+        <p id="compose-later" class="type-body">Compose comes later. This mode has no editing controls yet.</p>
       </section>
 
-      <section class="timeline-block" aria-labelledby="timeline-heading">
-        <h2 id="timeline-heading" class="type-heading">Timeline</h2>
-        <p id="timeline-status" class="type-body" aria-live="polite"></p>
-        <p id="timeline-note" class="type-caption">Drag a cue, or the end of a hold or draw duration. Edits snap to whole frames. Scroll sideways when the project is longer than the page.</p>
-        <div id="timeline" aria-describedby="timeline-note"></div>
+      <section id="mode-panel-animate" class="mode-panel" aria-label="Animate">
+        <section class="preview-block" aria-labelledby="preview-heading">
+          <h2 id="preview-heading" class="type-heading">Preview</h2>
+          <div class="preview-stage">
+            <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
+          </div>
+          <div class="transport" role="group" aria-label="Preview transport">
+            <button type="button" id="btn-step-back" class="control">Step back</button>
+            <button type="button" id="btn-play" class="control control-brand">Play</button>
+            <button type="button" id="btn-pause" class="control">Pause</button>
+            <button type="button" id="btn-step-forward" class="control">Step forward</button>
+            <label class="scrub type-label" for="scrub">
+              Frame
+              <input id="scrub" type="range" min="0" max="0" value="0" step="1">
+            </label>
+            <p id="frame-readout" class="type-caption" aria-live="polite">Frame 0</p>
+          </div>
+        </section>
+
+        <section class="timeline-block" aria-labelledby="timeline-heading">
+          <h2 id="timeline-heading" class="type-heading">Timeline</h2>
+          <p id="timeline-status" class="type-body" aria-live="polite"></p>
+          <p id="timeline-note" class="type-caption">Drag a cue, or the end of a hold or draw duration. Edits snap to whole frames. Scroll sideways when the project is longer than the page.</p>
+          <div id="timeline" aria-describedby="timeline-note"></div>
+        </section>
+
+        <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
+          <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
+          <p id="scene-timing-status" class="type-body" aria-live="polite"></p>
+          <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
+        </section>
+
+        <section class="object-timing-block" aria-labelledby="object-timing-heading">
+          <h2 id="object-timing-heading" class="type-heading">Objects</h2>
+          <p id="object-timing-status" class="type-body" aria-live="polite"></p>
+          <div id="object-timing"></div>
+        </section>
       </section>
 
-      <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
-        <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
-        <p id="scene-timing-status" class="type-body" aria-live="polite"></p>
-        <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
-      </section>
-
-      <section class="object-timing-block" aria-labelledby="object-timing-heading">
-        <h2 id="object-timing-heading" class="type-heading">Objects</h2>
-        <p id="object-timing-status" class="type-body" aria-live="polite"></p>
-        <div id="object-timing"></div>
-      </section>
-
-      <section class="export-block" aria-labelledby="export-heading">
-        <h2 id="export-heading" class="type-heading">Export</h2>
-        <div class="export-actions">
-          <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
-          <button type="button" id="btn-export-cancel" class="control" hidden disabled aria-label="Cancel export">Cancel</button>
-        </div>
-        <div id="export-progress" class="export-progress" hidden>
-          <label class="type-label" for="export-progress-bar">
-            Progress
-            <span id="export-progress-label" class="type-caption">0%</span>
-          </label>
-          <progress id="export-progress-bar" max="100" value="0">0%</progress>
-        </div>
-        <p id="export-status" class="type-body" aria-live="polite"></p>
-        <div id="export-result" class="export-result type-body" hidden></div>
+      <section id="mode-panel-deliver" class="mode-panel" hidden aria-label="Deliver">
+        <section class="export-block" aria-labelledby="export-heading">
+          <h2 id="export-heading" class="type-heading">Export</h2>
+          <div class="export-actions">
+            <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
+            <button type="button" id="btn-export-cancel" class="control" hidden disabled aria-label="Cancel export">Cancel</button>
+          </div>
+          <div id="export-progress" class="export-progress" hidden>
+            <label class="type-label" for="export-progress-bar">
+              Progress
+              <span id="export-progress-label" class="type-caption">0%</span>
+            </label>
+            <progress id="export-progress-bar" max="100" value="0">0%</progress>
+          </div>
+          <p id="export-status" class="type-body" aria-live="polite"></p>
+          <div id="export-result" class="export-result type-body" hidden></div>
+        </section>
       </section>
     </section>
 
