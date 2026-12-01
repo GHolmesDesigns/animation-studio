@@ -18,6 +18,7 @@ import {
 } from './draw-duration.js';
 import { nearWhiteFillPathIds } from './near-white-fills.js';
 import { redundantPathIds } from './new-pixel-paths.js';
+import { withTimelineComposeHidden } from './layers.js';
 import {
   cloneObjectCue, defaultObjectReveal, isNonPenReveal, normalizeObjectReveal,
   withTimelineReveals,
@@ -295,12 +296,12 @@ export function applyCues(scene, objectCues, holdTicks) {
   }
 
   /** @type {Timeline} */
-  const timeline = withTimelineReveals({
+  const timeline = withTimelineComposeHidden(withTimelineReveals({
     ...base,
     durationTicks,
     durationFrames: durationTicks / TICKS_PER_FRAME,
     strokes: shifted,
-  }, objectCues.map((cue) => cloneObjectCue(cue)));
+  }, objectCues.map((cue) => cloneObjectCue(cue))), scene);
   return { ok: true, timing: authorTiming(timeline), timeline };
 }
 

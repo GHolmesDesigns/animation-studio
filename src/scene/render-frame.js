@@ -134,7 +134,7 @@ const RASTER_FILTERS = new WeakMap();
  */
 function hiddenLayerIds(timeline, ticks) {
   /** @type {Set<string>} */
-  const hidden = new Set();
+  const hidden = new Set(timeline.composeHidden ?? []);
   for (const row of timeline.appears ?? []) {
     if (ticks < row.ticks) hidden.add(row.layerId);
   }
@@ -592,8 +592,11 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
  * @param {number} ticks
  */
 function paintStrokeOnly(target, timeline, ticks) {
+  const hidden = hiddenLayerIds(timeline, ticks);
   for (const index of timeline.paintOrder) {
-    paintOneStroke(target, timeline.strokes[index], ticks);
+    const stroke = timeline.strokes[index];
+    if (hidden.has(stroke.layerId)) continue;
+    paintOneStroke(target, stroke, ticks);
   }
 }
 

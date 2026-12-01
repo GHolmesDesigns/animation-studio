@@ -8,7 +8,7 @@
 // This module imports nothing from the project: the sandboxed line-art worker
 // loads it, and the sandbox may read only the files propose-paths.js lists.
 
-export const SUPPORTED_SCHEMA_VERSION = 1;
+export const SUPPORTED_SCHEMA_VERSION = 2;
 export const MANIFEST_FILE = 'handoff.json';
 /** Largest accepted `layers[].drawNumber` (decision 0032). */
 export const DRAW_NUMBER_MAX = 999999;
@@ -147,6 +147,12 @@ export function validateManifest(manifest) {
             'revealBrushDiameterPx must be an integer from 1 to 64 when set.',
           );
         }
+      }
+      if (layer.hidden !== undefined && typeof layer.hidden !== 'boolean') {
+        fail('field.invalid', `${at}/hidden`, 'hidden must be a boolean when set.');
+      }
+      if (layer.locked !== undefined && typeof layer.locked !== 'boolean') {
+        fail('field.invalid', `${at}/locked`, 'locked must be a boolean when set.');
       }
     });
     // A draw number says when an object draws, so two layers cannot share one.
