@@ -32,6 +32,7 @@ import {
  *   layerId: string,
  *   raw: string,
  *   input: { focus: () => void, value: string },
+ *   fromTimeline?: boolean,
  * }} ObjectTimingSaveDetail
  * @typedef {{
  *   onSave: (detail: ObjectTimingSaveDetail) => void,

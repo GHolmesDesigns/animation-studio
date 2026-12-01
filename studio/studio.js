@@ -17,6 +17,11 @@ import {
   saveObjectTiming,
   showObjectTimingError,
 } from './object-timing.js';
+import {
+  renderTimeline,
+  setTimelinePlayhead,
+  timelineHandleId,
+} from './timeline.js';
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -67,6 +72,8 @@ const sceneTimingStatus = document.getElementById('scene-timing-status');
 const sceneList = document.getElementById('scene-list');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
+const timelineStatus = document.getElementById('timeline-status');
+const timelineRoot = document.getElementById('timeline');
 const proposalName = document.getElementById('proposal-name');
 const proposalProgress = document.getElementById('proposal-progress');
 const proposalError = document.getElementById('proposal-error');
@@ -265,6 +272,7 @@ async function showFrame(frame) {
   const clamped = Math.max(0, Math.min(durationFrames - 1, frame));
   currentFrame = clamped;
   scrub.value = String(clamped);
+  setTimelinePlayhead(document, clamped);
   if (frameReadout) frameReadout.textContent = `Frame ${clamped} of ${durationFrames - 1}`;
 
   if (previewAbort) previewAbort.abort();
@@ -310,13 +318,20 @@ function setObjectTimingStatus(text) {
   objectTimingStatus.textContent = text;
 }
 
+function setTimelineStatus(text) {
+  if (!timelineStatus) return;
+  timelineStatus.textContent = text;
+}
+
 function clearSceneTiming() {
   currentTimingView = null;
   selectedObjectSceneId = null;
   if (sceneList) sceneList.replaceChildren();
   if (objectTiming) objectTiming.replaceChildren();
+  if (timelineRoot) timelineRoot.replaceChildren();
   setSceneTimingStatus('');
   setObjectTimingStatus('');
+  setTimelineStatus('');
 }
 
 /**
@@ -331,7 +346,10 @@ function renderObjects(view, sceneId) {
     onSelectScene: (nextSceneId) => {
       selectedObjectSceneId = nextSceneId;
       setObjectTimingStatus('');
-      if (currentTimingView) renderObjects(currentTimingView, nextSceneId);
+      if (currentTimingView) {
+        renderObjects(currentTimingView, nextSceneId);
+        renderTimelinePanel(currentTimingView);
+      }
       const select = document.getElementById('object-scene');
       if (select && typeof select.focus === 'function') select.focus();
     },
@@ -349,6 +367,7 @@ function renderObjects(view, sceneId) {
  *   selectedSceneId?: string,
  *   focusLayerId?: string,
  *   focusObjectField?: import('./object-timing.js').ObjectTimingField,
+ *   focusTimelineId?: string,
  * }} [options]
  */
 function applyTimingView(view, options = {}) {
@@ -377,6 +396,7 @@ function applyTimingView(view, options = {}) {
   }
   if (options.selectedSceneId) selectedObjectSceneId = options.selectedSceneId;
   renderObjects(view, selectedObjectSceneId);
+  renderTimelinePanel(view);
   if (options.focusSceneId && options.focusField) {
     focusSceneTimingField(document, options.focusSceneId, options.focusField);
   }
@@ -388,6 +408,66 @@ function applyTimingView(view, options = {}) {
       options.focusObjectField,
     );
   }
+  if (options.focusTimelineId) {
+    const handle = document.getElementById(options.focusTimelineId);
+    if (handle && typeof handle.focus === 'function') handle.focus();
+  }
+}
+
+/**
+ * @param {import('./scene-timing.js').SceneTimingView} view
+ */
+function renderTimelinePanel(view) {
+  if (!timelineRoot) return;
+  renderTimeline(document, timelineRoot, view, selectedObjectSceneId, currentFrame, {
+    onSeek: (frame) => {
+      stopPlayback();
+      void showFrame(frame);
+    },
+    onSelectScene: (sceneId) => {
+      selectedObjectSceneId = sceneId;
+      setObjectTimingStatus('');
+      setTimelineStatus('');
+      if (currentTimingView) {
+        renderObjects(currentTimingView, sceneId);
+        renderTimelinePanel(currentTimingView);
+      }
+      const button = document.getElementById(`timeline-scene-${sceneId}`);
+      if (button && typeof button.focus === 'function') button.focus();
+    },
+    onEdit: (detail) => {
+      void onTimelineEdit(detail);
+    },
+    onReject: (message) => {
+      setTimelineStatus(message);
+    },
+  });
+}
+
+/**
+ * @param {import('./timeline.js').TimelineTarget & { input: { focus: () => void, value: string } }} detail
+ */
+async function onTimelineEdit(detail) {
+  setTimelineStatus('');
+  if (detail.kind === 'scene-cue' || detail.kind === 'scene-hold') {
+    await onSaveSceneTiming({
+      field: detail.kind === 'scene-cue' ? 'cue' : 'hold',
+      sceneId: detail.sceneId,
+      raw: detail.raw,
+      input: detail.input,
+      fromTimeline: true,
+    });
+    return;
+  }
+  if (!detail.layerId) return;
+  await onSaveObjectTiming({
+    field: detail.kind === 'object-cue' ? 'cue' : 'duration',
+    sceneId: detail.sceneId,
+    layerId: detail.layerId,
+    raw: detail.raw,
+    input: detail.input,
+    fromTimeline: true,
+  });
 }
 
 /**
@@ -412,11 +492,22 @@ async function onSaveSceneTiming(detail) {
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok || !result.view) {
       showSceneTimingError(document, detail.sceneId, detail.field, result.message);
+      if (detail.fromTimeline) {
+        setTimelineStatus(result.message);
+        detail.input.focus();
+      }
       return;
     }
     const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
-    applyTimingView(result.view, { focusSceneId: detail.sceneId, focusField: detail.field });
+    applyTimingView(result.view, {
+      focusSceneId: detail.sceneId,
+      focusField: detail.field,
+      focusTimelineId: detail.fromTimeline
+        ? timelineHandleId(detail.field === 'cue' ? 'scene-cue' : 'scene-hold', detail.sceneId, null)
+        : undefined,
+    });
     setSceneTimingStatus(`Saved the ${detail.field} for ${scene?.name ?? detail.sceneId}.`);
+    if (detail.fromTimeline) setTimelineStatus('');
   } finally {
     timingSaveInFlight = false;
   }
@@ -447,6 +538,10 @@ async function onSaveObjectTiming(detail) {
     if (!result.ok || !result.view) {
       showObjectTimingError(document, detail.sceneId, detail.layerId, detail.field, result.message);
       setObjectTimingStatus('');
+      if (detail.fromTimeline) {
+        setTimelineStatus(result.message);
+        detail.input.focus();
+      }
       return;
     }
     const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
@@ -456,6 +551,13 @@ async function onSaveObjectTiming(detail) {
       selectedSceneId: detail.sceneId,
       focusLayerId: detail.layerId,
       focusObjectField: detail.field,
+      focusTimelineId: detail.fromTimeline
+        ? timelineHandleId(
+          detail.field === 'cue' ? 'object-cue' : 'object-duration',
+          detail.sceneId,
+          detail.layerId,
+        )
+        : undefined,
     });
     const cleared = detail.raw.trim() === '';
     const label = detail.field === 'cue'
@@ -464,6 +566,7 @@ async function onSaveObjectTiming(detail) {
         ? 'draw duration'
         : 'word anchor';
     setObjectTimingStatus(`${cleared ? 'Cleared' : 'Saved'} the ${label} for ${name}.`);
+    if (detail.fromTimeline) setTimelineStatus('');
     await showFrame(currentFrame);
   } finally {
     timingSaveInFlight = false;
