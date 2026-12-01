@@ -22,6 +22,11 @@ import {
   setTimelinePlayhead,
   timelineHandleId,
 } from './timeline.js';
+import {
+  applyEditorMode,
+  EDITOR_MODES,
+  editorModeHref,
+} from './editor-mode.js';
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -61,6 +66,8 @@ let timingSaveInFlight = false;
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
 const proposalView = document.getElementById('view-proposal');
+const siteHeader = document.getElementById('site-header');
+const modeNav = document.getElementById('mode-nav');
 const homeMessage = document.getElementById('home-message');
 const proposalsHomeMessage = document.getElementById('proposals-home-message');
 const projectList = document.getElementById('project-list');
@@ -573,12 +580,51 @@ async function onSaveObjectTiming(detail) {
   }
 }
 
+/**
+ * @param {boolean} visible
+ */
+function setSiteHeaderVisible(visible) {
+  if (!siteHeader) return;
+  siteHeader.hidden = !visible;
+}
+
+/**
+ * Point each mode tab at this project so a direct link restores the mode.
+ * @param {string} projectId
+ */
+function syncModeTabHrefs(projectId) {
+  const path = `/projects/${encodeURIComponent(projectId)}`;
+  for (const mode of EDITOR_MODES) {
+    const tab = document.getElementById(`mode-${mode}`);
+    if (!tab) continue;
+    tab.setAttribute('href', editorModeHref(path, mode));
+  }
+}
+
+/**
+ * Change mode without loading the project again. Timing fields and an
+ * in-flight export stay in the document; only the visible panel changes.
+ * @param {string} mode
+ */
+function selectEditorMode(mode) {
+  const selected = applyEditorMode(document, mode);
+  const id = routeProjectId();
+  if (id) {
+    syncModeTabHrefs(id);
+    const next = editorModeHref(`/projects/${encodeURIComponent(id)}`, selected);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (next !== current) history.pushState({ editorMode: selected }, '', next);
+  }
+  return selected;
+}
+
 async function loadHome() {
   timingGeneration += 1;
   stopPlayback();
   currentProjectId = null;
   currentProposalId = null;
   currentProposalView = null;
+  setSiteHeaderVisible(true);
   homeView?.removeAttribute('hidden');
   projectView?.setAttribute('hidden', '');
   proposalView?.setAttribute('hidden', '');
@@ -664,6 +710,7 @@ async function loadProject(projectId, options = {}) {
   const generation = timingGeneration;
   stopPlayback();
   currentProposalId = null;
+  setSiteHeaderVisible(false);
   homeView?.setAttribute('hidden', '');
   proposalView?.setAttribute('hidden', '');
   projectView?.removeAttribute('hidden');
@@ -956,6 +1003,7 @@ async function loadProposal(proposalId) {
   stopPlayback();
   currentProjectId = null;
   clearSceneTiming();
+  setSiteHeaderVisible(true);
   homeView?.setAttribute('hidden', '');
   projectView?.setAttribute('hidden', '');
   proposalView?.removeAttribute('hidden');
@@ -1065,8 +1113,14 @@ async function route() {
     return;
   }
   const id = routeProjectId();
-  if (id) await loadProject(id);
-  else await loadHome();
+  if (!id) {
+    await loadHome();
+    return;
+  }
+  applyEditorMode(document, window.location.search);
+  syncModeTabHrefs(id);
+  if (currentProjectId === id && projectView && !projectView.hasAttribute('hidden')) return;
+  await loadProject(id);
 }
 
 btnStepBack.addEventListener('click', () => {
@@ -1242,6 +1296,15 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     shiftSelectedRegion(1);
   }
+});
+
+modeNav?.addEventListener('click', (event) => {
+  const origin = event.target instanceof Element ? event.target : null;
+  const tab = origin?.closest('[data-editor-mode]');
+  if (!(tab instanceof HTMLAnchorElement)) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  selectEditorMode(tab.getAttribute('data-editor-mode') ?? '');
 });
 
 window.addEventListener('popstate', () => {
