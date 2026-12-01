@@ -460,3 +460,179 @@ export function parseLayerBody(action, body) {
     errors: [studioError('route.not-found', '/layers', 'Not found.')],
   };
 }
+
+/**
+ * @typedef {{ action: 'scene-add', body: { name?: string } }} SceneAddRequest
+ * @typedef {{ action: 'scene-duplicate', body: { sceneId: string, name?: string, newSceneId?: string } }} SceneDuplicateRequest
+ * @typedef {{ action: 'scene-delete', body: { sceneId: string } }} SceneDeleteRequest
+ * @typedef {{ action: 'scene-reorder', body: { sceneIds: ReadonlyArray<string> } }} SceneReorderRequest
+ * @typedef {SceneAddRequest | SceneDuplicateRequest | SceneDeleteRequest | SceneReorderRequest} SceneRequest
+ */
+
+/**
+ * @param {string} action
+ * @param {unknown} body
+ * @returns {{ ok: true, request: SceneRequest } | { ok: false, errors: StudioError[] }}
+ */
+export function parseSceneBody(action, body) {
+  if (action === 'scene-add') {
+    if (body === undefined || body === null) {
+      return { ok: true, request: { action, body: {} } };
+    }
+    if (typeof body !== 'object' || Array.isArray(body)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/', 'Body must be a JSON object.')],
+      };
+    }
+    /** @type {Record<string, unknown>} */
+    const record = /** @type {Record<string, unknown>} */ (body);
+    for (const key of Object.keys(record)) {
+      if (key !== 'name') {
+        return {
+          ok: false,
+          errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+        };
+      }
+    }
+    if (record.name !== undefined && (typeof record.name !== 'string' || record.name.trim() === '')) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/name', 'name must be a non-empty string when set.')],
+      };
+    }
+    /** @type {{ name?: string }} */
+    const out = {};
+    if (typeof record.name === 'string') out.name = record.name.trim();
+    return { ok: true, request: { action, body: out } };
+  }
+
+  if (action === 'scene-duplicate') {
+    if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/', 'Body must be a JSON object with sceneId.')],
+      };
+    }
+    /** @type {Record<string, unknown>} */
+    const record = /** @type {Record<string, unknown>} */ (body);
+    for (const key of Object.keys(record)) {
+      if (key !== 'sceneId' && key !== 'name' && key !== 'newSceneId') {
+        return {
+          ok: false,
+          errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+        };
+      }
+    }
+    const sceneId = parseTimingId(record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    /** @type {{ sceneId: string, name?: string, newSceneId?: string }} */
+    const out = { sceneId: sceneId.id };
+    if (record.name !== undefined) {
+      if (typeof record.name !== 'string' || record.name.trim() === '') {
+        return {
+          ok: false,
+          errors: [studioError('body.invalid', '/name', 'name must be a non-empty string when set.')],
+        };
+      }
+      out.name = record.name.trim();
+    }
+    if (record.newSceneId !== undefined) {
+      const nextId = parseTimingId(record.newSceneId, 'newSceneId');
+      if (!nextId.ok) return nextId;
+      out.newSceneId = nextId.id;
+    }
+    return { ok: true, request: { action, body: out } };
+  }
+
+  if (action === 'scene-delete') {
+    const parsed = parseTimingRecord(body, ['sceneId']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    return { ok: true, request: { action, body: { sceneId: sceneId.id } } };
+  }
+
+  if (action === 'scene-reorder') {
+    const parsed = parseTimingRecord(body, ['sceneIds']);
+    if (!parsed.ok) return parsed;
+    const sceneIds = parsed.record.sceneIds;
+    if (!Array.isArray(sceneIds) || sceneIds.length === 0) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/sceneIds', 'sceneIds must be a non-empty array of scene ids.')],
+      };
+    }
+    /** @type {string[]} */
+    const ids = [];
+    for (let i = 0; i < sceneIds.length; i += 1) {
+      const id = sceneIds[i];
+      if (typeof id !== 'string' || !TIMING_ID.test(id)) {
+        return {
+          ok: false,
+          errors: [studioError('body.invalid', `/sceneIds/${i}`, 'Each scene id must be a short id.')],
+        };
+      }
+      ids.push(id);
+    }
+    return { ok: true, request: { action, body: { sceneIds: ids } } };
+  }
+
+  return {
+    ok: false,
+    errors: [studioError('route.not-found', '/scenes', 'Not found.')],
+  };
+}
+
+/**
+ * @param {unknown} body
+ * @returns {{ ok: true, body: { folderId: string, name: string, id: string } } | { ok: false, errors: StudioError[] }}
+ */
+export function parseCreateProjectBody(body) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object with folderId.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (key !== 'folderId' && key !== 'name' && key !== 'id') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  const folderId = record.folderId;
+  if (typeof folderId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(folderId)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/folderId', 'folderId must be a short folder-safe id.')],
+    };
+  }
+  let name = folderId;
+  if (record.name !== undefined) {
+    if (typeof record.name !== 'string' || record.name.trim() === '' || record.name.length > 200) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/name', 'name must be a non-empty string of at most 200 characters.')],
+      };
+    }
+    name = record.name.trim();
+  }
+  let id = `prj_${folderId}`;
+  if (record.id !== undefined) {
+    const projectId = parseTimingId(record.id, 'id');
+    if (!projectId.ok) return projectId;
+    if (!/^prj_/.test(projectId.id)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/id', 'id must start with "prj_".')],
+      };
+    }
+    id = projectId.id;
+  }
+  return { ok: true, body: { folderId, name, id } };
+}

@@ -8,7 +8,7 @@
 // This module imports nothing from the project: the sandboxed line-art worker
 // loads it, and the sandbox may read only the files propose-paths.js lists.
 
-export const SUPPORTED_SCHEMA_VERSION = 2;
+export const SUPPORTED_SCHEMA_VERSION = 3;
 export const MANIFEST_FILE = 'handoff.json';
 /** Largest accepted `layers[].drawNumber` (decision 0032). */
 export const DRAW_NUMBER_MAX = 999999;
@@ -114,9 +114,9 @@ export function validateManifest(manifest) {
   // Layers (array order is stacking order, bottom first)
   /** @type {Set<string>} */
   const layerIds = new Set();
-  if (!Array.isArray(manifest.layers) || manifest.layers.length === 0) {
-    fail('field.missing', '/layers', 'At least one layer is required.');
-  } else {
+  if (!Array.isArray(manifest.layers)) {
+    fail('field.missing', '/layers', 'layers is required (it may be empty).');
+  } else if (manifest.layers.length > 0) {
     if (manifest.layers.length > LIMITS.layers) fail('limit.exceeded', '/layers', `At most ${LIMITS.layers} layers are supported.`);
     manifest.layers.slice(0, LIMITS.layers).forEach((layer, i) => {
       const at = `/layers/${i}`;

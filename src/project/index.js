@@ -25,6 +25,9 @@ export {
   setLayerHidden, setLayerLocked, setSceneLayerStack, withTimelineComposeHidden, composeHiddenLayerIds,
 } from './layers.js';
 export { createProject, loadProject, saveProject, reviseProjectScene, remasterScene } from './io.js';
+export {
+  addBlankScene, allocateSceneId, deleteScene, duplicateScene, reorderScenes,
+} from './scenes.js';
 export { ProjectSession, PROJECT_EMPTY_MESSAGE, summarizeProject } from './session.js';
 export {
   SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_FILE, SNAPSHOT_KIND, SNAPSHOT_FONTS_DIR,

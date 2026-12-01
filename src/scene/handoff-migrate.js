@@ -35,6 +35,8 @@ export function migrateHandoffManifest(manifest) {
     const next = /** @type {number} */ (current.schemaVersion) + 1;
     if (next === 2) {
       current = { ...current, schemaVersion: 2 };
+    } else if (next === 3) {
+      current = { ...current, schemaVersion: 3 };
     } else {
       return {
         ok: false,
