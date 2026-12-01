@@ -39,6 +39,10 @@ import {
   setComposePreviewStatus,
 } from './compose-preview.js';
 import {
+  bindComposeLaterTabs,
+  renderComposeLayerList,
+} from './compose-layers.js';
+import {
   bindLaterRail,
   bindNewProject,
   renderProjectCards,
@@ -91,6 +95,8 @@ let currentProjectSummary = null;
 let selectedObjectSceneId = null;
 /** @type {string | null} */
 let selectedComposeSceneId = null;
+/** @type {string | null} */
+let selectedComposeLayerId = null;
 /** @type {number} */
 let timingGeneration = 0;
 /** @type {boolean} */
@@ -116,6 +122,8 @@ const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
   document.getElementById('compose-preview-frame')
 );
 const composePreviewStatus = document.getElementById('compose-preview-status');
+const composeLayerList = document.getElementById('compose-layer-list');
+const composeLayerEmpty = document.getElementById('compose-layer-empty');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
 const timelineStatus = document.getElementById('timeline-status');
@@ -724,6 +732,7 @@ async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
 function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
   if (!composeSceneList) {
     selectedComposeSceneId = null;
+    selectedComposeLayerId = applyComposeLayers(null);
     return null;
   }
   selectedComposeSceneId = renderComposeSceneList(
@@ -738,7 +747,34 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
       },
     },
   );
+  selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
   return selectedComposeSceneId;
+}
+
+/**
+ * Render Compose layers for the selected scene. Selection is local only.
+ * @param {string | null | undefined} [wantedLayerId]
+ * @returns {string | null}
+ */
+function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
+  if (!composeLayerList) {
+    selectedComposeLayerId = null;
+    return null;
+  }
+  selectedComposeLayerId = renderComposeLayerList(
+    document,
+    composeLayerList,
+    composeLayerEmpty,
+    currentProjectSummary,
+    selectedComposeSceneId,
+    wantedLayerId,
+    {
+      onSelect(layerId) {
+        selectComposeLayer(layerId);
+      },
+    },
+  );
+  return selectedComposeLayerId;
 }
 
 /**
@@ -748,6 +784,7 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
 function selectComposeScene(sceneId) {
   const id = routeProjectId();
   if (!id) return;
+  selectedComposeLayerId = null;
   selectedComposeSceneId = applyComposeScenes(sceneId);
   const mode = parseEditorMode(window.location.search);
   const selectedMode = mode === 'compose' ? mode : 'compose';
@@ -759,6 +796,14 @@ function selectComposeScene(sceneId) {
     history.pushState({ editorMode: selectedMode, composeScene: selectedComposeSceneId }, '', next);
   }
   void showComposeCuePreview(selectedComposeSceneId);
+}
+
+/**
+ * Keep Compose layer selection in memory only. Does not write the project.
+ * @param {string} layerId
+ */
+function selectComposeLayer(layerId) {
+  selectedComposeLayerId = applyComposeLayers(layerId);
 }
 
 /**
@@ -793,6 +838,7 @@ async function loadHome() {
   currentProjectId = null;
   currentProjectSummary = null;
   selectedComposeSceneId = null;
+  selectedComposeLayerId = null;
   currentProposalId = null;
   currentProposalView = null;
   setSiteHeaderVisible(true);
@@ -809,6 +855,11 @@ async function loadHome() {
     composeSceneEmpty.textContent = '';
   }
   clearComposePreview();
+  if (composeLayerList) composeLayerList.replaceChildren();
+  if (composeLayerEmpty) {
+    composeLayerEmpty.hidden = true;
+    composeLayerEmpty.textContent = '';
+  }
 
   const { response, body } = await api('/api/projects');
   if (!response.ok) {
@@ -1445,6 +1496,7 @@ window.addEventListener('popstate', () => {
 });
 
 bindLaterRail(document, window.location);
+bindComposeLaterTabs(document, window.location);
 bindNewProject(document);
 if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 

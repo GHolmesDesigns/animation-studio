@@ -71,6 +71,17 @@
       <dl id="project-meta" class="meta type-body"></dl>
 
       <section id="mode-panel-compose" class="mode-panel compose-layout" hidden aria-labelledby="compose-heading">
+        <aside id="compose-dock" class="compose-dock" aria-label="Dock">
+          <div class="compose-dock-tabs" aria-label="Dock tabs">
+            <button type="button" id="compose-tab-assets" class="compose-dock-tab">Assets <span class="later-mark">Later</span></button>
+            <button type="button" id="compose-tab-text" class="compose-dock-tab">Text <span class="later-mark">Later</span></button>
+            <button type="button" id="compose-tab-ai" class="compose-dock-tab">AI <span class="later-mark">Later</span></button>
+            <button type="button" id="compose-tab-uploads" class="compose-dock-tab">Uploads <span class="later-mark">Later</span></button>
+            <button type="button" id="compose-tab-layers" class="compose-dock-tab" aria-current="true">Layers</button>
+          </div>
+          <p id="compose-layer-empty" class="type-body" hidden>This scene has no layers.</p>
+          <ul id="compose-layer-list" class="compose-layer-list" aria-labelledby="compose-tab-layers"></ul>
+        </aside>
         <div class="compose-scenes-pane">
           <h2 id="compose-heading" class="type-heading">Scenes</h2>
           <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
