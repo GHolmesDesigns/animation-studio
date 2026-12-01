@@ -5,10 +5,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   composeSceneHref,
+  composeSceneIdAfterAdd,
+  composeSceneIdAfterDuplicate,
+  composeSceneIdsAfterMove,
+  composeSceneMoveAllowed,
   composeScenesFromSummary,
   parseComposeScene,
+  postComposeSceneWrite,
   renderComposeSceneList,
   resolveComposeSceneId,
+  setComposeSceneStatus,
 } from './compose-scenes.js';
 import { editorModeHref, parseEditorMode } from './editor-mode.js';
 
@@ -35,6 +41,7 @@ function composeDocument() {
       listeners: /** @type {Record<string, ((...args: any[]) => void)[]>} */ ({}),
       className: '',
       hidden: false,
+      disabled: false,
       type: '',
       get id() {
         return id;
@@ -150,7 +157,7 @@ test('Compose lists scenes in project summary order by name', () => {
   const selected = renderComposeSceneList(doc, doc.list, doc.empty, project, 'scn_draw');
   assert.equal(selected, 'scn_draw');
   assert.equal(doc.empty.hidden, true);
-  const buttons = walk(doc.list).filter((el) => el.tag === 'button');
+  const buttons = walk(doc.list).filter((el) => el.className === 'compose-scene-button');
   assert.deepEqual(
     buttons.map((button) => [button.getAttribute('data-scene-id'), button.textContent]),
     [
@@ -165,6 +172,8 @@ test('Compose lists scenes in project summary order by name', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   assert.match(html, /id="compose-scene-list"/);
   assert.match(html, /id="compose-scene-empty"/);
+  assert.match(html, /id="compose-scene-add"/);
+  assert.match(html, /id="compose-scene-status"/);
   assert.equal(/Compose comes later/.test(html), false);
 });
 
@@ -210,12 +219,13 @@ test('reloading or opening a direct link restores Compose and the selected scene
   assert.match(js, /parseComposeScene\(window\.location\.search\)/);
   assert.match(js, /composeSceneHref/);
   assert.match(js, /history\.pushState/);
+  assert.match(js, /postComposeSceneWrite/);
   const selectBody = js.slice(
     js.indexOf('function selectComposeScene'),
     js.indexOf('function selectComposeLayer'),
   );
   assert.match(selectBody, /history\.pushState/);
-  assert.equal(/\bfetch\b|\bapi\(/.test(selectBody), false);
+  assert.equal(/\bapi\(/.test(selectBody), false);
 });
 
 test('a project summary with no scenes shows an empty state and does not error', () => {
@@ -247,7 +257,7 @@ test('a project summary with no scenes shows an empty state and does not error',
   assert.equal(/\bredo\b/i.test(compose), false);
 });
 
-test('choosing a scene does not write the project', () => {
+test('selecting a scene does not write the project', () => {
   const doc = composeDocument();
   /** @type {string[]} */
   const selected = [];
@@ -262,16 +272,13 @@ test('choosing a scene does not write the project', () => {
       selected.push(sceneId);
     },
   });
-  const buttons = walk(doc.list).filter((el) => el.tag === 'button');
+  const buttons = walk(doc.list).filter((el) => el.className === 'compose-scene-button');
   buttons[1].click();
   assert.deepEqual(selected, ['scn_b']);
 
   const moduleSource = readFileSync(join(ROOT, 'studio', 'compose-scenes.js'), 'utf8');
-  assert.equal(/\bXMLHttpRequest\b|\bapi\(/.test(moduleSource), false);
-  assert.equal(/project\.json|writeFileSync|method:\s*['"]POST['"]/.test(moduleSource), false);
-  assert.match(moduleSource, /This file does not fetch/);
-  assert.match(moduleSource, /does not write the project/);
-  assert.equal(/await\s+api\(/.test(moduleSource), false);
+  assert.match(moduleSource, /postComposeSceneWrite/);
+  assert.equal(/renderComposeSceneList[\s\S]*\bfetch\(/.test(moduleSource), false);
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   const selectBody = js.slice(
@@ -285,4 +292,119 @@ test('choosing a scene does not write the project', () => {
   assert.equal(/\bloadProject\b/.test(selectBody), false);
   assert.equal(/timing\/(scene-cue|scene-hold|object)/.test(selectBody), false);
   assert.equal(/method:\s*['"]POST['"]/.test(selectBody), false);
+});
+
+test('the scene list posts add, duplicate, delete, and reorder through the scene API helpers', async () => {
+  const project = {
+    folderId: 'lesson',
+    scenes: [
+      { id: 'scn_a', name: 'Alpha' },
+      { id: 'scn_b', name: 'Beta' },
+      { id: 'scn_c', name: 'Gamma' },
+    ],
+  };
+  /** @type {Array<{ action: string, body: Record<string, unknown> }>} */
+  const writes = [];
+  const doc = composeDocument();
+  renderComposeSceneList(doc, doc.list, doc.empty, project, 'scn_b', {
+    onDuplicate(sceneId) {
+      writes.push({ action: 'scene-duplicate', body: { sceneId } });
+    },
+    onDelete(sceneId) {
+      writes.push({ action: 'scene-delete', body: { sceneId } });
+    },
+    onReorder(sceneIds) {
+      writes.push({ action: 'scene-reorder', body: { sceneIds } });
+    },
+  });
+
+  const rows = walk(doc.list).filter((el) => el.className === 'compose-scene-item');
+  const midActions = walk(rows[1]).filter((el) => el.className === 'compose-scene-action');
+  midActions[0].click();
+  midActions[2].click();
+  midActions[3].click();
+  assert.deepEqual(writes, [
+    { action: 'scene-reorder', body: { sceneIds: ['scn_b', 'scn_a', 'scn_c'] } },
+    { action: 'scene-duplicate', body: { sceneId: 'scn_b' } },
+    { action: 'scene-delete', body: { sceneId: 'scn_b' } },
+  ]);
+
+  assert.equal(composeSceneMoveAllowed(composeScenesFromSummary(project), 'scn_a', 'up'), false);
+  assert.equal(composeSceneMoveAllowed(composeScenesFromSummary(project), 'scn_c', 'down'), false);
+  assert.deepEqual(
+    composeSceneIdsAfterMove(composeScenesFromSummary(project), 'scn_b', 'up'),
+    ['scn_b', 'scn_a', 'scn_c'],
+  );
+
+  const updated = {
+    ...project,
+    scenes: [
+      { id: 'scn_a', name: 'Alpha' },
+      { id: 'scn_d', name: 'Beta copy' },
+    ],
+  };
+  let posted = 0;
+  const fetchImpl = async (path, init) => {
+    posted += 1;
+    assert.equal(path, '/api/projects/lesson/scenes/scene-duplicate');
+    assert.equal(init?.method, 'POST');
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ ok: true, project: updated }),
+    };
+  };
+  const ok = await postComposeSceneWrite(fetchImpl, 'lesson', 'scene-duplicate', {
+    sceneId: 'scn_b',
+  }, project);
+  assert.equal(posted, 1);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.project, updated);
+  assert.equal(composeSceneIdAfterDuplicate(project, updated, 'scn_b'), 'scn_d');
+  assert.equal(composeSceneIdAfterAdd(project, {
+    ...project,
+    scenes: [...project.scenes, { id: 'scn_e', name: 'Scene 4' }],
+  }), 'scn_e');
+
+  const refused = await postComposeSceneWrite(async () => ({
+    ok: false,
+    status: 400,
+    headers: { get: () => 'application/json' },
+    json: async () => ({
+      errors: [{ message: 'The last scene cannot be deleted.' }],
+    }),
+  }), 'lesson', 'scene-delete', { sceneId: 'scn_a' }, updated);
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /last scene/i);
+  assert.deepEqual(refused.project, updated);
+
+  const onlyScene = { folderId: 'one', scenes: [{ id: 'scn_only', name: 'Only' }] };
+  renderComposeSceneList(doc, doc.list, doc.empty, onlyScene, 'scn_only');
+  const deleteButton = walk(doc.list.children[0]).find((el) => el.textContent === 'Delete');
+  assert.equal(deleteButton?.disabled, true);
+});
+
+test('compose scene status clears on the next good write message', () => {
+  const status = composeDocument().createElement('p');
+  setComposeSceneStatus(status, 'The last scene cannot be deleted.');
+  assert.equal(status.hidden, false);
+  setComposeSceneStatus(status, '');
+  assert.equal(status.hidden, true);
+  assert.equal(status.textContent, '');
+});
+
+test('the project page wires scene writes without reloading the whole project', () => {
+  const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
+  assert.match(js, /function onComposeSceneWrite/);
+  assert.match(js, /compose-scene-add/);
+  assert.match(js, /syncComposeSceneInUrl/);
+  assert.match(js, /resolveComposeSceneId/);
+  const writeBody = js.slice(
+    js.indexOf('async function onComposeSceneWrite'),
+    js.indexOf('async function onComposeLayerWrite'),
+  );
+  assert.match(writeBody, /applyTimingView/);
+  assert.match(writeBody, /applyComposeScenes/);
+  assert.equal(/\bloadProject\b/.test(writeBody), false);
 });

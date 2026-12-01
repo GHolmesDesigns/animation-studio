@@ -30,8 +30,14 @@ import {
 } from './editor-mode.js';
 import {
   composeSceneHref,
+  composeSceneIdAfterAdd,
+  composeSceneIdAfterDuplicate,
+  composeScenesFromSummary,
   parseComposeScene,
+  postComposeSceneWrite,
   renderComposeSceneList,
+  resolveComposeSceneId,
+  setComposeSceneStatus,
 } from './compose-scenes.js';
 import {
   composeSceneCueFrame,
@@ -106,6 +112,8 @@ let timingGeneration = 0;
 let timingSaveInFlight = false;
 /** @type {boolean} */
 let composeLayerSaveInFlight = false;
+/** @type {boolean} */
+let composeSceneSaveInFlight = false;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -123,6 +131,8 @@ const sceneTimingStatus = document.getElementById('scene-timing-status');
 const sceneList = document.getElementById('scene-list');
 const composeSceneList = document.getElementById('compose-scene-list');
 const composeSceneEmpty = document.getElementById('compose-scene-empty');
+const composeSceneStatus = document.getElementById('compose-scene-status');
+const btnComposeSceneAdd = document.getElementById('compose-scene-add');
 const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
   document.getElementById('compose-preview-frame')
 );
@@ -732,7 +742,26 @@ async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
 }
 
 /**
- * Render Compose scenes from the open summary. Selection does not write.
+ * Keep the Compose scene token in the URL when the resolved selection changes.
+ * @param {string | null} sceneId
+ * @param {boolean} [replace]
+ */
+function syncComposeSceneInUrl(sceneId, replace = false) {
+  const id = routeProjectId();
+  if (!id) return;
+  const mode = parseEditorMode(window.location.search);
+  const selectedMode = mode === 'compose' ? mode : 'compose';
+  syncModeTabHrefs(id);
+  const next = projectEditorHref(id, selectedMode, sceneId);
+  const current = `${window.location.pathname}${window.location.search}`;
+  if (next === current) return;
+  const state = { editorMode: selectedMode, composeScene: sceneId };
+  if (replace) history.replaceState(state, '', next);
+  else history.pushState(state, '', next);
+}
+
+/**
+ * Render Compose scenes from the open summary.
  * @param {string | null | undefined} [wantedSceneId]
  * @returns {string | null}
  */
@@ -753,11 +782,75 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
       onSelect(sceneId) {
         selectComposeScene(sceneId);
       },
+      onDuplicate(sceneId) {
+        void onComposeSceneWrite('scene-duplicate', { sceneId });
+      },
+      onDelete(sceneId) {
+        void onComposeSceneWrite('scene-delete', { sceneId });
+      },
+      onReorder(sceneIds) {
+        void onComposeSceneWrite('scene-reorder', { sceneIds });
+      },
     },
   );
+  if (btnComposeSceneAdd) {
+    btnComposeSceneAdd.disabled = currentProjectId === null;
+  }
   selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
   applyComposeFacts();
   return selectedComposeSceneId;
+}
+
+/**
+ * @param {import('./compose-scenes.js').ComposeSceneAction} action
+ * @param {Record<string, unknown>} body
+ */
+async function onComposeSceneWrite(action, body) {
+  if (currentProjectId === null || composeSceneSaveInFlight) return;
+  const generation = timingGeneration;
+  const projectId = currentProjectId;
+  const before = currentProjectSummary;
+  composeSceneSaveInFlight = true;
+  setComposeSceneStatus(composeSceneStatus, '');
+  try {
+    const result = await postComposeSceneWrite(
+      fetch,
+      projectId,
+      action,
+      body,
+      before,
+    );
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok || !result.project) {
+      setComposeSceneStatus(composeSceneStatus, result.message);
+      return;
+    }
+    currentProjectSummary = result.project;
+    const view = sceneTimingView(result.project);
+    applyTimingView(view);
+    /** @type {string | null} */
+    let wanted = resolveComposeSceneId(
+      composeScenesFromSummary(result.project),
+      selectedComposeSceneId,
+    );
+    if (action === 'scene-add') {
+      const added = composeSceneIdAfterAdd(before, result.project);
+      if (added) wanted = added;
+    } else if (action === 'scene-duplicate' && typeof body.sceneId === 'string') {
+      const copied = composeSceneIdAfterDuplicate(before, result.project, body.sceneId);
+      if (copied) wanted = copied;
+    }
+    selectedComposeSceneId = wanted;
+    selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
+    const urlScene = parseComposeScene(window.location.search);
+    if (urlScene !== selectedComposeSceneId) {
+      syncComposeSceneInUrl(selectedComposeSceneId, action === 'scene-delete');
+    }
+    setComposeSceneStatus(composeSceneStatus, '');
+    void showComposeCuePreview(selectedComposeSceneId);
+  } finally {
+    composeSceneSaveInFlight = false;
+  }
 }
 
 /**
@@ -943,6 +1036,8 @@ async function loadHome() {
     composeLayerEmpty.textContent = '';
   }
   setComposeLayerStatus(composeLayerStatus, '');
+  setComposeSceneStatus(composeSceneStatus, '');
+  if (btnComposeSceneAdd) btnComposeSceneAdd.disabled = true;
   if (composeFacts) {
     composeFacts.replaceChildren();
     composeFacts.hidden = true;
@@ -1584,6 +1679,9 @@ window.addEventListener('popstate', () => {
 
 bindLaterRail(document, window.location);
 bindComposeLaterTabs(document, window.location);
+btnComposeSceneAdd?.addEventListener('click', () => {
+  void onComposeSceneWrite('scene-add', {});
+});
 bindNewProject(document);
 if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 

@@ -429,6 +429,49 @@ body {
   font-weight: var(--type-heading-weight);
 }
 
+.compose-scenes-toolbar {
+  margin: 0 0 var(--space-3);
+}
+
+.compose-scene-toolbar-button,
+.compose-scene-action {
+  appearance: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.compose-scene-toolbar-button:disabled,
+.compose-scene-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.compose-scene-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.compose-scene-row .compose-scene-button {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.compose-scene-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+}
+
 .compose-layer-row {
   display: flex;
   align-items: center;

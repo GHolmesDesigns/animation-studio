@@ -262,7 +262,12 @@ test('Compose lists scenes, layers, preview, and read-only facts without canvas 
   assert.equal(/aspect/i.test(compose), false);
   assert.equal(/<canvas/i.test(compose), false);
   assert.equal(/btn-play|btn-pause|id="scrub"/i.test(compose), false);
-  assert.equal(/\breorder\b|\bhide\b|\block\b|\brename\b|\bduplicate\b|\bdelete\b/i.test(compose), false);
+  assert.match(compose, /id="compose-scene-add"/);
+  assert.match(compose, /Add scene/);
+  assert.equal(/\breorder\b/i.test(compose), false);
+  assert.equal(/\bhide\b/i.test(compose), false);
+  assert.equal(/\block\b/i.test(compose), false);
+  assert.equal(/\brename\b/i.test(compose), false);
   assert.equal(/<input\b/i.test(compose), false);
 
   const modeModule = readFileSync(join(ROOT, 'studio', 'editor-mode.js'), 'utf8');

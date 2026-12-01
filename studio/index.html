@@ -85,8 +85,12 @@
         </aside>
         <div class="compose-scenes-pane">
           <h2 id="compose-heading" class="type-heading">Scenes</h2>
+          <div class="compose-scenes-toolbar" role="toolbar" aria-label="Scene actions">
+            <button type="button" id="compose-scene-add" class="compose-scene-toolbar-button">Add scene</button>
+          </div>
           <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
           <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading"></ul>
+          <p id="compose-scene-status" class="type-body notice" aria-live="polite" hidden></p>
         </div>
         <section id="compose-preview" class="compose-preview" aria-labelledby="compose-preview-heading">
           <h2 id="compose-preview-heading" class="type-heading">Scene frame</h2>
