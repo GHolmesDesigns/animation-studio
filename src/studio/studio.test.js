@@ -1374,7 +1374,16 @@ test('studio layer edits persist across reopen and change preview when a layer i
       assert.equal(translated.response.status, 200, JSON.stringify(translated.body));
       assert.deepEqual(
         translated.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark'),
-        { id: 'lyr_mark', name: 'Mark', stackIndex: 1, hidden: true, locked: false, offsetX: 6, offsetY: 3 },
+        {
+          id: 'lyr_mark',
+          name: 'Mark',
+          stackIndex: 1,
+          hidden: true,
+          locked: false,
+          offsetX: 6,
+          offsetY: 3,
+          bounds: { x: 46, y: 43, width: 120, height: 60 },
+        },
       );
 
       const frame = await fetch(`http://127.0.0.1:${port}/api/projects/layers_write/preview?frame=0&format=rgba`);

@@ -745,6 +745,11 @@ select:focus-visible {
   background: var(--canvas);
 }
 
+.compose-preview #compose-preview-frame {
+  cursor: crosshair;
+  touch-action: none;
+}
+
 .transport {
   display: flex;
   flex-wrap: wrap;
