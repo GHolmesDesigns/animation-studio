@@ -50,6 +50,7 @@ import {
   renderComposeLayerList,
   setComposeLayerStatus,
 } from './compose-layers.js';
+import { bindComposeCanvasPointer } from './compose-canvas.js';
 import { renderComposeFacts } from './compose-facts.js';
 import {
   bindLaterRail,
@@ -1679,6 +1680,30 @@ window.addEventListener('popstate', () => {
 
 bindLaterRail(document, window.location);
 bindComposeLaterTabs(document, window.location);
+if (composePreviewFrame) {
+  bindComposeCanvasPointer(composePreviewFrame, {
+    get project() {
+      return currentProjectSummary;
+    },
+    get sceneId() {
+      return selectedComposeSceneId;
+    },
+    saveInFlight() {
+      return composeLayerSaveInFlight;
+    },
+    onSelect(layerId) {
+      selectComposeLayer(layerId);
+    },
+    onTranslate(layerId, offsetX, offsetY) {
+      void onComposeLayerWrite('layer-translate', {
+        sceneId: selectedComposeSceneId,
+        layerId,
+        offsetX,
+        offsetY,
+      });
+    },
+  });
+}
 btnComposeSceneAdd?.addEventListener('click', () => {
   void onComposeSceneWrite('scene-add', {});
 });

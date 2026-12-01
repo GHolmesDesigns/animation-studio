@@ -82,6 +82,7 @@ export function studioProjectSummary(project, folderId) {
       const sceneLayers = [...(entry?.scene.layers ?? [])]
         .sort((a, b) => a.stackIndex - b.stackIndex);
       const layerNames = new Map(sceneLayers.map((layer) => [layer.id, layer.name]));
+      const sceneCanvas = entry?.scene.canvas ?? { width: 0, height: 0 };
       return {
         id: scene.id,
         name: scene.name,
@@ -90,6 +91,10 @@ export function studioProjectSummary(project, folderId) {
         durationTicks: scene.durationTicks,
         cueTicks: scene.cueTicks,
         holdTicks: scene.holdTicks,
+        canvas: {
+          width: sceneCanvas.width,
+          height: sceneCanvas.height,
+        },
         layers: sceneLayers.map((layer) => ({
           id: layer.id,
           name: layer.name,
@@ -98,6 +103,12 @@ export function studioProjectSummary(project, folderId) {
           locked: layer.locked === true,
           offsetX: layer.offsetX ?? 0,
           offsetY: layer.offsetY ?? 0,
+          bounds: {
+            x: layer.bounds.x,
+            y: layer.bounds.y,
+            width: layer.bounds.width,
+            height: layer.bounds.height,
+          },
         })),
         objectCues: scene.objectCues.map((cue) => ({
           layerId: cue.layerId,
