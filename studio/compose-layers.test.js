@@ -267,6 +267,7 @@ test('a scene with no layers shows an empty list and does not error', () => {
   assert.match(compose, /This scene has no layers\./);
   assert.equal(/canvas/i.test(compose), false);
   assert.equal(/inspector/i.test(compose), false);
+  assert.equal(/Arrange|Style/.test(compose), false);
   assert.equal(/\breorder\b/i.test(compose), false);
   assert.equal(/\bhide\b/i.test(compose), false);
   assert.equal(/\block\b/i.test(compose), false);

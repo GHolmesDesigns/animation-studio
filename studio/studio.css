@@ -355,7 +355,7 @@ body {
 
 .compose-layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 16rem) minmax(12rem, 18rem) minmax(0, 1fr);
+  grid-template-columns: minmax(12rem, 16rem) minmax(12rem, 18rem) minmax(0, 1fr) minmax(11rem, 14rem);
   gap: var(--space-5);
   align-items: start;
 }
@@ -445,6 +445,46 @@ body {
 
 .compose-preview .type-heading {
   margin: 0;
+}
+
+.compose-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.compose-facts[hidden] {
+  display: none;
+}
+
+.compose-facts .type-heading {
+  margin: 0;
+}
+
+.compose-facts section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.compose-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+  font: inherit;
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.compose-fact-label {
+  color: var(--ink);
+}
+
+.compose-fact-value {
+  text-align: right;
+  font-weight: var(--type-heading-weight);
 }
 
 @media (max-width: 52rem) {

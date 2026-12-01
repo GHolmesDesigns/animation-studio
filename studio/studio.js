@@ -42,6 +42,7 @@ import {
   bindComposeLaterTabs,
   renderComposeLayerList,
 } from './compose-layers.js';
+import { renderComposeFacts } from './compose-facts.js';
 import {
   bindLaterRail,
   bindNewProject,
@@ -124,6 +125,7 @@ const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
 const composePreviewStatus = document.getElementById('compose-preview-status');
 const composeLayerList = document.getElementById('compose-layer-list');
 const composeLayerEmpty = document.getElementById('compose-layer-empty');
+const composeFacts = document.getElementById('compose-facts');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
 const timelineStatus = document.getElementById('timeline-status');
@@ -733,6 +735,7 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
   if (!composeSceneList) {
     selectedComposeSceneId = null;
     selectedComposeLayerId = applyComposeLayers(null);
+    applyComposeFacts();
     return null;
   }
   selectedComposeSceneId = renderComposeSceneList(
@@ -748,6 +751,7 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
     },
   );
   selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
+  applyComposeFacts();
   return selectedComposeSceneId;
 }
 
@@ -759,6 +763,7 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
 function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
   if (!composeLayerList) {
     selectedComposeLayerId = null;
+    applyComposeFacts();
     return null;
   }
   selectedComposeLayerId = renderComposeLayerList(
@@ -774,7 +779,22 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
       },
     },
   );
+  applyComposeFacts();
   return selectedComposeLayerId;
+}
+
+/**
+ * Render read-only Compose selection facts from the open summary.
+ */
+function applyComposeFacts() {
+  if (!composeFacts) return;
+  renderComposeFacts(
+    document,
+    composeFacts,
+    currentProjectSummary,
+    selectedComposeSceneId,
+    selectedComposeLayerId,
+  );
 }
 
 /**
@@ -859,6 +879,10 @@ async function loadHome() {
   if (composeLayerEmpty) {
     composeLayerEmpty.hidden = true;
     composeLayerEmpty.textContent = '';
+  }
+  if (composeFacts) {
+    composeFacts.replaceChildren();
+    composeFacts.hidden = true;
   }
 
   const { response, body } = await api('/api/projects');
