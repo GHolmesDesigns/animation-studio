@@ -8,7 +8,7 @@
 // This module imports nothing from the project: the sandboxed line-art worker
 // loads it, and the sandbox may read only the files propose-paths.js lists.
 
-export const SUPPORTED_SCHEMA_VERSION = 3;
+export const SUPPORTED_SCHEMA_VERSION = 4;
 export const MANIFEST_FILE = 'handoff.json';
 /** Largest accepted `layers[].drawNumber` (decision 0032). */
 export const DRAW_NUMBER_MAX = 999999;
@@ -153,6 +153,12 @@ export function validateManifest(manifest) {
       }
       if (layer.locked !== undefined && typeof layer.locked !== 'boolean') {
         fail('field.invalid', `${at}/locked`, 'locked must be a boolean when set.');
+      }
+      if (layer.offsetX !== undefined && !Number.isInteger(layer.offsetX)) {
+        fail('field.invalid', `${at}/offsetX`, 'offsetX must be an integer when set.');
+      }
+      if (layer.offsetY !== undefined && !Number.isInteger(layer.offsetY)) {
+        fail('field.invalid', `${at}/offsetY`, 'offsetY must be an integer when set.');
       }
     });
     // A draw number says when an object draws, so two layers cannot share one.

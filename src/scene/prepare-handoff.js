@@ -87,6 +87,8 @@ export function prepareHandoff({ psdPath, cellsDir, componentsDir, scene, outDir
         name: l.name,
         file: l.handoffFile,
         bounds: l.bounds,
+        offsetX: 0,
+        offsetY: 0,
         ...(l.drawNumber === null ? {} : { drawNumber: l.drawNumber }),
       })),
       paths: [],

@@ -262,7 +262,7 @@ test('handoff-schema.js imports nothing from the project, because the sandboxed 
 
 test('drawNumber in a handoff must be a distinct whole number', () => {
   const base = JSON.parse(readFileSync(new URL('../../fixtures/prepared-scene/handoff.json', import.meta.url), 'utf8'));
-  base.schemaVersion = 3;
+  base.schemaVersion = 4;
   const withNumbers = (...numbers) => ({ ...base, layers: base.layers.map((l, i) => (numbers[i] === undefined ? l : { ...l, drawNumber: numbers[i] })) });
   assert.deepEqual(validateManifest(withNumbers(2, 1, 10)), []);
   assert.deepEqual(validateManifest(withNumbers(0)), []);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,27 @@ test('schema 1 handoffs migrate forward and open with compose defaults', () => {
     for (const layer of opened.scene.layers) {
       assert.notEqual(layer.hidden, true);
       assert.notEqual(layer.locked, true);
+      assert.equal(layer.offsetX, 0);
+      assert.equal(layer.offsetY, 0);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('schema 3 handoffs migrate forward with compose layer offsets', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'handoff-migrate-v4-'));
+  try {
+    cpSync(ARCHIVED_HANDOFF, dir, { recursive: true });
+    const manifest = JSON.parse(readFileSync(join(dir, 'handoff.json'), 'utf8'));
+    manifest.schemaVersion = 3;
+    writeFileSync(join(dir, 'handoff.json'), JSON.stringify(manifest));
+    const opened = importPreparedScene(dir);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    assert.equal(opened.scene.schemaVersion, SUPPORTED_SCHEMA_VERSION);
+    for (const layer of opened.scene.layers) {
+      assert.equal(layer.offsetX, 0);
+      assert.equal(layer.offsetY, 0);
     }
   } finally {
     cleanup(dir);

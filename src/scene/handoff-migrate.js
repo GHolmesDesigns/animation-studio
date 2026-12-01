@@ -37,6 +37,14 @@ export function migrateHandoffManifest(manifest) {
       current = { ...current, schemaVersion: 2 };
     } else if (next === 3) {
       current = { ...current, schemaVersion: 3 };
+    } else if (next === 4) {
+      const layers = Array.isArray(current.layers)
+        ? current.layers.map((layer) => {
+          if (typeof layer !== 'object' || layer === null || Array.isArray(layer)) return layer;
+          return { ...layer, offsetX: 0, offsetY: 0 };
+        })
+        : current.layers;
+      current = { ...current, schemaVersion: 4, layers };
     } else {
       return {
         ok: false,

@@ -514,6 +514,8 @@ function sceneToManifest(scene) {
       kind: 'raster',
       file: l.file,
       bounds: { ...l.bounds },
+      offsetX: l.offsetX ?? 0,
+      offsetY: l.offsetY ?? 0,
       ...(l.hidden === true ? { hidden: true } : {}),
       ...(l.locked === true ? { locked: true } : {}),
     })),
