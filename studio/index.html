@@ -119,10 +119,62 @@
       </section>
 
       <section id="mode-panel-deliver" class="mode-panel" hidden aria-label="Deliver">
-        <section class="export-block" aria-labelledby="export-heading">
-          <h2 id="export-heading" class="type-heading">Export</h2>
+        <section class="deliver-section" aria-labelledby="preflight-heading">
+          <h2 id="preflight-heading" class="type-heading">Preflight</h2>
+          <ul id="preflight-list" class="preflight-list" aria-labelledby="preflight-heading"></ul>
+        </section>
+
+        <section class="deliver-section" aria-labelledby="output-heading">
+          <h2 id="output-heading" class="type-heading">Output</h2>
+          <div class="output-scroll">
+            <table id="output-matrix" class="output-matrix">
+              <caption class="type-caption">Format, resolution, and language</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Format</th>
+                  <th scope="col">Resolution</th>
+                  <th scope="col">Language</th>
+                  <th scope="col">State</th>
+                </tr>
+              </thead>
+              <tbody id="output-matrix-body">
+                <tr data-format="MP4" data-resolution="1080p30" data-state="today">
+                  <td>MP4</td>
+                  <td>1080p30</td>
+                  <td>English</td>
+                  <td>
+                    <span class="output-state">
+                      <span class="type-label">Today</span>
+                      <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
+                    </span>
+                  </td>
+                </tr>
+                <tr data-format="MP4" data-resolution="4K" data-state="later">
+                  <td>MP4</td>
+                  <td>4K</td>
+                  <td>English</td>
+                  <td>Later</td>
+                </tr>
+                <tr data-format="Other" data-resolution="1080p30" data-state="later">
+                  <td>Other</td>
+                  <td>1080p30</td>
+                  <td>English</td>
+                  <td>Later</td>
+                </tr>
+                <tr data-format="MP4" data-resolution="Multi-aspect" data-state="later">
+                  <td>MP4</td>
+                  <td>Multi-aspect</td>
+                  <td>English</td>
+                  <td>Later</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="export-block" aria-labelledby="queue-heading">
+          <h2 id="queue-heading" class="type-heading">Queue</h2>
           <div class="export-actions">
-            <button type="button" id="btn-export" class="control control-brand">Export narrated MP4</button>
             <button type="button" id="btn-export-cancel" class="control" hidden disabled aria-label="Cancel export">Cancel</button>
           </div>
           <div id="export-progress" class="export-progress" hidden>
