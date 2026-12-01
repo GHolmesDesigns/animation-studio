@@ -381,3 +381,82 @@ export function parseTimingBody(action, body) {
     errors: [studioError('route.not-found', '/timing', 'Not found.')],
   };
 }
+
+/**
+ * @typedef {{ action: 'stack-order', body: { sceneId: string, layerIds: ReadonlyArray<string> } }} StackOrderRequest
+ * @typedef {{ action: 'layer-hidden', body: { sceneId: string, layerId: string, hidden: boolean } }} LayerHiddenRequest
+ * @typedef {{ action: 'layer-lock', body: { sceneId: string, layerId: string, locked: boolean } }} LayerLockRequest
+ * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest} LayerRequest
+ */
+
+/**
+ * @param {string} action
+ * @param {unknown} body
+ * @returns {{ ok: true, request: LayerRequest } | { ok: false, errors: StudioError[] }}
+ */
+export function parseLayerBody(action, body) {
+  if (action === 'stack-order') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerIds']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerIds = parsed.record.layerIds;
+    if (!Array.isArray(layerIds) || layerIds.length === 0) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/layerIds', 'layerIds must be a non-empty array of layer ids.')],
+      };
+    }
+    /** @type {string[]} */
+    const ids = [];
+    for (let i = 0; i < layerIds.length; i += 1) {
+      const id = layerIds[i];
+      if (typeof id !== 'string' || !TIMING_ID.test(id)) {
+        return {
+          ok: false,
+          errors: [studioError('body.invalid', `/layerIds/${i}`, 'Each layer id must be a short id.')],
+        };
+      }
+      ids.push(id);
+    }
+    return { ok: true, request: { action, body: { sceneId: sceneId.id, layerIds: ids } } };
+  }
+
+  if (action === 'layer-hidden' || action === 'layer-lock') {
+    const field = action === 'layer-hidden' ? 'hidden' : 'locked';
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', field]);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const value = parsed.record[field];
+    if (typeof value !== 'boolean') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${field}`, `${field} must be a boolean.`)],
+      };
+    }
+    if (action === 'layer-hidden') {
+      return {
+        ok: true,
+        request: {
+          action,
+          body: { sceneId: sceneId.id, layerId: layerId.id, hidden: value },
+        },
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        body: { sceneId: sceneId.id, layerId: layerId.id, locked: value },
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    errors: [studioError('route.not-found', '/layers', 'Not found.')],
+  };
+}

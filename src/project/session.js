@@ -6,6 +6,7 @@ import {
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
+import { setLayerHidden, setLayerLocked, setSceneLayerStack } from './layers.js';
 import { importNarration, narrationOverrun } from './narration.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
@@ -221,6 +222,32 @@ export class ProjectSession {
    */
   setObjectAnchor(sceneId, layerId, wordIndex) {
     return this.#editProject((project) => setObjectAnchor(project, sceneId, layerId, wordIndex));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {ReadonlyArray<string>} layerIds
+   */
+  setSceneLayerStack(sceneId, layerIds) {
+    return this.#editProject((project) => setSceneLayerStack(project, sceneId, layerIds));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {boolean} hidden
+   */
+  setLayerHidden(sceneId, layerId, hidden) {
+    return this.#editProject((project) => setLayerHidden(project, sceneId, layerId, hidden));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {boolean} locked
+   */
+  setLayerLocked(sceneId, layerId, locked) {
+    return this.#editProject((project) => setLayerLocked(project, sceneId, layerId, locked));
   }
 
   /**

@@ -196,6 +196,7 @@ test('refuses unsafe output folders and unreadable PSDs', () => {
 
 test('handoff layer bounds are validated against the canvas and the image size', () => {
   const base = JSON.parse(readFileSync(new URL('../../fixtures/prepared-scene/handoff.json', import.meta.url), 'utf8'));
+  base.schemaVersion = 2;
   const withBounds = (bounds) => ({ ...base, layers: base.layers.map((l, i) => (i === 0 ? { ...l, bounds } : l)) });
   assert.deepEqual(validateManifest(withBounds({ x: 0, y: 0, width: 320, height: 180 })), []);
   assert.deepEqual(validateManifest(withBounds({ x: 300, y: 0, width: 50, height: 10 })).map((e) => e.code), ['layer.out-of-bounds']);

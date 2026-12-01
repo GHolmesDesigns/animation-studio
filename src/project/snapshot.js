@@ -14,9 +14,10 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
-import { MANIFEST_FILE } from '../scene/handoff-schema.js';
+import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { DEFAULT_PEN_MANIFEST, loadPenAsset } from '../scene/pen.js';
 import { RENDERS_DIR } from './project-schema.js';
+import { withTimelineComposeHidden } from './layers.js';
 import { cloneObjectCue, withTimelineReveals } from './reveal.js';
 import { migrateSnapshotDocument } from './snapshot-migrate.js';
 import { timelineFromAuthored } from './timing.js';
@@ -582,7 +583,7 @@ export function loadRenderSnapshot(directory) {
         strokes: ref.timing.strokes.map((s) => ({ ...s })),
         durationTicks: ref.timing.durationTicks,
       },
-      timeline: withTimelineReveals(timed.timeline, objectCues),
+      timeline: withTimelineComposeHidden(withTimelineReveals(timed.timeline, objectCues), scene),
       approval: cloneApproved(ref.approval),
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
@@ -745,7 +746,7 @@ function copySceneAssets(scene, destDir) {
  */
 function sceneToManifest(scene) {
   return {
-    schemaVersion: 1,
+    schemaVersion: SUPPORTED_SCHEMA_VERSION,
     sceneId: scene.id,
     name: scene.name,
     canvas: { width: scene.canvas.width, height: scene.canvas.height },
@@ -757,6 +758,8 @@ function sceneToManifest(scene) {
       kind: 'raster',
       file: l.file,
       bounds: { ...l.bounds },
+      ...(l.hidden === true ? { hidden: true } : {}),
+      ...(l.locked === true ? { locked: true } : {}),
     })),
     paths: scene.paths.map((p) => ({
       id: p.id,

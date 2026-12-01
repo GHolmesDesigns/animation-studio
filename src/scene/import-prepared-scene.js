@@ -2,15 +2,16 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute, sep } from 'node:path';
-import { LIMITS, MANIFEST_FILE, validateManifest } from './handoff-schema.js';
+import { LIMITS, MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION, validateManifest } from './handoff-schema.js';
+import { migrateHandoffManifest } from './handoff-migrate.js';
 import { readPngHeader } from './png.js';
 
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
- * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, revealBrushDiameterPx?: number, drawNumber?: number }} SceneLayer
+ * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, hidden?: boolean, locked?: boolean, revealBrushDiameterPx?: number, drawNumber?: number }} SceneLayer
  * @typedef {{ id: string, layerId: string, type: 'polyline', pass: 'ink'|'fill'|'shading', colorRole: string, color: string, points: ReadonlyArray<readonly [number, number]>, drawIndex: number }} ScenePath
  * @typedef {{
- *   schemaVersion: 1, id: string, name: string,
+ *   schemaVersion: number, id: string, name: string,
  *   canvas: { width: number, height: number },
  *   colorRoles: Readonly<Record<string, string>>,
  *   source: { directory: string, manifest: string, manifestSha256: string },
@@ -95,6 +96,10 @@ export function importPreparedScene(directory) {
     return failed([{ code: 'manifest.invalid-json', path: `/${MANIFEST_FILE}`, message: `${MANIFEST_FILE} is not valid JSON: ${/** @type {Error} */ (e).message}` }]);
   }
 
+  const migrated = migrateHandoffManifest(manifest);
+  if (!migrated.ok) return failed(migrated.errors);
+  manifest = migrated.manifest;
+
   const errors = validateManifest(manifest);
   if (errors.length > 0) return failed(errors);
 
@@ -145,6 +150,8 @@ export function importPreparedScene(directory) {
         entry.revealBrushDiameterPx = layer.revealBrushDiameterPx;
       }
       if (layer.drawNumber !== undefined) entry.drawNumber = layer.drawNumber;
+      if (layer.hidden === true) entry.hidden = true;
+      if (layer.locked === true) entry.locked = true;
       layers.push(entry);
     }
   });
@@ -166,7 +173,7 @@ export function importPreparedScene(directory) {
 
   /** @type {Scene} */
   const scene = {
-    schemaVersion: 1,
+    schemaVersion: SUPPORTED_SCHEMA_VERSION,
     id: manifest.sceneId,
     name: manifest.name,
     canvas: { width, height },

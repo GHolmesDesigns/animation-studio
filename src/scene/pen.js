@@ -80,8 +80,9 @@ export const DEFAULT_PEN_MANIFEST = join(DEFAULT_PEN_DIR, `${DEFAULT_PEN_ID}.jso
 export function penStrokes(timeline) {
   const reveals = timeline.reveals ?? [];
   const nonPen = new Set(reveals.map((r) => r.layerId));
+  const hidden = new Set(timeline.composeHidden ?? []);
   return timeline.strokes.filter((s) => (
-    s.pass !== 'fill' && s.endTicks > s.startTicks && !nonPen.has(s.layerId)
+    s.pass !== 'fill' && s.endTicks > s.startTicks && !nonPen.has(s.layerId) && !hidden.has(s.layerId)
   ));
 }
 

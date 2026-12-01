@@ -21,6 +21,9 @@ export { importNarrationWords, secondsToTicks } from './narration-words.js';
 export { withoutObjectAnchors } from './object-anchor.js';
 export { ProjectPreview, openProjectPreview } from './preview.js';
 export { migrateSnapshotDocument, SNAPSHOT_MIGRATIONS } from './snapshot-migrate.js';
+export {
+  setLayerHidden, setLayerLocked, setSceneLayerStack, withTimelineComposeHidden, composeHiddenLayerIds,
+} from './layers.js';
 export { createProject, loadProject, saveProject, reviseProjectScene, remasterScene } from './io.js';
 export { ProjectSession, PROJECT_EMPTY_MESSAGE, summarizeProject } from './session.js';
 export {

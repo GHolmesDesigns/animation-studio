@@ -59,6 +59,7 @@ export const PASS_PAINT_RANK = Object.freeze({ fill: 0, shading: 1, ink: 2 });
  *   paintOrder: ReadonlyArray<number>,
  *   reveals?: ReadonlyArray<TimelineReveal>,
  *   appears?: ReadonlyArray<{ layerId: string, ticks: number }>,
+ *   composeHidden?: ReadonlyArray<string>,
  * }} Timeline
  */
 

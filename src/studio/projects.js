@@ -90,6 +90,8 @@ export function studioProjectSummary(project, folderId) {
           id: layer.id,
           name: layer.name,
           stackIndex: layer.stackIndex,
+          hidden: layer.hidden === true,
+          locked: layer.locked === true,
         })),
         objectCues: scene.objectCues.map((cue) => ({
           layerId: cue.layerId,
@@ -293,7 +295,7 @@ export function clearStudioProjectCache() {
  * @param {(session: ProjectSession) => { ok: true } | { ok: false, errors: ReadonlyArray<{ code: string, path: string, message: string }> }} edit
  * @returns {{ ok: true, summary: ReturnType<typeof studioProjectSummary> } | { ok: false, errors: StudioError[] }}
  */
-export function applyStudioTiming(projectsDir, projectId, edit) {
+export function applyStudioProjectEdit(projectsDir, projectId, edit) {
   const resolved = resolveProjectPath(projectsDir, projectId);
   if (!resolved.ok) return resolved;
 
@@ -317,3 +319,5 @@ export function applyStudioTiming(projectsDir, projectId, edit) {
   }
   return { ok: true, summary: studioProjectSummary(project, resolved.id) };
 }
+
+export const applyStudioTiming = applyStudioProjectEdit;
