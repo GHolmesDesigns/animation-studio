@@ -39,9 +39,27 @@
         <header class="home-bar">
           <h1 id="home-heading" class="type-title">Projects</h1>
           <div class="home-new">
-            <button type="button" id="new-project" class="control control-brand" disabled aria-describedby="new-project-note">New project</button>
-            <p id="new-project-note" class="type-caption">Creating a project is not available here yet.</p>
+            <button type="button" id="new-project" class="control control-brand" aria-describedby="new-project-note">New project</button>
+            <p id="new-project-note" class="type-caption">Creates a blank local project with one empty scene.</p>
           </div>
+          <dialog id="new-project-dialog" class="new-project-dialog" aria-labelledby="new-project-dialog-title">
+            <form id="new-project-form" class="new-project-form">
+              <h2 id="new-project-dialog-title" class="type-heading">New project</h2>
+              <label class="frame-field" for="new-project-name">
+                <span class="type-body">Name</span>
+                <input id="new-project-name" name="name" type="text" class="note-input" maxlength="200" autocomplete="off" required>
+              </label>
+              <label class="frame-field" for="new-project-folder">
+                <span class="type-body">Folder id</span>
+                <input id="new-project-folder" name="folderId" type="text" class="note-input" maxlength="128" autocomplete="off" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]*" title="Letters, numbers, underscore, dot, or hyphen. Must start with a letter or number.">
+              </label>
+              <p id="new-project-error" class="type-body notice" hidden></p>
+              <div class="new-project-actions">
+                <button type="button" id="new-project-cancel" class="control">Cancel</button>
+                <button type="submit" id="new-project-submit" class="control control-brand">Create</button>
+              </div>
+            </form>
+          </dialog>
         </header>
         <p id="home-message" class="type-body notice" hidden></p>
         <ul id="project-list" class="project-grid" aria-labelledby="home-heading"></ul>

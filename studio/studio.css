@@ -200,6 +200,37 @@ body {
   margin: 0;
 }
 
+.new-project-dialog {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: var(--space-4);
+  max-width: 24rem;
+  width: calc(100% - var(--space-8));
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.new-project-dialog::backdrop {
+  background: rgb(15 23 42 / 0.45);
+}
+
+.new-project-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.new-project-form .type-heading {
+  margin: 0 0 var(--space-1);
+}
+
+.new-project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+
 .project-grid {
   list-style: none;
   display: grid;
