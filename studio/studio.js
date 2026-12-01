@@ -40,7 +40,9 @@ import {
 } from './compose-preview.js';
 import {
   bindComposeLaterTabs,
+  postComposeLayerWrite,
   renderComposeLayerList,
+  setComposeLayerStatus,
 } from './compose-layers.js';
 import { renderComposeFacts } from './compose-facts.js';
 import {
@@ -102,6 +104,8 @@ let selectedComposeLayerId = null;
 let timingGeneration = 0;
 /** @type {boolean} */
 let timingSaveInFlight = false;
+/** @type {boolean} */
+let composeLayerSaveInFlight = false;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -125,6 +129,7 @@ const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
 const composePreviewStatus = document.getElementById('compose-preview-status');
 const composeLayerList = document.getElementById('compose-layer-list');
 const composeLayerEmpty = document.getElementById('compose-layer-empty');
+const composeLayerStatus = document.getElementById('compose-layer-status');
 const composeFacts = document.getElementById('compose-facts');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
@@ -777,10 +782,67 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
       onSelect(layerId) {
         selectComposeLayer(layerId);
       },
+      onStackOrder(layerIds) {
+        void onComposeLayerWrite('stack-order', {
+          sceneId: selectedComposeSceneId,
+          layerIds,
+        });
+      },
+      onHidden(layerId, hidden) {
+        void onComposeLayerWrite('layer-hidden', {
+          sceneId: selectedComposeSceneId,
+          layerId,
+          hidden,
+        });
+      },
+      onLocked(layerId, locked) {
+        void onComposeLayerWrite('layer-lock', {
+          sceneId: selectedComposeSceneId,
+          layerId,
+          locked,
+        });
+      },
     },
   );
   applyComposeFacts();
   return selectedComposeLayerId;
+}
+
+/**
+ * @param {import('./compose-layers.js').ComposeLayerAction} action
+ * @param {Record<string, unknown>} body
+ */
+async function onComposeLayerWrite(action, body) {
+  if (currentProjectId === null || composeLayerSaveInFlight) return;
+  const sceneId = typeof body.sceneId === 'string' ? body.sceneId.trim() : '';
+  if (sceneId === '') return;
+  const generation = timingGeneration;
+  const projectId = currentProjectId;
+  const before = currentProjectSummary;
+  composeLayerSaveInFlight = true;
+  setComposeLayerStatus(composeLayerStatus, '');
+  try {
+    const result = await postComposeLayerWrite(
+      fetch,
+      projectId,
+      action,
+      body,
+      before,
+    );
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok || !result.project) {
+      setComposeLayerStatus(composeLayerStatus, result.message);
+      return;
+    }
+    currentProjectSummary = result.project;
+    const view = sceneTimingView(result.project);
+    applyTimingView(view);
+    selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
+    setComposeLayerStatus(composeLayerStatus, '');
+    void showComposeCuePreview(selectedComposeSceneId);
+  } finally {
+    composeLayerSaveInFlight = false;
+  }
 }
 
 /**
@@ -880,6 +942,7 @@ async function loadHome() {
     composeLayerEmpty.hidden = true;
     composeLayerEmpty.textContent = '';
   }
+  setComposeLayerStatus(composeLayerStatus, '');
   if (composeFacts) {
     composeFacts.replaceChildren();
     composeFacts.hidden = true;

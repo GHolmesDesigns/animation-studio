@@ -1,13 +1,19 @@
 // @ts-check
-// Read-only Compose layer dock from the project summary already on the page.
-// Selection is local UI state only. This file does not fetch and does not write the project.
-// Assets, Text, AI, and Uploads stay Later.
+// Compose layer dock from the project summary on the page. Selecting a layer is
+// local UI state only. Reorder, hide, and lock use the studio layer write API.
 
 /**
- * @typedef {{ id: string, name: string, stackIndex?: number }} ComposeLayer
+ * @typedef {{
+ *   id: string,
+ *   name: string,
+ *   stackIndex?: number,
+ *   hidden?: boolean,
+ *   locked?: boolean,
+ * }} ComposeLayer
  * @typedef {{
  *   createElement: (tag: string) => any,
  * }} ComposeDom
+ * @typedef {'stack-order' | 'layer-hidden' | 'layer-lock'} ComposeLayerAction
  */
 
 /** Dock tabs that are reserved for a later stage. */
@@ -35,7 +41,13 @@ export function composeLayersFromScene(scene) {
       ? row.name.trim()
       : id;
     const stackIndex = Number.isInteger(row.stackIndex) ? row.stackIndex : layers.length;
-    layers.push({ id, name, stackIndex });
+    layers.push({
+      id,
+      name,
+      stackIndex,
+      hidden: row.hidden === true,
+      locked: row.locked === true,
+    });
   }
   layers.sort((a, b) => (a.stackIndex ?? 0) - (b.stackIndex ?? 0));
   return layers;
@@ -70,6 +82,123 @@ export function resolveComposeLayerId(layers, layerId) {
 }
 
 /**
+ * Stack ids after moving one unlocked layer up or down. Returns null when the
+ * move is blocked, including when the layer or its neighbor is locked.
+ * @param {ComposeLayer[]} layers
+ * @param {string} layerId
+ * @param {'up' | 'down'} direction
+ * @returns {string[] | null}
+ */
+export function composeLayerIdsAfterMove(layers, layerId, direction) {
+  if (!Array.isArray(layers) || layers.length < 2) return null;
+  const index = layers.findIndex((layer) => layer.id === layerId);
+  if (index < 0) return null;
+  const layer = layers[index];
+  if (layer.locked === true) return null;
+  const neighborIndex = direction === 'up' ? index + 1 : index - 1;
+  if (neighborIndex < 0 || neighborIndex >= layers.length) return null;
+  const neighbor = layers[neighborIndex];
+  if (neighbor.locked === true) return null;
+  const ids = layers.map((row) => row.id);
+  const next = [...ids];
+  next[index] = ids[neighborIndex];
+  next[neighborIndex] = ids[index];
+  return next;
+}
+
+/**
+ * Whether a layer row may move in the given direction.
+ * @param {ComposeLayer[]} layers
+ * @param {string} layerId
+ * @param {'up' | 'down'} direction
+ */
+export function composeLayerMoveAllowed(layers, layerId, direction) {
+  return composeLayerIdsAfterMove(layers, layerId, direction) !== null;
+}
+
+/**
+ * @param {unknown} body
+ */
+export function composeLayerErrorMessage(body) {
+  const record = /** @type {{ errors?: Array<{ message?: string }> }} */ (body);
+  const message = record?.errors?.[0]?.message;
+  return typeof message === 'string' && message.length > 0
+    ? message
+    : 'The layer change was refused.';
+}
+
+/**
+ * POST one Compose layer write and return the updated project summary on success.
+ * @param {(path: string, init?: RequestInit) => Promise<Response>} fetchImpl
+ * @param {string} projectId
+ * @param {ComposeLayerAction} action
+ * @param {Record<string, unknown>} body
+ * @param {Record<string, any> | null | undefined} project
+ */
+export async function postComposeLayerWrite(fetchImpl, projectId, action, body, project) {
+  /** @type {Response} */
+  let response;
+  /** @type {any} */
+  let payload;
+  try {
+    response = await fetchImpl(
+      `/api/projects/${encodeURIComponent(projectId)}/layers/${action}`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: /** @type {const} */ (false),
+        posted: true,
+        message: 'The layer change was refused.',
+        project,
+      };
+    }
+    payload = await response.json();
+  } catch (error) {
+    return {
+      ok: /** @type {const} */ (false),
+      posted: true,
+      message: error instanceof Error ? error.message : 'The layer change was refused.',
+      project,
+    };
+  }
+  if (!response.ok || payload?.ok !== true || !payload.project) {
+    return {
+      ok: /** @type {const} */ (false),
+      posted: true,
+      message: composeLayerErrorMessage(payload),
+      project,
+    };
+  }
+  return {
+    ok: /** @type {const} */ (true),
+    posted: true,
+    message: '',
+    project: payload.project,
+  };
+}
+
+/**
+ * Visible status for the layer dock. Empty clears it.
+ * @param {{ textContent?: string, hidden?: boolean } | null | undefined} status
+ * @param {string} text
+ */
+export function setComposeLayerStatus(status, text) {
+  if (!status) return;
+  const message = String(text ?? '');
+  status.textContent = message;
+  status.hidden = message === '';
+}
+
+/**
  * Later dock tabs do not change the page address and do not request data.
  * @param {{ pathname?: string, href?: string }} [location]
  */
@@ -99,15 +228,44 @@ export function bindComposeLaterTabs(document, location) {
 }
 
 /**
+ * @param {ComposeDom} doc
+ * @param {string} label
+ * @param {string} className
+ * @param {() => void} onClick
+ * @param {{ pressed?: boolean, disabled?: boolean, describedBy?: string }} [options]
+ */
+function dockControl(doc, label, className, onClick, options = {}) {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.setAttribute('aria-label', label);
+  if (options.pressed === true) button.setAttribute('aria-pressed', 'true');
+  else if (options.pressed === false) button.setAttribute('aria-pressed', 'false');
+  if (options.disabled === true) button.disabled = true;
+  if (options.describedBy) button.setAttribute('aria-describedby', options.describedBy);
+  button.addEventListener('click', () => {
+    onClick();
+  });
+  return button;
+}
+
+/**
  * Render the Compose layer list for the selected scene summary.
- * Choosing a layer calls onSelect only. This never posts or saves.
+ * Choosing a layer calls onSelect only. Reorder, hide, and lock call the
+ * matching write handlers when present.
  * @param {ComposeDom} doc
  * @param {{ replaceChildren: (...nodes: any[]) => void }} list
  * @param {{ hidden?: boolean, textContent?: string } | null | undefined} empty
  * @param {Record<string, any> | null | undefined} project
  * @param {string | null | undefined} sceneId
  * @param {string | null | undefined} selectedLayerId
- * @param {{ onSelect?: (layerId: string) => void }} [handlers]
+ * @param {{
+ *   onSelect?: (layerId: string) => void,
+ *   onStackOrder?: (layerIds: string[]) => void,
+ *   onHidden?: (layerId: string, hidden: boolean) => void,
+ *   onLocked?: (layerId: string, locked: boolean) => void,
+ * }} [handlers]
  * @returns {string | null} resolved selection
  */
 export function renderComposeLayerList(
@@ -139,17 +297,65 @@ export function renderComposeLayerList(
 
   const items = layers.map((layer) => {
     const li = doc.createElement('li');
-    const button = doc.createElement('button');
-    button.type = 'button';
-    button.className = 'compose-layer-button';
-    button.textContent = layer.name;
-    button.setAttribute('data-layer-id', layer.id);
-    button.setAttribute('aria-label', `Select layer ${layer.name}`);
-    if (layer.id === selected) button.setAttribute('aria-current', 'true');
-    button.addEventListener('click', () => {
+    li.className = 'compose-layer-item';
+    const row = doc.createElement('div');
+    row.className = 'compose-layer-row';
+
+    const select = doc.createElement('button');
+    select.type = 'button';
+    select.className = 'compose-layer-button';
+    select.textContent = layer.name;
+    select.setAttribute('data-layer-id', layer.id);
+    select.setAttribute('aria-label', `Select layer ${layer.name}`);
+    if (layer.id === selected) select.setAttribute('aria-current', 'true');
+    select.addEventListener('click', () => {
       handlers.onSelect?.(layer.id);
     });
-    li.append(button);
+
+    const actions = doc.createElement('div');
+    actions.className = 'compose-layer-actions';
+
+    const moveUpAllowed = composeLayerMoveAllowed(layers, layer.id, 'up');
+    const moveDownAllowed = composeLayerMoveAllowed(layers, layer.id, 'down');
+    actions.append(
+      dockControl(
+        doc,
+        'Up',
+        'compose-layer-action',
+        () => {
+          const next = composeLayerIdsAfterMove(layers, layer.id, 'up');
+          if (next) handlers.onStackOrder?.(next);
+        },
+        { disabled: !moveUpAllowed },
+      ),
+      dockControl(
+        doc,
+        'Down',
+        'compose-layer-action',
+        () => {
+          const next = composeLayerIdsAfterMove(layers, layer.id, 'down');
+          if (next) handlers.onStackOrder?.(next);
+        },
+        { disabled: !moveDownAllowed },
+      ),
+      dockControl(
+        doc,
+        layer.hidden === true ? 'Show' : 'Hide',
+        'compose-layer-action',
+        () => handlers.onHidden?.(layer.id, layer.hidden !== true),
+        { pressed: layer.hidden === true },
+      ),
+      dockControl(
+        doc,
+        layer.locked === true ? 'Unlock' : 'Lock',
+        'compose-layer-action',
+        () => handlers.onLocked?.(layer.id, layer.locked !== true),
+        { pressed: layer.locked === true },
+      ),
+    );
+
+    row.append(select, actions);
+    li.append(row);
     return li;
   });
   list.replaceChildren(...items);
