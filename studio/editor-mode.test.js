@@ -259,6 +259,58 @@ test('Compose stays an empty state and does not present canvas or layer editing'
   assert.equal(/canvas|inspector|\bundo\b|\bredo\b|aspect|layer/i.test(modeModule), false);
 });
 
+/**
+ * Inner HTML of the element with `id`, using balanced tags of the same name.
+ * @param {string} html
+ * @param {string} id
+ */
+function innerHtmlById(html, id) {
+  const open = new RegExp(`<([a-zA-Z0-9-]+)([^>]*\\sid="${id}"[^>]*)>`).exec(html);
+  assert.ok(open, `element #${id}`);
+  const tag = open[1];
+  const start = open.index + open[0].length;
+  const token = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+  token.lastIndex = start;
+  let depth = 1;
+  let match;
+  while ((match = token.exec(html))) {
+    depth += match[1] === '/' ? -1 : 1;
+    if (depth === 0) return html.slice(start, match.index);
+  }
+  assert.fail(`unclosed #${id}`);
+}
+
+test('Animate lays out a scrub preview stage and one timing surface', () => {
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  const css = readFileSync(join(ROOT, 'studio', 'studio.css'), 'utf8');
+  const panel = innerHtmlById(html, 'mode-panel-animate');
+  const preview = innerHtmlById(panel, 'animate-preview');
+  const surface = innerHtmlById(panel, 'timing-surface');
+
+  assert.ok(panel.indexOf('id="animate-preview"') < panel.indexOf('id="timing-surface"'));
+  assert.match(preview, /class="preview-stage"/);
+  for (const id of ['preview-frame', 'btn-step-back', 'btn-play', 'btn-pause', 'btn-step-forward', 'scrub', 'frame-readout']) {
+    assert.match(preview, new RegExp(`id="${id}"`));
+    assert.equal(surface.includes(`id="${id}"`), false, `${id} stays in the preview stage`);
+  }
+  for (const id of ['timeline', 'timeline-heading', 'scene-list', 'scene-timing-heading', 'object-timing', 'object-timing-heading']) {
+    assert.equal(surface.includes(`id="${id}"`), true, `${id} is inside the timing surface`);
+    assert.equal(preview.includes(`id="${id}"`), false, `${id} is not part of the preview stage`);
+  }
+  const outsideSurface = panel.replace(surface, '');
+  assert.equal(outsideSurface.includes('id="scene-list"'), false);
+  assert.equal(outsideSurface.includes('id="object-timing"'), false);
+  assert.equal(outsideSurface.includes('class="scene-timing-block"'), false);
+  assert.equal(outsideSurface.includes('class="object-timing-block"'), false);
+  assert.equal(outsideSurface.includes('id="timeline"'), false);
+  assert.match(surface, /class="timing-forms"[\s\S]*class="scene-timing-block"[\s\S]*class="object-timing-block"/);
+
+  assert.match(css, /\.animate-preview\s*\{[^}]*align-items:\s*center/);
+  assert.match(css, /\.timing-surface\s*\{[^}]*border-top:\s*1px solid var\(--rule\)/);
+  assert.match(css, /\.timing-forms\s*\{[^}]*display:\s*grid/);
+  assert.match(css, /\.timing-forms\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
+});
+
 test('preview stays reachable in Animate and export stays reachable in Deliver', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const animate = sliceBetween(html, 'id="mode-panel-animate"', 'id="mode-panel-deliver"');

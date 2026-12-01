@@ -190,6 +190,59 @@ body {
   display: none;
 }
 
+.animate-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.animate-layout .type-heading {
+  margin: 0 0 var(--space-3);
+}
+
+.animate-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.animate-preview .type-heading,
+.animate-preview .preview-stage,
+.animate-preview .transport {
+  width: min(100%, 640px);
+}
+
+.animate-preview .type-heading {
+  margin-bottom: 0;
+}
+
+.animate-preview .transport {
+  margin-top: 0;
+}
+
+.timing-surface {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.timing-forms {
+  display: grid;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (min-width: 720px) {
+  .timing-forms {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
 .type-display {
   font-size: var(--type-display-size);
   line-height: var(--type-display-line);

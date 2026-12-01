@@ -54,9 +54,9 @@
         <p id="compose-later" class="type-body">Compose comes later. This mode has no editing controls yet.</p>
       </section>
 
-      <section id="mode-panel-animate" class="mode-panel" aria-label="Animate">
-        <section class="preview-block" aria-labelledby="preview-heading">
-          <h2 id="preview-heading" class="type-heading">Preview</h2>
+      <section id="mode-panel-animate" class="mode-panel animate-layout" aria-label="Animate">
+        <section id="animate-preview" class="animate-preview" aria-labelledby="preview-heading">
+          <h2 id="preview-heading" class="type-heading">Scrub preview</h2>
           <div class="preview-stage">
             <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
           </div>
@@ -73,23 +73,27 @@
           </div>
         </section>
 
-        <section class="timeline-block" aria-labelledby="timeline-heading">
-          <h2 id="timeline-heading" class="type-heading">Timeline</h2>
-          <p id="timeline-status" class="type-body" aria-live="polite"></p>
-          <p id="timeline-note" class="type-caption">Drag a cue, or the end of a hold or draw duration. Edits snap to whole frames. Scroll sideways when the project is longer than the page.</p>
-          <div id="timeline" aria-describedby="timeline-note"></div>
-        </section>
+        <section id="timing-surface" class="timing-surface" aria-label="Timing">
+          <section class="timeline-block" aria-labelledby="timeline-heading">
+            <h2 id="timeline-heading" class="type-heading">Timeline</h2>
+            <p id="timeline-status" class="type-body" aria-live="polite"></p>
+            <p id="timeline-note" class="type-caption">Drag a cue, or the end of a hold or draw duration. Edits snap to whole frames. Scroll sideways when the project is longer than the page.</p>
+            <div id="timeline" aria-describedby="timeline-note"></div>
+          </section>
 
-        <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
-          <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
-          <p id="scene-timing-status" class="type-body" aria-live="polite"></p>
-          <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
-        </section>
+          <div class="timing-forms">
+            <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
+              <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
+              <p id="scene-timing-status" class="type-body" aria-live="polite"></p>
+              <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
+            </section>
 
-        <section class="object-timing-block" aria-labelledby="object-timing-heading">
-          <h2 id="object-timing-heading" class="type-heading">Objects</h2>
-          <p id="object-timing-status" class="type-body" aria-live="polite"></p>
-          <div id="object-timing"></div>
+            <section class="object-timing-block" aria-labelledby="object-timing-heading">
+              <h2 id="object-timing-heading" class="type-heading">Objects</h2>
+              <p id="object-timing-status" class="type-body" aria-live="polite"></p>
+              <div id="object-timing"></div>
+            </section>
+          </div>
         </section>
       </section>
 
