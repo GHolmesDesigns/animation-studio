@@ -761,7 +761,14 @@ test('studio lists and opens a fixture proposal with two regions', async () => {
       assert.equal(opened.body.view.proposal.unresolved, 2);
       const page = await fetch(`http://127.0.0.1:${port}/proposals/fixture_cards`);
       assert.equal(page.status, 200);
-      assert.match(await page.text(), /Selected region/);
+      const html = await page.text();
+      assert.match(html, /Selected region/);
+      assert.match(html, /id="view-home"[\s\S]*class="studio-rail"[\s\S]*id="project-list"[\s\S]*id="proposal-list"/);
+      assert.match(html, /<a href="\/" id="proposal-home-link" class="home-link">/);
+      assert.match(html, /<a href="\/" id="proposal-back-link">All proposals<\/a>/);
+      const home = await fetch(`http://127.0.0.1:${port}/`);
+      assert.equal(home.status, 200);
+      assert.match(await home.text(), /id="rail-projects" class="rail-current" href="\/" aria-current="page"/);
     });
   } finally {
     cleanup(projectsDir);

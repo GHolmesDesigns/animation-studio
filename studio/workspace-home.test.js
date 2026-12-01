@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listStudioProposals } from '../src/studio/proposals.js';
 import { listStudioProjects } from '../src/studio/projects.js';
 import {
   bindLaterRail,
@@ -362,4 +363,87 @@ test('path proposals stay listed on the home page', () => {
   const css = readFileSync(join(ROOT, 'studio', 'studio.css'), 'utf8');
   assert.match(css, /button:focus-visible/);
   assert.match(css, /--brand:\s*#6C3BFF/);
+});
+
+test('opening a path proposal from the home shell returns to that shell', () => {
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  const home = sliceBetween(html, 'id="view-home"', 'id="view-project"');
+  assert.match(home, /class="studio-rail"/);
+  assert.match(home, /<a id="rail-projects" class="rail-current" href="\/" aria-current="page">Projects<\/a>/);
+  assert.match(home, /id="rail-templates"[\s\S]*Later/);
+  assert.match(home, /id="rail-library"[\s\S]*Later/);
+  assert.match(home, /id="rail-brand-kits"[\s\S]*Later/);
+  assert.match(home, /id="rail-settings"[\s\S]*Later/);
+  assert.match(home, /id="project-list"/);
+  assert.match(home, /id="proposals-home-heading"[^>]*>Path proposals/);
+  assert.match(home, /id="proposals-home-message"/);
+  assert.match(home, /id="proposal-list"/);
+  assert.ok(home.indexOf('class="studio-rail"') < home.indexOf('id="proposal-list"'));
+  assert.ok(home.indexOf('id="project-list"') < home.indexOf('id="proposal-list"'));
+
+  const proposal = html.slice(html.indexOf('id="view-proposal"'));
+  assert.match(proposal, /<a href="\/" id="proposal-home-link" class="home-link">/);
+  assert.match(proposal, /<span class="wordmark"><strong>Animation<\/strong> Studio<\/span>/);
+  assert.match(proposal, /<a href="\/" id="proposal-back-link">All proposals<\/a>/);
+  assert.match(proposal, /id="region-canvas"/);
+  assert.match(proposal, /id="btn-resolve-region"/);
+  assert.match(proposal, /id="btn-approve-proposal"/);
+  assert.equal(/href="\/proposals\/?"/.test(proposal), false);
+
+  const doc = homeDocument();
+  const list = doc.createElement('ul');
+  renderProposalLinks(doc, list, [
+    { folderId: '005a', error: null, approved: false, resolvedCount: 0, regionCount: 3 },
+  ]);
+  assert.equal(list.children[0].children[0].getAttribute('href'), '/proposals/005a');
+
+  const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
+  const loadHome = js.slice(js.indexOf('async function loadHome'), js.indexOf('async function loadProject'));
+  assert.match(loadHome, /setSiteHeaderVisible\(true\)/);
+  assert.match(loadHome, /homeView\?\.removeAttribute\('hidden'\)/);
+  assert.match(loadHome, /renderProjectCards\(document, projectList/);
+  assert.match(loadHome, /renderProposalLinks\(document, proposalList/);
+  assert.match(loadHome, /showHomeNotice\(\s*proposalsHomeMessage,\s*proposals\.body\.message\s*\)/);
+  assert.match(
+    loadHome,
+    /showHomeNotice\(\s*proposalsHomeMessage,\s*proposals\.body\.errors\?\.\[0\]\?\.message/,
+  );
+  const loadProposal = js.slice(
+    js.indexOf('async function loadProposal(proposalId)'),
+    js.indexOf('async function runPathAction'),
+  );
+  assert.match(loadProposal, /setSiteHeaderVisible\(false\)/);
+  assert.match(loadProposal, /homeView\?\.setAttribute\('hidden'/);
+  assert.match(loadProposal, /proposalView\?\.removeAttribute\('hidden'\)/);
+  assert.equal(/renderProposalLinks|project-list|replaceChildren\(\)/.test(loadProposal), false);
+  const route = js.slice(js.indexOf('async function route()'), js.indexOf('btnStepBack.addEventListener'));
+  assert.match(route, /const proposalId = routeProposalId\(\)/);
+  assert.match(route, /await loadProposal\(proposalId\)/);
+  assert.match(route, /await loadHome\(\)/);
+  assert.ok(route.indexOf('await loadProposal(proposalId)') < route.indexOf('await loadHome()'));
+  assert.match(js, /JSON\.stringify\(\{ regionId: selectedRegionId, note \}\)/);
+  assert.match(js, /body: '\{\}'/);
+
+  const missingDir = join(tmpdir(), `studio-proposals-missing-${Date.now()}-absent`);
+  const emptyDir = mkdtempSync(join(tmpdir(), 'studio-proposals-empty-'));
+  try {
+    const missing = listStudioProposals(missingDir);
+    const empty = listStudioProposals(emptyDir);
+    assert.equal(missing.ok, true);
+    assert.equal(missing.exists, false);
+    assert.deepEqual(missing.proposals, []);
+    const note = doc.createElement('p');
+    showHomeNotice(note, missing.ok ? missing.message : '');
+    assert.equal(note.hidden, false);
+    assert.match(note.textContent, /does not exist yet/);
+    assert.match(note.textContent, /Create it and run propose-paths into a child folder/);
+    assert.equal(empty.ok, true);
+    assert.equal(empty.exists, true);
+    assert.deepEqual(empty.proposals, []);
+    showHomeNotice(note, empty.ok ? empty.message : 'failed');
+    assert.equal(note.hidden, true);
+    assert.equal(note.textContent, '');
+  } finally {
+    rmSync(emptyDir, { recursive: true, force: true });
+  }
 });

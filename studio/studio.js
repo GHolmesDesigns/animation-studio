@@ -970,7 +970,7 @@ async function loadProposal(proposalId) {
   stopPlayback();
   currentProjectId = null;
   clearSceneTiming();
-  setSiteHeaderVisible(true);
+  setSiteHeaderVisible(false);
   homeView?.setAttribute('hidden', '');
   projectView?.setAttribute('hidden', '');
   proposalView?.removeAttribute('hidden');
