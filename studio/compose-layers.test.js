@@ -7,10 +7,14 @@ import {
   activateComposeLaterTab,
   bindComposeLaterTabs,
   COMPOSE_LATER_TAB_IDS,
+  composeLayerIdsAfterMove,
+  composeLayerMoveAllowed,
   composeLayersFromScene,
   composeSceneRow,
+  postComposeLayerWrite,
   renderComposeLayerList,
   resolveComposeLayerId,
+  setComposeLayerStatus,
 } from './compose-layers.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -84,6 +88,7 @@ function composeDocument() {
       replaceChildren(...nodes) {
         el.children = [...nodes];
       },
+      disabled: false,
       /**
        * @param {string} type
        * @param {(...args: any[]) => void} fn
@@ -96,6 +101,7 @@ function composeDocument() {
        * @param {string} [type]
        */
       click(type = 'click') {
+        if (el.disabled) return { prevented: false, preventDefault() {} };
         /** @type {{ prevented: boolean, preventDefault(): void }} */
         const event = {
           prevented: false,
@@ -175,17 +181,17 @@ test('Compose lists the selected scene layers by stored name and order, includin
   const selected = renderComposeLayerList(doc, doc.list, doc.empty, project, 'scn_open', 'lyr_title');
   assert.equal(selected, 'lyr_title');
   assert.equal(doc.empty.hidden, true);
-  const buttons = walk(doc.list).filter((el) => el.tag === 'button');
+  const selects = walk(doc.list).filter((el) => el.className === 'compose-layer-button');
   assert.deepEqual(
-    buttons.map((button) => [button.getAttribute('data-layer-id'), button.textContent]),
+    selects.map((button) => [button.getAttribute('data-layer-id'), button.textContent]),
     [
       ['lyr_frame', 'Frame'],
       ['lyr_title', 'Title card'],
       ['lyr_spare', 'Spare plate'],
     ],
   );
-  assert.equal(buttons[1].getAttribute('aria-current'), 'true');
-  assert.equal(buttons[0].getAttribute('aria-current'), null);
+  assert.equal(selects[1].getAttribute('aria-current'), 'true');
+  assert.equal(selects[0].getAttribute('aria-current'), null);
   assert.equal(resolveComposeLayerId(composeLayersFromScene(scene), 'missing'), 'lyr_frame');
 
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
@@ -214,16 +220,15 @@ test('selecting a Compose layer does not write the project', () => {
       selected.push(layerId);
     },
   });
-  const buttons = walk(doc.list).filter((el) => el.tag === 'button');
-  buttons[1].click();
+  const selects = walk(doc.list).filter((el) => el.className === 'compose-layer-button');
+  selects[1].click();
   assert.deepEqual(selected, ['lyr_b']);
 
   const moduleSource = readFileSync(join(ROOT, 'studio', 'compose-layers.js'), 'utf8');
   assert.equal(/\bXMLHttpRequest\b|\bapi\(/.test(moduleSource), false);
-  assert.equal(/project\.json|writeFileSync|method:\s*['"]POST['"]/.test(moduleSource), false);
-  assert.match(moduleSource, /This file does not fetch/);
-  assert.match(moduleSource, /does not\s+write the project/);
-  assert.equal(/await\s+api\(/.test(moduleSource), false);
+  assert.equal(/project\.json|writeFileSync/.test(moduleSource), false);
+  assert.match(moduleSource, /postComposeLayerWrite/);
+  assert.equal(/renderComposeLayerList[\s\S]*\bfetch\(/.test(moduleSource), false);
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /from '\.\/compose-layers\.js'/);
@@ -238,6 +243,120 @@ test('selecting a Compose layer does not write the project', () => {
   assert.equal(/history\.(pushState|replaceState)/.test(selectBody), false);
   assert.equal(/timing\/(scene-cue|scene-hold|object)/.test(selectBody), false);
   assert.equal(/method:\s*['"]POST['"]/.test(selectBody), false);
+});
+
+test('the dock posts reorder, hide, and lock through the layer API helpers', async () => {
+  const project = {
+    folderId: 'dock_cut',
+    scenes: [{
+      id: 'scn_a',
+      name: 'Alpha',
+      layers: [
+        { id: 'lyr_a', name: 'A', stackIndex: 0, hidden: false, locked: false },
+        { id: 'lyr_b', name: 'B', stackIndex: 1, hidden: true, locked: false },
+      ],
+    }],
+  };
+  /** @type {Array<{ action: string, body: Record<string, unknown> }>} */
+  const writes = [];
+  const doc = composeDocument();
+  renderComposeLayerList(doc, doc.list, doc.empty, project, 'scn_a', 'lyr_a', {
+    onStackOrder(layerIds) {
+      writes.push({ action: 'stack-order', body: { sceneId: 'scn_a', layerIds } });
+    },
+    onHidden(layerId, hidden) {
+      writes.push({ action: 'layer-hidden', body: { sceneId: 'scn_a', layerId, hidden } });
+    },
+    onLocked(layerId, locked) {
+      writes.push({ action: 'layer-lock', body: { sceneId: 'scn_a', layerId, locked } });
+    },
+  });
+
+  const rows = walk(doc.list).filter((el) => el.className === 'compose-layer-item');
+  const firstActions = walk(rows[0]).filter((el) => el.className === 'compose-layer-action');
+  firstActions[0].click();
+  firstActions[2].click();
+  firstActions[3].click();
+  assert.deepEqual(writes, [
+    { action: 'stack-order', body: { sceneId: 'scn_a', layerIds: ['lyr_b', 'lyr_a'] } },
+    { action: 'layer-hidden', body: { sceneId: 'scn_a', layerId: 'lyr_a', hidden: true } },
+    { action: 'layer-lock', body: { sceneId: 'scn_a', layerId: 'lyr_a', locked: true } },
+  ]);
+
+  const updated = {
+  ...project,
+    scenes: [{
+      ...project.scenes[0],
+      layers: [
+        { id: 'lyr_b', name: 'B', stackIndex: 0, hidden: true, locked: false },
+        { id: 'lyr_a', name: 'A', stackIndex: 1, hidden: true, locked: true },
+      ],
+    }],
+  };
+  let posted = 0;
+  const fetchImpl = async (path, init) => {
+    posted += 1;
+    assert.equal(path, '/api/projects/dock_cut/layers/layer-hidden');
+    assert.equal(init?.method, 'POST');
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ ok: true, project: updated }),
+    };
+  };
+  const ok = await postComposeLayerWrite(fetchImpl, 'dock_cut', 'layer-hidden', {
+    sceneId: 'scn_a',
+    layerId: 'lyr_b',
+    hidden: false,
+  }, project);
+  assert.equal(posted, 1);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.project, updated);
+
+  const refused = await postComposeLayerWrite(async () => ({
+    ok: false,
+    status: 400,
+    headers: { get: () => 'application/json' },
+    json: async () => ({
+      errors: [{ message: 'Layer "A" is locked and cannot be reordered.' }],
+    }),
+  }), 'dock_cut', 'stack-order', { sceneId: 'scn_a', layerIds: ['lyr_a', 'lyr_b'] }, updated);
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /locked/i);
+  assert.deepEqual(refused.project, updated);
+});
+
+test('a locked layer cannot be reordered from the dock', () => {
+  const layers = [
+    { id: 'lyr_a', name: 'A', stackIndex: 0, locked: true },
+    { id: 'lyr_b', name: 'B', stackIndex: 1, locked: false },
+  ];
+  assert.equal(composeLayerIdsAfterMove(layers, 'lyr_a', 'up'), null);
+  assert.equal(composeLayerIdsAfterMove(layers, 'lyr_a', 'down'), null);
+  assert.equal(composeLayerIdsAfterMove(layers, 'lyr_b', 'down'), null);
+
+  const doc = composeDocument();
+  renderComposeLayerList(doc, doc.list, doc.empty, {
+    scenes: [{ id: 'scn_a', name: 'Alpha', layers }],
+  }, 'scn_a', 'lyr_a');
+  const lockedActions = walk(doc.list.children[0]).filter((el) => el.className === 'compose-layer-action');
+  assert.equal(lockedActions[0].disabled, true);
+  assert.equal(lockedActions[1].disabled, true);
+  const unlockedActions = walk(doc.list.children[1]).filter((el) => el.className === 'compose-layer-action');
+  assert.equal(unlockedActions[0].disabled, true);
+  assert.equal(unlockedActions[1].disabled, true);
+  assert.equal(composeLayerMoveAllowed(layers, 'lyr_b', 'up'), false);
+  assert.equal(composeLayerMoveAllowed(layers, 'lyr_b', 'down'), false);
+});
+
+test('compose layer status clears on the next good write message', () => {
+  const status = composeDocument().createElement('p');
+  setComposeLayerStatus(status, 'Layer "A" is locked and cannot be reordered.');
+  assert.equal(status.hidden, false);
+  setComposeLayerStatus(status, '');
+  assert.equal(status.hidden, true);
+  assert.equal(status.textContent, '');
 });
 
 test('a scene with no layers shows an empty list and does not error', () => {
@@ -317,8 +436,8 @@ test('Assets, Text, AI, and Uploads stay Later and do not navigate or request da
   );
   assert.equal(/location\.(href|assign|replace)\s*=/.test(binder), false);
   assert.equal(/history\.(pushState|replaceState)/.test(binder), false);
-  assert.equal(/fetch\(/.test(source), false);
-  assert.equal(/\bapi\(/.test(source), false);
+  assert.equal(/\bapi\(/.test(binder), false);
+  assert.match(source, /postComposeLayerWrite/);
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /bindComposeLaterTabs\(document, window\.location\)/);
