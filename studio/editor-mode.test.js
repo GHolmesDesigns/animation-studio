@@ -235,8 +235,10 @@ test('switching modes keeps timing fields and export progress', () => {
   const body = js.slice(js.indexOf('function selectEditorMode'), js.indexOf('async function loadHome'));
   assert.match(body, /applyEditorMode\(document, mode\)/);
   assert.match(body, /history\.pushState/);
+  assert.match(body, /if \(selected === 'compose'\) stopPlayback\(\)/);
+  assert.match(body, /showComposeCuePreview/);
   assert.equal(/\bloadProject\b/.test(body), false);
-  assert.equal(/\bstopPlayback\b/.test(body), false);
+  assert.equal(/currentFrame\s*=/.test(body), false);
   assert.equal(/exportAbort/.test(body), false);
   assert.equal(/replaceChildren/.test(body), false);
 });
@@ -246,6 +248,7 @@ test('Compose lists scenes and does not present canvas or layer editing', () => 
   const compose = sliceBetween(html, 'id="mode-panel-compose"', 'id="mode-panel-animate"');
   assert.match(compose, /id="compose-scene-list"/);
   assert.match(compose, /id="compose-scene-empty"/);
+  assert.match(compose, /id="compose-preview-frame"/);
   assert.equal(/Compose comes later/.test(compose), false);
   assert.equal(/canvas/i.test(compose), false);
   assert.equal(/layer/i.test(compose), false);
@@ -254,6 +257,7 @@ test('Compose lists scenes and does not present canvas or layer editing', () => 
   assert.equal(/\bredo\b/i.test(compose), false);
   assert.equal(/aspect/i.test(compose), false);
   assert.equal(/<canvas/i.test(compose), false);
+  assert.equal(/btn-play|btn-pause|id="scrub"/i.test(compose), false);
 
   const modeModule = readFileSync(join(ROOT, 'studio', 'editor-mode.js'), 'utf8');
   assert.equal(/canvas|inspector|\bundo\b|\bredo\b|aspect|layer/i.test(modeModule), false);
