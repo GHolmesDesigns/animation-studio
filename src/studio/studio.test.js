@@ -100,25 +100,28 @@ function writeShortScene(parent, sceneId) {
  * @param {string} projectsDir
  * @param {string} folderId
  * @param {number} [narrationFrames]
+ * @param {boolean} [withNarration]
  */
-function savePilotProject(projectsDir, folderId, narrationFrames = 40) {
+function savePilotProject(projectsDir, folderId, narrationFrames = 40, withNarration = true) {
   const root = mkdtempSync(join(tmpdir(), 'studio-src-'));
   try {
     const sceneA = remasterScene(writeShortScene(root, 'src_a'), 'scn_a', 'A');
     const sceneB = remasterScene(writeShortScene(root, 'src_b'), 'scn_b', 'B');
     const projectDir = join(projectsDir, folderId);
     mkdirSync(projectDir, { recursive: true });
-    const wavPath = join(root, 'vo.wav');
-    writeFileSync(
-      wavPath,
-      buildPcmWav({ durationTicks: narrationFrames * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }),
-    );
     const session = new ProjectSession();
     assert.equal(session.create('prj_studio', 'Studio fixture', [
       { scene: sceneA, approval: approve(sceneA) },
       { scene: sceneB, approval: approve(sceneB) },
     ]).ok, true);
-    assert.equal(session.importNarration(wavPath).ok, true);
+    if (withNarration) {
+      const wavPath = join(root, 'vo.wav');
+      writeFileSync(
+        wavPath,
+        buildPcmWav({ durationTicks: narrationFrames * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }),
+      );
+      assert.equal(session.importNarration(wavPath).ok, true);
+    }
     assert.equal(session.setSceneCue('scn_a', 0).ok, true);
     assert.equal(session.setSceneHold('scn_a', TICKS_PER_FRAME).ok, true);
     assert.equal(session.setSceneCue('scn_b', 15 * TICKS_PER_FRAME).ok, true);
@@ -210,8 +213,61 @@ test('project list and open match summarizeProject name, scene count and duratio
         ticksToFrame(videoDurationTicks(/** @type {any} */ (session.project))),
       );
       assert.equal(opened.body.project.narration.status, 'present');
+      assert.equal(listed.body.projects[0].error, null);
+      assert.equal(listed.body.projects[0].sceneCount, opened.body.project.sceneCount);
+      assert.equal(listed.body.projects[0].narration.status, opened.body.project.narration.status);
+      assert.equal(listed.body.projects[0].sceneCount, summary.scenes.length);
     });
   } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('project list rows keep scene count and narration status, and a broken folder stays an error', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-list-rows-'));
+  clearStudioProjectCache();
+  try {
+    savePilotProject(projectsDir, 'ready_cut');
+    savePilotProject(projectsDir, 'quiet_cut', 40, false);
+    mkdirSync(join(projectsDir, 'broken_cut'));
+    await withStudio({ projectsDir }, async (port) => {
+      const listed = await fetchJson(port, '/api/projects');
+      assert.equal(listed.response.status, 200);
+      assert.deepEqual(
+        listed.body.projects.map((row) => row.folderId),
+        ['broken_cut', 'quiet_cut', 'ready_cut'],
+      );
+
+      const broken = listed.body.projects[0];
+      assert.equal(broken.name, null);
+      assert.equal(Object.hasOwn(broken, 'sceneCount'), false);
+      assert.equal(Object.hasOwn(broken, 'narration'), false);
+      assert.equal(broken.error.code, 'project.missing');
+      assert.match(broken.error.message, /project\.json/);
+
+      const quiet = listed.body.projects[1];
+      const ready = listed.body.projects[2];
+      assert.equal(quiet.error, null);
+      assert.equal(ready.error, null);
+      assert.equal(quiet.name, 'Studio fixture');
+      assert.equal(ready.name, quiet.name);
+      assert.notEqual(quiet.folderId, ready.folderId);
+
+      const quietOpen = await fetchJson(port, '/api/projects/quiet_cut');
+      const readyOpen = await fetchJson(port, '/api/projects/ready_cut');
+      assert.equal(quietOpen.response.status, 200);
+      assert.equal(readyOpen.response.status, 200);
+      assert.equal(quiet.sceneCount, quietOpen.body.project.sceneCount);
+      assert.equal(quiet.narration.status, quietOpen.body.project.narration.status);
+      assert.equal(quiet.narration.status, 'missing');
+      assert.equal(ready.sceneCount, readyOpen.body.project.sceneCount);
+      assert.equal(ready.narration.status, readyOpen.body.project.narration.status);
+      assert.equal(ready.narration.status, 'present');
+      assert.equal(ready.sceneCount, 2);
+      assert.equal(quiet.sceneCount, 2);
+    });
+  } finally {
+    clearStudioProjectCache();
     cleanup(projectsDir);
   }
 });

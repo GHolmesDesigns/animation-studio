@@ -98,12 +98,26 @@ export function studioProjectSummary(project, folderId) {
 }
 
 /**
+ * @typedef {{
+ *   folderId: string,
+ *   name: string | null,
+ *   sceneCount: number,
+ *   narration: { status: 'present' | 'missing' },
+ *   error: null,
+ * } | {
+ *   folderId: string,
+ *   name: null,
+ *   error: StudioError,
+ * }} StudioProjectListRow
+ */
+
+/**
  * @param {string} projectsDir
  * @returns {{
  *   ok: true,
  *   projectsDir: string,
  *   exists: boolean,
- *   projects: Array<{ folderId: string, name: string | null, error: StudioError | null }>
+ *   projects: StudioProjectListRow[]
  * } | { ok: false, errors: StudioError[] }}
  */
 export function listStudioProjects(projectsDir) {
@@ -141,13 +155,19 @@ export function listStudioProjects(projectsDir) {
     };
   }
 
-  /** @type {Array<{ folderId: string, name: string | null, error: StudioError | null }>} */
+  /** @type {StudioProjectListRow[]} */
   const projects = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const opened = openStudioProject(projectsDir, entry.name);
     if (opened.ok) {
-      projects.push({ folderId: entry.name, name: opened.summary.name, error: null });
+      projects.push({
+        folderId: entry.name,
+        name: opened.summary.name,
+        sceneCount: opened.summary.sceneCount,
+        narration: { status: opened.summary.narration.status },
+        error: null,
+      });
     } else {
       const first = opened.errors[0] ?? studioError('project.invalid', '/project', 'Project failed validation.');
       // Traversal-safe listing only includes direct children; still report load errors.
