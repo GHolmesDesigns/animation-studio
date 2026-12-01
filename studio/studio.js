@@ -27,6 +27,13 @@ import {
   EDITOR_MODES,
   editorModeHref,
 } from './editor-mode.js';
+import {
+  bindLaterRail,
+  bindNewProject,
+  renderProjectCards,
+  renderProposalLinks,
+  showHomeNotice,
+} from './workspace-home.js';
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -628,77 +635,29 @@ async function loadHome() {
   homeView?.removeAttribute('hidden');
   projectView?.setAttribute('hidden', '');
   proposalView?.setAttribute('hidden', '');
-  if (homeMessage) {
-    homeMessage.hidden = true;
-    homeMessage.textContent = '';
-  }
-  if (proposalsHomeMessage) {
-    proposalsHomeMessage.hidden = true;
-    proposalsHomeMessage.textContent = '';
-  }
+  showHomeNotice(homeMessage, '');
+  showHomeNotice(proposalsHomeMessage, '');
   if (projectList) projectList.replaceChildren();
   if (proposalList) proposalList.replaceChildren();
 
   const { response, body } = await api('/api/projects');
   if (!response.ok) {
-    if (homeMessage) {
-      homeMessage.hidden = false;
-      homeMessage.textContent = body.errors?.[0]?.message ?? 'Could not list projects.';
-    }
+    showHomeNotice(homeMessage, body.errors?.[0]?.message ?? 'Could not list projects.');
   } else {
-    if (body.message) {
-      if (homeMessage) {
-        homeMessage.hidden = false;
-        homeMessage.textContent = body.message;
-      }
-    }
-    for (const project of body.projects ?? []) {
-      const li = document.createElement('li');
-      if (project.error) {
-        li.className = 'error type-body';
-        li.textContent = `${project.folderId}: ${project.error.message}`;
-      } else {
-        const link = document.createElement('a');
-        link.href = `/projects/${encodeURIComponent(project.folderId)}`;
-        link.className = 'type-body';
-        link.textContent = project.name ?? project.folderId;
-        li.append(link);
-      }
-      projectList?.append(li);
-    }
+    showHomeNotice(homeMessage, body.message);
+    if (projectList) renderProjectCards(document, projectList, body.projects ?? []);
   }
 
   const proposals = await api('/api/proposals');
   if (!proposals.response.ok) {
-    if (proposalsHomeMessage) {
-      proposalsHomeMessage.hidden = false;
-      proposalsHomeMessage.textContent = proposals.body.errors?.[0]?.message ?? 'Could not list proposals.';
-    }
+    showHomeNotice(
+      proposalsHomeMessage,
+      proposals.body.errors?.[0]?.message ?? 'Could not list proposals.',
+    );
     return;
   }
-  if (proposals.body.message) {
-    if (proposalsHomeMessage) {
-      proposalsHomeMessage.hidden = false;
-      proposalsHomeMessage.textContent = proposals.body.message;
-    }
-  }
-  for (const proposal of proposals.body.proposals ?? []) {
-    const li = document.createElement('li');
-    if (proposal.error) {
-      li.className = 'error type-body';
-      li.textContent = `${proposal.folderId}: ${proposal.error.message}`;
-    } else {
-      const link = document.createElement('a');
-      link.href = `/proposals/${encodeURIComponent(proposal.folderId)}`;
-      link.className = 'type-body';
-      const status = proposal.approved
-        ? 'approved'
-        : `${proposal.resolvedCount}/${proposal.regionCount} resolved`;
-      link.textContent = `${proposal.folderId} (${status})`;
-      li.append(link);
-    }
-    proposalList?.append(li);
-  }
+  showHomeNotice(proposalsHomeMessage, proposals.body.message);
+  if (proposalList) renderProposalLinks(document, proposalList, proposals.body.proposals ?? []);
 }
 
 /**
@@ -1310,5 +1269,8 @@ modeNav?.addEventListener('click', (event) => {
 window.addEventListener('popstate', () => {
   void route();
 });
+
+bindLaterRail(document, window.location);
+bindNewProject(document);
 
 void route();

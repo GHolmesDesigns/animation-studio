@@ -21,14 +21,35 @@
   </header>
 
   <main id="main" class="page">
-    <section id="view-home" class="panel" hidden>
-      <h1 class="type-title">Projects</h1>
-      <p id="home-message" class="type-body notice" hidden></p>
-      <ul id="project-list" class="project-list"></ul>
+    <section id="view-home" class="panel workspace" hidden>
+      <aside class="studio-rail">
+        <a class="rail-brand" href="/">
+          <img class="home-mark" src="/logo-icon.svg" width="32" height="32" alt="">
+          <span class="wordmark"><strong>Animation</strong> Studio</span>
+        </a>
+        <nav class="rail-nav" aria-label="Workspace">
+          <a id="rail-projects" class="rail-current" href="/" aria-current="page">Projects</a>
+          <button type="button" id="rail-templates" class="rail-item">Templates <span class="later-mark">Later</span></button>
+          <button type="button" id="rail-library" class="rail-item">Library <span class="later-mark">Later</span></button>
+          <button type="button" id="rail-brand-kits" class="rail-item">Brand kits <span class="later-mark">Later</span></button>
+          <button type="button" id="rail-settings" class="rail-item">Settings <span class="later-mark">Later</span></button>
+        </nav>
+      </aside>
+      <div class="workspace-main">
+        <header class="home-bar">
+          <h1 id="home-heading" class="type-title">Projects</h1>
+          <div class="home-new">
+            <button type="button" id="new-project" class="control control-brand" disabled aria-describedby="new-project-note">New project</button>
+            <p id="new-project-note" class="type-caption">Creating a project is not available here yet.</p>
+          </div>
+        </header>
+        <p id="home-message" class="type-body notice" hidden></p>
+        <ul id="project-list" class="project-grid" aria-labelledby="home-heading"></ul>
 
-      <h2 id="proposals-home-heading" class="type-heading">Path proposals</h2>
-      <p id="proposals-home-message" class="type-body notice" hidden></p>
-      <ul id="proposal-list" class="project-list" aria-labelledby="proposals-home-heading"></ul>
+        <h2 id="proposals-home-heading" class="type-heading">Path proposals</h2>
+        <p id="proposals-home-message" class="type-body notice" hidden></p>
+        <ul id="proposal-list" class="project-list" aria-labelledby="proposals-home-heading"></ul>
+      </div>
     </section>
 
     <section id="view-project" class="panel" hidden>
