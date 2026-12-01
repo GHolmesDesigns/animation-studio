@@ -279,6 +279,7 @@ test('choosing a scene does not write the project', () => {
   );
   assert.match(selectBody, /applyComposeScenes/);
   assert.match(selectBody, /history\.pushState/);
+  assert.match(selectBody, /showComposeCuePreview/);
   assert.equal(/\bapi\(/.test(selectBody), false);
   assert.equal(/\bloadProject\b/.test(selectBody), false);
   assert.equal(/timing\/(scene-cue|scene-hold|object)/.test(selectBody), false);

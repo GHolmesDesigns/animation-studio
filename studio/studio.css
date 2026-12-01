@@ -353,6 +353,17 @@ body {
   display: none;
 }
 
+.compose-layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.compose-scenes-pane .type-heading {
+  margin: 0 0 var(--space-3);
+}
+
 .compose-scene-list {
   list-style: none;
   margin: 0;
@@ -380,6 +391,30 @@ body {
 
 .compose-scene-button[aria-current="true"] {
   font-weight: var(--type-heading-weight);
+}
+
+.compose-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.compose-preview .type-heading,
+.compose-preview .preview-stage,
+.compose-preview .type-body {
+  width: min(100%, 640px);
+}
+
+.compose-preview .type-heading {
+  margin: 0;
+}
+
+@media (max-width: 52rem) {
+  .compose-layout {
+    grid-template-columns: 1fr;
+  }
 }
 
 .animate-layout {

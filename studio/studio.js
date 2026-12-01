@@ -34,6 +34,11 @@ import {
   renderComposeSceneList,
 } from './compose-scenes.js';
 import {
+  composeSceneCueFrame,
+  fetchComposePreviewPng,
+  setComposePreviewStatus,
+} from './compose-preview.js';
+import {
   bindLaterRail,
   bindNewProject,
   renderProjectCards,
@@ -72,6 +77,12 @@ let previewAbort = null;
 let previewObjectUrl = null;
 /** @type {number} */
 let previewToken = 0;
+/** @type {AbortController | null} */
+let composePreviewAbort = null;
+/** @type {string | null} */
+let composePreviewObjectUrl = null;
+/** @type {number} */
+let composePreviewToken = 0;
 /** @type {ReturnType<typeof sceneTimingView> | null} */
 let currentTimingView = null;
 /** @type {Record<string, any> | null} */
@@ -101,6 +112,10 @@ const sceneTimingStatus = document.getElementById('scene-timing-status');
 const sceneList = document.getElementById('scene-list');
 const composeSceneList = document.getElementById('compose-scene-list');
 const composeSceneEmpty = document.getElementById('compose-scene-empty');
+const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
+  document.getElementById('compose-preview-frame')
+);
+const composePreviewStatus = document.getElementById('compose-preview-status');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
 const timelineStatus = document.getElementById('timeline-status');
@@ -640,6 +655,68 @@ function syncModeTabHrefs(projectId) {
 }
 
 /**
+ * Clear the Compose still without touching Animate's playhead.
+ */
+function clearComposePreview() {
+  if (composePreviewAbort) {
+    composePreviewAbort.abort();
+    composePreviewAbort = null;
+  }
+  composePreviewToken += 1;
+  if (composePreviewObjectUrl) {
+    URL.revokeObjectURL(composePreviewObjectUrl);
+    composePreviewObjectUrl = null;
+  }
+  if (composePreviewFrame) composePreviewFrame.removeAttribute('src');
+  setComposePreviewStatus(composePreviewStatus, '');
+}
+
+/**
+ * Request the selected scene's cue through the existing preview path.
+ * Leaves Animate currentFrame, scrub, and timing fields alone.
+ * @param {string | null | undefined} [sceneId]
+ */
+async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
+  if (!composePreviewFrame || currentProjectId === null) return;
+  const wanted = typeof sceneId === 'string' ? sceneId.trim() : '';
+  if (wanted === '' || !currentProjectSummary) {
+    clearComposePreview();
+    return;
+  }
+
+  const frame = composeSceneCueFrame(currentProjectSummary, wanted);
+  if (composePreviewAbort) composePreviewAbort.abort();
+  const controller = new AbortController();
+  composePreviewAbort = controller;
+  const token = ++composePreviewToken;
+  setComposePreviewStatus(composePreviewStatus, '');
+
+  try {
+    const result = await fetchComposePreviewPng({
+      projectId: currentProjectId,
+      frame,
+      signal: controller.signal,
+    });
+    if (token !== composePreviewToken) return;
+    if (!result.ok) {
+      setComposePreviewStatus(composePreviewStatus, result.message);
+      return;
+    }
+    if (composePreviewObjectUrl) URL.revokeObjectURL(composePreviewObjectUrl);
+    composePreviewObjectUrl = URL.createObjectURL(result.blob);
+    composePreviewFrame.src = composePreviewObjectUrl;
+    composePreviewFrame.alt = `Scene frame at preview frame ${result.frame}`;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return;
+    if (token !== composePreviewToken) return;
+    setComposePreviewStatus(
+      composePreviewStatus,
+      error instanceof Error ? error.message : 'Could not load the scene frame.',
+    );
+  }
+}
+
+/**
  * Render Compose scenes from the open summary. Selection does not write.
  * @param {string | null | undefined} [wantedSceneId]
  * @returns {string | null}
@@ -681,15 +758,19 @@ function selectComposeScene(sceneId) {
   if (next !== current) {
     history.pushState({ editorMode: selectedMode, composeScene: selectedComposeSceneId }, '', next);
   }
+  void showComposeCuePreview(selectedComposeSceneId);
 }
 
 /**
  * Change mode without loading the project again. Timing fields and an
  * in-flight export stay in the document; only the visible panel changes.
+ * Compose freezes Animate playback so the playhead survives the visit, and
+ * requests its own still without overwriting currentFrame.
  * @param {string} mode
  */
 function selectEditorMode(mode) {
   const selected = applyEditorMode(document, mode);
+  if (selected === 'compose') stopPlayback();
   const id = routeProjectId();
   if (id) {
     syncModeTabHrefs(id);
@@ -698,6 +779,10 @@ function selectEditorMode(mode) {
     if (next !== current) {
       history.pushState({ editorMode: selected, composeScene: selectedComposeSceneId }, '', next);
     }
+  }
+  if (selected === 'compose') {
+    selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
+    void showComposeCuePreview(selectedComposeSceneId);
   }
   return selected;
 }
@@ -723,6 +808,7 @@ async function loadHome() {
     composeSceneEmpty.hidden = true;
     composeSceneEmpty.textContent = '';
   }
+  clearComposePreview();
 
   const { response, body } = await api('/api/projects');
   if (!response.ok) {
@@ -782,6 +868,7 @@ async function loadProject(projectId, options = {}) {
     durationFrames = 0;
     clearSceneTiming();
     applyComposeScenes(null);
+    clearComposePreview();
     if (preflightList) preflightList.replaceChildren();
     btnExport.disabled = true;
     return;
@@ -801,6 +888,9 @@ async function loadProject(projectId, options = {}) {
   syncModeTabHrefs(project.folderId);
   btnExport.disabled = false;
   await showFrame(currentFrame);
+  if (parseEditorMode(window.location.search) === 'compose') {
+    void showComposeCuePreview(selectedComposeSceneId);
+  }
 }
 
 /**
@@ -1171,6 +1261,9 @@ async function route() {
   syncModeTabHrefs(id);
   if (currentProjectId === id && projectView && !projectView.hasAttribute('hidden')) {
     applyComposeScenes(selectedComposeSceneId);
+    if (parseEditorMode(window.location.search) === 'compose') {
+      void showComposeCuePreview(selectedComposeSceneId);
+    }
     return;
   }
   await loadProject(id);

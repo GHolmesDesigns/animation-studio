@@ -70,10 +70,19 @@
       </header>
       <dl id="project-meta" class="meta type-body"></dl>
 
-      <section id="mode-panel-compose" class="mode-panel" hidden aria-labelledby="compose-heading">
-        <h2 id="compose-heading" class="type-heading">Scenes</h2>
-        <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
-        <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading"></ul>
+      <section id="mode-panel-compose" class="mode-panel compose-layout" hidden aria-labelledby="compose-heading">
+        <div class="compose-scenes-pane">
+          <h2 id="compose-heading" class="type-heading">Scenes</h2>
+          <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
+          <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading"></ul>
+        </div>
+        <section id="compose-preview" class="compose-preview" aria-labelledby="compose-preview-heading">
+          <h2 id="compose-preview-heading" class="type-heading">Scene frame</h2>
+          <div class="preview-stage">
+            <img id="compose-preview-frame" class="preview-frame" alt="Selected scene frame" width="640" height="360">
+          </div>
+          <p id="compose-preview-status" class="type-body" aria-live="polite" hidden></p>
+        </section>
       </section>
 
       <section id="mode-panel-animate" class="mode-panel animate-layout" aria-label="Animate">
