@@ -242,6 +242,7 @@ test('a project summary with no scenes shows an empty state and does not error',
   assert.match(compose, /This project has no scenes\./);
   assert.equal(/canvas/i.test(compose), false);
   assert.equal(/inspector/i.test(compose), false);
+  assert.equal(/Arrange|Style/.test(compose), false);
   assert.equal(/\bundo\b/i.test(compose), false);
   assert.equal(/\bredo\b/i.test(compose), false);
 });
