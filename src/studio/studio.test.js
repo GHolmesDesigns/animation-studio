@@ -1856,6 +1856,60 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
   }
 });
 
+test('create project API refuses unsafe and duplicate folder ids without touching existing projects', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-create-guard-'));
+  clearStudioProjectCache();
+  try {
+    savePilotProject(projectsDir, 'existing_cut');
+    const existingHash = sha256File(join(projectsDir, 'existing_cut', 'project.json'));
+    await withStudio({ projectsDir }, async (port) => {
+      const unsafePath = await fetchJson(port, '/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: '../escape', name: 'Escape' }),
+      });
+      assertNamedError(unsafePath, 400, 'body.invalid');
+
+      const unsafeLead = await fetchJson(port, '/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: '-bad', name: 'Bad' }),
+      });
+      assertNamedError(unsafeLead, 400, 'body.invalid');
+
+      const duplicate = await fetchJson(port, '/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: 'existing_cut', name: 'Duplicate' }),
+      });
+      assertNamedError(duplicate, 409, 'project.exists');
+      assert.equal(existsSync(join(projectsDir, 'escape')), false);
+      assert.equal(existsSync(join(projectsDir, 'Duplicate')), false);
+
+      const listed = await fetchJson(port, '/api/projects');
+      assert.equal(listed.response.status, 200);
+      assert.equal(listed.body.projects.length, 1);
+      assert.equal(listed.body.projects[0].folderId, 'existing_cut');
+      assert.equal(sha256File(join(projectsDir, 'existing_cut', 'project.json')), existingHash);
+
+      const created = await fetchJson(port, '/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folderId: 'fresh_home', name: 'Fresh home' }),
+      });
+      assert.equal(created.response.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.project.sceneCount, 1);
+      assert.equal(created.body.project.scenes[0].layers.length, 0);
+      const reopened = loadProject(join(projectsDir, 'fresh_home'));
+      assert.equal(reopened.ok, true);
+      assert.equal(reopened.project.scenes.length, 1);
+    });
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
 test('studio scene writes and blank project create persist across reopen', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-scenes-write-'));
   clearStudioProjectCache();

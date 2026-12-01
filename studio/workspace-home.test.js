@@ -9,14 +9,18 @@ import { listStudioProjects } from '../src/studio/projects.js';
 import {
   bindLaterRail,
   bindNewProject,
+  isFolderSafeId,
   LATER_RAIL_IDS,
   narrationChipLabel,
-  NEW_PROJECT_UNAVAILABLE,
+  NEW_PROJECT_HELPER,
+  newProjectComposeHref,
   projectCardHref,
   renderProjectCards,
   renderProposalLinks,
   sceneCountLabel,
   showHomeNotice,
+  slugFolderIdFromName,
+  validateNewProjectInput,
 } from './workspace-home.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -264,42 +268,112 @@ test('Later rail controls do not open invented pages', () => {
   assert.match(js, /bindLaterRail\(document, window\.location\)/);
 });
 
-test('New project stays disabled and does not request a project', () => {
+test('New project slug, validation, and Compose navigation target', () => {
+  assert.equal(slugFolderIdFromName('Week one lesson'), 'week_one_lesson');
+  assert.equal(slugFolderIdFromName('  '), '');
+  assert.equal(slugFolderIdFromName('9 lives'), '9_lives');
+  assert.equal(isFolderSafeId('lesson_1'), true);
+  assert.equal(isFolderSafeId('../cut'), false);
+  assert.equal(isFolderSafeId('-bad'), false);
+  const valid = validateNewProjectInput('Lesson', 'lesson_1');
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.deepEqual(valid.body, { name: 'Lesson', folderId: 'lesson_1' });
+  }
+  const refused = validateNewProjectInput('', 'lesson');
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /name/);
+  assert.equal(
+    newProjectComposeHref('lesson_1', 'scn_001'),
+    '/projects/lesson_1?mode=compose&scene=scn_001',
+  );
+
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const home = sliceBetween(html, 'id="view-home"', 'id="view-project"');
-  assert.match(home, /<button type="button" id="new-project"[^>]*disabled/);
-  assert.match(home, new RegExp(NEW_PROJECT_UNAVAILABLE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(home, /<button type="button" id="new-project"[^>]*>/);
+  assert.equal(/<button[^>]*id="new-project"[^>]*disabled/.test(home), false);
+  assert.match(home, new RegExp(NEW_PROJECT_HELPER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(home, /id="new-project-dialog"/);
+  assert.match(home, /id="new-project-name"/);
+  assert.match(home, /id="new-project-folder"/);
   assert.equal(/<a[^>]*id="new-project"/.test(home), false);
-
-  const doc = homeDocument();
-  const button = doc.createElement('button');
-  button.id = 'new-project';
-  button.disabled = false;
-  const location = { pathname: '/', href: 'http://127.0.0.1:3856/' };
-  const previous = globalThis.fetch;
-  let fetches = 0;
-  globalThis.fetch = async () => {
-    fetches += 1;
-    throw new Error('New project must not call the network.');
-  };
-  try {
-    bindNewProject(doc);
-    assert.equal(button.disabled, true);
-    const event = button.click();
-    assert.equal(event.prevented, true);
-    assert.equal(fetches, 0);
-    assert.equal(location.pathname, '/');
-    assert.equal(location.href, 'http://127.0.0.1:3856/');
-  } finally {
-    globalThis.fetch = previous;
-  }
 
   const source = readFileSync(join(ROOT, 'studio', 'workspace-home.js'), 'utf8');
   const binder = source.slice(source.indexOf('export function bindNewProject'));
   assert.equal(/fetch\(/.test(binder), false);
   assert.equal(/\/api\//.test(binder), false);
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
-  assert.match(js, /bindNewProject\(document\)/);
+  assert.match(js, /bindNewProject\(document,\s*\{/);
+  assert.match(js, /newProjectComposeHref/);
+  assert.match(js, /api\('\/api\/projects',\s*\{[\s\S]*method:\s*'POST'/);
+});
+
+test('New project dialog posts through hooks and navigates in Compose', async () => {
+  const doc = homeDocument();
+  const button = doc.createElement('button');
+  button.id = 'new-project';
+  const dialog = doc.createElement('dialog');
+  dialog.id = 'new-project-dialog';
+  dialog.showModal = () => {};
+  dialog.close = () => {};
+  const form = doc.createElement('form');
+  form.id = 'new-project-form';
+  form.addEventListener = (type, fn) => {
+    if (type === 'submit') form.submitHandler = fn;
+  };
+  const nameInput = doc.createElement('input');
+  nameInput.id = 'new-project-name';
+  nameInput.value = 'Fresh cut';
+  const folderInput = doc.createElement('input');
+  folderInput.id = 'new-project-folder';
+  folderInput.value = 'fresh_cut';
+  const errorBox = doc.createElement('p');
+  errorBox.id = 'new-project-error';
+  const cancelBtn = doc.createElement('button');
+  cancelBtn.id = 'new-project-cancel';
+  const submitBtn = doc.createElement('button');
+  submitBtn.id = 'new-project-submit';
+  form.append(nameInput, folderInput, errorBox, cancelBtn, submitBtn);
+  dialog.append(form);
+  doc.getElementById = (id) => {
+    const map = {
+      'new-project': button,
+      'new-project-dialog': dialog,
+      'new-project-form': form,
+      'new-project-name': nameInput,
+      'new-project-folder': folderInput,
+      'new-project-error': errorBox,
+      'new-project-cancel': cancelBtn,
+      'new-project-submit': submitBtn,
+    };
+    return map[id] ?? null;
+  };
+
+  /** @type {{ body?: any, folderId?: string, sceneId?: string | null }} */
+  const calls = {};
+  bindNewProject(doc, {
+    async createProject(body) {
+      calls.body = body;
+      return { ok: true, folderId: 'fresh_cut', sceneId: 'scn_001' };
+    },
+    navigateToCompose(folderId, sceneId) {
+      calls.folderId = folderId;
+      calls.sceneId = sceneId;
+    },
+  });
+  assert.equal(button.disabled, false);
+  await form.submitHandler?.({ preventDefault() {} });
+  assert.deepEqual(calls.body, { name: 'Fresh cut', folderId: 'fresh_cut' });
+  assert.equal(calls.folderId, 'fresh_cut');
+  assert.equal(calls.sceneId, 'scn_001');
+
+  folderInput.value = '../cut';
+  errorBox.hidden = true;
+  errorBox.textContent = '';
+  await form.submitHandler?.({ preventDefault() {} });
+  assert.equal(calls.folderId, 'fresh_cut');
+  assert.equal(errorBox.hidden, false);
+  assert.match(errorBox.textContent, /Project id/);
 });
 
 test('a missing projects folder and an empty folder still explain themselves on home', () => {

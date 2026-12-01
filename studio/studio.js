@@ -55,6 +55,7 @@ import { renderComposeFacts } from './compose-facts.js';
 import {
   bindLaterRail,
   bindNewProject,
+  newProjectComposeHref,
   renderProjectCards,
   renderProposalLinks,
   showHomeNotice,
@@ -1707,7 +1708,32 @@ if (composePreviewFrame) {
 btnComposeSceneAdd?.addEventListener('click', () => {
   void onComposeSceneWrite('scene-add', {});
 });
-bindNewProject(document);
+bindNewProject(document, {
+  async createProject(body) {
+    const { response, body: data } = await api('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        message: data.errors?.[0]?.message ?? 'Could not create the project.',
+      };
+    }
+    const project = data.project;
+    return {
+      ok: true,
+      folderId: project?.folderId,
+      sceneId: project?.scenes?.[0]?.id ?? null,
+    };
+  },
+  navigateToCompose(folderId, sceneId) {
+    const next = newProjectComposeHref(folderId, sceneId);
+    history.pushState({ editorMode: 'compose', composeScene: sceneId }, '', next);
+    void route();
+  },
+});
 if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 
 void route();
