@@ -34,6 +34,11 @@ import {
   renderProposalLinks,
   showHomeNotice,
 } from './workspace-home.js';
+import {
+  renderExportQueueResult,
+  renderOutputMatrix,
+  renderPreflight,
+} from './deliver-layout.js';
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -116,6 +121,8 @@ const btnStepBack = /** @type {HTMLButtonElement} */ (document.getElementById('b
 const btnStepForward = /** @type {HTMLButtonElement} */ (document.getElementById('btn-step-forward'));
 const btnExport = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export'));
 const btnExportCancel = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export-cancel'));
+const preflightList = document.getElementById('preflight-list');
+const outputMatrixBody = document.getElementById('output-matrix-body');
 const btnRegionPrev = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-region-prev'));
 const btnRegionNext = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-region-next'));
 const btnResolveRegion = /** @type {HTMLButtonElement | null} */ (document.getElementById('btn-resolve-region'));
@@ -681,8 +688,7 @@ async function loadProject(projectId, options = {}) {
     if (exportStatus) exportStatus.textContent = '';
     clearExportProgress();
     if (exportResult) {
-      exportResult.hidden = true;
-      exportResult.replaceChildren();
+      renderExportQueueResult(document, exportResult, { ok: false });
     }
   }
 
@@ -697,6 +703,7 @@ async function loadProject(projectId, options = {}) {
     currentProjectId = null;
     durationFrames = 0;
     clearSceneTiming();
+    if (preflightList) preflightList.replaceChildren();
     btnExport.disabled = true;
     return;
   }
@@ -704,6 +711,7 @@ async function loadProject(projectId, options = {}) {
 
   const project = body.project;
   currentProjectId = project.folderId;
+  if (preflightList) renderPreflight(document, preflightList, project);
   if (projectName) projectName.textContent = project.name;
   if (!options.keepExport) currentFrame = 0;
   const view = sceneTimingView(project);
@@ -1137,8 +1145,7 @@ btnExport.addEventListener('click', async () => {
   setExportBusy(true);
   setExportProgress(0, 'Preparing… freezing snapshot.');
   if (exportResult) {
-    exportResult.hidden = true;
-    exportResult.replaceChildren();
+    renderExportQueueResult(document, exportResult, { ok: false, cancelled: true });
   }
   try {
     const result = await streamExport(projectId, controller.signal, (progress) => {
@@ -1156,12 +1163,15 @@ btnExport.addEventListener('click', async () => {
     });
 
     if (!result.ok) {
-      if (result.cancelled || controller.signal.aborted) {
-        clearExportProgress();
+      clearExportProgress();
+      const cancelled = Boolean(result.cancelled || controller.signal.aborted);
+      if (exportResult) {
+        renderExportQueueResult(document, exportResult, { ok: false, cancelled });
+      }
+      if (cancelled) {
         if (exportStatus) exportStatus.textContent = 'Export cancelled.';
         return;
       }
-      clearExportProgress();
       const error = result.errors[0];
       if (exportStatus) {
         exportStatus.textContent = error
@@ -1181,45 +1191,30 @@ btnExport.addEventListener('click', async () => {
       folderUrl: string,
     }} */ (result.artifact);
     if (exportResult) {
-      exportResult.hidden = false;
-      const lines = [
-        `Output: ${artifact.path}`,
-        `Duration: ${artifact.durationSec.toFixed(3)} s`,
-        `Frames: ${artifact.frameCount}`,
-        `File size: ${artifact.fileSize} bytes`,
-      ];
-      for (const line of lines) {
-        const p = document.createElement('p');
-        p.textContent = line;
-        exportResult.append(p);
-      }
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'control';
-      open.textContent = 'Open folder';
-      open.addEventListener('click', async () => {
-        await api('/api/reveal', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ path: artifact.folder }),
-        });
+      renderExportQueueResult(document, exportResult, { ok: true, artifact }, {
+        onOpenFolder(folder) {
+          void api('/api/reveal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: folder }),
+          });
+        },
       });
-      const fileLink = document.createElement('a');
-      fileLink.href = artifact.folderUrl;
-      fileLink.textContent = 'Folder link';
-      fileLink.className = 'type-label';
-      const linkWrap = document.createElement('p');
-      linkWrap.append(open, document.createTextNode(' '), fileLink);
-      exportResult.append(linkWrap);
     }
     await loadProject(projectId, { keepExport: true });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       clearExportProgress();
+      if (exportResult) {
+        renderExportQueueResult(document, exportResult, { ok: false, cancelled: true });
+      }
       if (exportStatus) exportStatus.textContent = 'Export cancelled.';
       return;
     }
     clearExportProgress();
+    if (exportResult) {
+      renderExportQueueResult(document, exportResult, { ok: false });
+    }
     if (exportStatus) {
       exportStatus.textContent = error instanceof Error ? error.message : 'Export failed.';
     }
@@ -1272,5 +1267,6 @@ window.addEventListener('popstate', () => {
 
 bindLaterRail(document, window.location);
 bindNewProject(document);
+if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 
 void route();
