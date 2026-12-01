@@ -17,6 +17,7 @@ export const TICKS_PER_FRAME = 20;
  *   holdTicks: number,
  *   cueFrames: number,
  *   holdFrames: number,
+ *   durationTicks: number | null,
  *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
@@ -25,6 +26,7 @@ export const TICKS_PER_FRAME = 20;
  *   sceneId: string,
  *   raw: string,
  *   input: { focus: () => void, value: string },
+ *   fromTimeline?: boolean,
  * }} SceneTimingSaveDetail
  * @typedef {{ sceneId: string, cueFrames: number }} SceneTimingJumpDetail
  */
@@ -101,6 +103,7 @@ function sceneRow(scene) {
     holdTicks,
     cueFrames: cueTicks / TICKS_PER_FRAME,
     holdFrames: holdTicks / TICKS_PER_FRAME,
+    durationTicks: typeof scene.durationTicks === 'number' ? scene.durationTicks : null,
     objectCues: Array.isArray(scene.objectCues)
       ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))
       : [],
