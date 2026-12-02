@@ -20,6 +20,11 @@ import {
   resolveStudioRegion,
   reverseFlaggedPath,
 } from './proposals.js';
+import {
+  NARRATION_UPLOAD_BYTES,
+  postStudioNarration,
+  postStudioNarrationWords,
+} from './narration.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { resolvePathUnderRoot, studioError } from './paths.js';
 import {
@@ -183,11 +188,21 @@ function revealFolder(folderPath) {
  *   publicDir?: string,
  *   env?: NodeJS.ProcessEnv,
  *   exportOptions?: ExportOptions,
+ *   narrationUploadBytes?: number,
+ *   speech?: {
+ *     env?: NodeJS.ProcessEnv,
+ *     runFilter?: import('./narration.js').SpeechOptions['runFilter'],
+ *   },
  * }} [options]
  */
 export function createStudioServer(options = {}) {
   const config = resolveStudioConfig(options);
   const exportOptions = options.exportOptions ?? {};
+  const narrationUploadBytes = options.narrationUploadBytes ?? NARRATION_UPLOAD_BYTES;
+  const speech = {
+    env: options.speech?.env,
+    runFilter: options.speech?.runFilter,
+  };
   const proposalSession = new ProposalSession();
 
   const server = createServer(async (req, res) => {
@@ -726,6 +741,39 @@ export function createStudioServer(options = {}) {
           }
           return;
         }
+      }
+
+      const narrationWordsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/narration\/words$/);
+      if (method === 'POST' && narrationWordsMatch) {
+        const decoded = decodePathSegment(narrationWordsMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        await postStudioNarrationWords(req, res, {
+          projectsDir: config.projectsDir,
+          projectId: decoded.value,
+          sendErrors,
+          sendJson,
+        });
+        return;
+      }
+
+      const narrationMatch = pathname.match(/^\/api\/projects\/([^/]+)\/narration$/);
+      if (method === 'POST' && narrationMatch) {
+        const decoded = decodePathSegment(narrationMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        await postStudioNarration(req, res, {
+          projectsDir: config.projectsDir,
+          projectId: decoded.value,
+          uploadBytes: narrationUploadBytes,
+          speech,
+          sendErrors,
+        });
+        return;
       }
 
       if (method === 'POST' && pathname === '/api/reveal') {
