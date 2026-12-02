@@ -268,7 +268,13 @@ test('Compose lists scenes, layers, preview, and read-only facts without canvas 
   assert.equal(/\bhide\b/i.test(compose), false);
   assert.equal(/\block\b/i.test(compose), false);
   assert.equal(/\brename\b/i.test(compose), false);
-  assert.equal(/<input\b/i.test(compose), false);
+  const composeInputs = [...compose.matchAll(/<input\b[^>]*>/gi)].map((match) => match[0]);
+  assert.equal(composeInputs.length, 1);
+  assert.match(composeInputs[0], /id="compose-uploads-psd-input"/);
+  assert.match(composeInputs[0], /type="file"/);
+  assert.match(composeInputs[0], /accept="\.psd/);
+  assert.match(compose, /id="compose-tab-uploads"/);
+  assert.match(compose, /id="compose-uploads-panel"/);
 
   const modeModule = readFileSync(join(ROOT, 'studio', 'editor-mode.js'), 'utf8');
   assert.equal(/canvas|inspector|\bundo\b|\bredo\b|aspect|layer/i.test(modeModule), false);

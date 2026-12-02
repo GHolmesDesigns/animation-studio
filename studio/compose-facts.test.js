@@ -238,7 +238,10 @@ test('facts render as text without editable controls and without writing', () =>
     html.indexOf('id="mode-panel-animate"'),
   );
   assert.match(compose, /id="compose-facts"/);
-  assert.equal(/<input\b/i.test(compose), false);
+  const composeInputs = [...compose.matchAll(/<input\b[^>]*>/gi)].map((match) => match[0]);
+  assert.equal(composeInputs.length, 1);
+  assert.match(composeInputs[0], /id="compose-uploads-psd-input"/);
+  assert.match(composeInputs[0], /type="file"/);
   assert.equal(/Arrange|Style|\bAnimate\b/.test(compose), false);
   assert.equal(/canvas/i.test(compose), false);
   assert.equal(/\bundo\b/i.test(compose), false);
