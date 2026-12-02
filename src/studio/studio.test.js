@@ -1382,6 +1382,7 @@ test('studio layer edits persist across reopen and change preview when a layer i
           locked: false,
           offsetX: 6,
           offsetY: 3,
+          drawNumber: null,
           bounds: { x: 46, y: 43, width: 120, height: 60 },
         },
       );

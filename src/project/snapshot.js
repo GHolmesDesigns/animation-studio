@@ -762,6 +762,7 @@ function sceneToManifest(scene) {
       offsetY: l.offsetY ?? 0,
       ...(l.hidden === true ? { hidden: true } : {}),
       ...(l.locked === true ? { locked: true } : {}),
+      ...(typeof l.drawNumber === 'number' ? { drawNumber: l.drawNumber } : {}),
     })),
     paths: scene.paths.map((p) => ({
       id: p.id,
