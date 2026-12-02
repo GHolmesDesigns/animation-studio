@@ -622,6 +622,32 @@ export function parseSceneBody(action, body) {
 
 /**
  * @param {unknown} body
+ * @returns {{ ok: true, body: { sceneId: string } } | { ok: false, errors: StudioError[] }}
+ */
+export function parseSceneTraceBody(body) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object with sceneId.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (key !== 'sceneId') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  const sceneId = parseTimingId(record.sceneId, 'sceneId');
+  if (!sceneId.ok) return sceneId;
+  return { ok: true, body: { sceneId: sceneId.id } };
+}
+
+/**
+ * @param {unknown} body
  * @returns {{ ok: true, body: { sceneId: string, uploadId: string, group: string } } | { ok: false, errors: StudioError[] }}
  */
 export function parsePsdImportBody(body) {

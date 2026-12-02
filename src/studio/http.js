@@ -12,6 +12,7 @@ import { importStudioPsdScene, storeStudioPsd } from './psd-import.js';
 import {
   applyStudioProjectEdit, createStudioProject, listStudioProjects, openStudioProject,
 } from './projects.js';
+import { traceStudioScene } from './scene-trace.js';
 import {
   approveStudioProposal,
   getOpenStudioProposal,
@@ -39,6 +40,7 @@ import {
   parseLayerBody,
   parsePsdImportBody,
   parseSceneBody,
+  parseSceneTraceBody,
   parseTimingBody,
 } from './validate.js';
 
@@ -473,6 +475,83 @@ export function createStudioServer(options = {}) {
           return;
         }
         sendJson(res, 200, { ok: true, project: result.summary });
+        return;
+      }
+
+      const sceneTraceMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scenes\/scene-trace$/);
+      if (sceneTraceMatch) {
+        if (method !== 'POST') {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(sceneTraceMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req);
+        } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+          return;
+        }
+        const parsed = parseSceneTraceBody(body);
+        if (!parsed.ok) {
+          sendErrors(res, 400, parsed.errors);
+          return;
+        }
+        const ac = new AbortController();
+        const onResponseClose = () => {
+          if (!res.writableFinished && !ac.signal.aborted) ac.abort();
+        };
+        res.on('close', onResponseClose);
+        res.writeHead(200, {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        /** @param {unknown} event */
+        const writeEvent = (event) => {
+          if (!res.writableEnded) res.write(`${JSON.stringify(event)}\n`);
+        };
+        try {
+          const result = await traceStudioScene(config.projectsDir, decoded.value, parsed.body, {
+            signal: ac.signal,
+            onProgress: (progress) => {
+              writeEvent(progress);
+            },
+          });
+          if (!result.ok) {
+            writeEvent({ type: 'error', ok: false, errors: result.errors });
+            res.end();
+            return;
+          }
+          writeEvent({
+            type: 'done',
+            ok: true,
+            regionsResolved: result.regionsResolved,
+            tracedLayers: result.tracedLayers,
+            skippedLayers: result.skippedLayers,
+            sceneWipeLayers: result.sceneWipeLayers,
+            unchanged: result.unchanged,
+            project: result.summary,
+          });
+          res.end();
+        } catch (error) {
+          writeEvent({
+            type: 'error',
+            ok: false,
+            errors: [studioError(
+              'trace.failed',
+              '/trace',
+              error instanceof Error ? error.message : String(error),
+            )],
+          });
+          res.end();
+        } finally {
+          res.off('close', onResponseClose);
+        }
         return;
       }
 
