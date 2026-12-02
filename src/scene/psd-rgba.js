@@ -11,8 +11,48 @@ import { PsdError, PSD_LIMITS } from './psd-layers.js';
 
 export { PsdError };
 
-/** @typedef {{ name: string, data: Uint8Array }} PsdCanvasLayer */
+/** @typedef {{ name: string, data: Uint8Array, hidden: boolean, section: number }} PsdCanvasLayer */
 /** @typedef {{ width: number, height: number, layers: PsdCanvasLayer[] }} PsdCanvases */
+/**
+ * @typedef {{ kind: 'layer', name: string, hidden: boolean, data: Uint8Array }} PsdCanvasLeaf
+ * @typedef {{ kind: 'group', name: string, hidden: boolean, children: PsdCanvasNode[] }} PsdCanvasGroup
+ * @typedef {PsdCanvasLeaf | PsdCanvasGroup} PsdCanvasNode
+ */
+
+/**
+ * Cheap header check before any layer or pixel is read.
+ * @param {Buffer} buffer
+ * @returns {{ ok: true, width: number, height: number } | { ok: false, code: string, message: string }}
+ */
+export function inspectPsdHeader(buffer) {
+  if (buffer.length < 4 || buffer.toString('latin1', 0, 4) !== '8BPS') {
+    return {
+      ok: false,
+      code: 'psd.signature',
+      message: 'The file is not a Photoshop PSD (missing 8BPS signature).',
+    };
+  }
+  if (buffer.length < 6) {
+    return { ok: false, code: 'psd.unreadable', message: 'The PSD header is truncated.' };
+  }
+  const version = buffer.readUInt16BE(4);
+  if (version !== 1) {
+    return {
+      ok: false,
+      code: 'psd.psb',
+      message: 'PSB (large document) files are not supported. Export a standard PSD.',
+    };
+  }
+  if (buffer.length < 26) {
+    return { ok: false, code: 'psd.unreadable', message: 'The PSD header is truncated.' };
+  }
+  const depth = buffer.readUInt16BE(22);
+  const colorMode = buffer.readUInt16BE(24);
+  if (depth !== 8 || colorMode !== 3) {
+    return { ok: false, code: 'psd.not-rgb', message: 'Only 8-bit RGB PSD files are supported.' };
+  }
+  return { ok: true, width: buffer.readUInt32BE(18), height: buffer.readUInt32BE(14) };
+}
 
 const MAX_PIXELS = 40_000_000;
 
@@ -77,7 +117,7 @@ export function readPsdLayerCanvases(buffer) {
   const count = Math.abs(r.i16());
   if (count < 1 || count > PSD_LIMITS.layers) throw new PsdError(`The PSD has more than ${PSD_LIMITS.layers} layers.`);
 
-  /** @type {{ name: string, top: number, left: number, bottom: number, right: number, channels: { id: number, length: number }[] }[]} */
+  /** @type {{ name: string, hidden: boolean, section: number, top: number, left: number, bottom: number, right: number, channels: { id: number, length: number }[] }[]} */
   const records = [];
   for (let i = 0; i < count; i += 1) {
     const top = r.i32();
@@ -95,7 +135,12 @@ export function readPsdLayerCanvases(buffer) {
       channels.push({ id, length });
     }
     if (r.ascii(4) !== '8BIM') throw new PsdError(`Layer record ${i} has a bad blend-mode signature.`);
-    r.skip(4 + 4);
+    r.skip(4); // blend key
+    r.skip(1); // opacity
+    r.skip(1); // clipping
+    const flags = r.u8();
+    r.skip(1); // filler
+    const hidden = (flags & 0x02) !== 0;
     const extraLength = r.u32();
     const extraEnd = r.pos + extraLength;
     if (extraEnd > sectionEnd) throw new PsdError(`Layer record ${i} extends past the layer section.`);
@@ -105,6 +150,7 @@ export function readPsdLayerCanvases(buffer) {
     const padded = Math.ceil((pascalLength + 1) / 4) * 4;
     const pascal = r.bytes(padded - 1);
     let name = pascalLength > 0 ? pascal.subarray(0, pascalLength).toString('latin1') : '';
+    let section = 0;
     while (r.pos + 12 <= extraEnd) {
       const signature = r.ascii(4);
       if (signature !== '8BIM' && signature !== '8B64') throw new PsdError(`Layer record ${i} has a bad tagged-block signature.`);
@@ -115,7 +161,10 @@ export function readPsdLayerCanvases(buffer) {
       if (key === 'luni') {
         const chars = r.u32();
         if (chars < 0 || chars > 1024) throw new PsdError(`Layer record ${i} has a name that is too long.`);
-        name = r.bytes(chars * 2).swap16().toString('utf16le');
+        name = Buffer.from(r.bytes(chars * 2)).swap16().toString('utf16le');
+        r.pos = end;
+      } else if (key === 'lsct') {
+        section = r.u32();
         r.pos = end;
       } else {
         r.pos = end;
@@ -125,7 +174,7 @@ export function readPsdLayerCanvases(buffer) {
     const lw = right - left;
     const lh = bottom - top;
     if (lw < 0 || lh < 0 || lw * lh > MAX_PIXELS) throw new PsdError(`Layer "${name}" has a rectangle that is too large.`);
-    records.push({ name, top, left, bottom, right, channels });
+    records.push({ name, hidden, section, top, left, bottom, right, channels });
   }
 
   /** @type {PsdCanvasLayer[]} */
@@ -148,9 +197,42 @@ export function readPsdLayerCanvases(buffer) {
       r.pos = start + channel.length;
       planes.set(channel.id, plane);
     }
-    layers.push({ name: rec.name, data: placeOnCanvas(width, height, rec, planes) });
+    layers.push({
+      name: rec.name,
+      hidden: rec.hidden,
+      section: rec.section,
+      data: placeOnCanvas(width, height, rec, planes),
+    });
   }
   return { width, height, layers };
+}
+
+/**
+ * Rebuild groups from canvas records. Records are bottom of the stack first,
+ * matching `readPsdLayerTree`. Section 3 opens a group; 1 or 2 closes it.
+ * @param {PsdCanvases} decoded
+ * @returns {PsdCanvasNode[]}
+ */
+export function groupPsdCanvasLayers(decoded) {
+  /** @type {PsdCanvasNode[]} */
+  const top = [];
+  /** @type {PsdCanvasNode[][]} */
+  const open = [];
+  for (const layer of decoded.layers) {
+    const current = open.length > 0 ? /** @type {PsdCanvasNode[]} */ (open[open.length - 1]) : top;
+    if (layer.section === 3) {
+      open.push([]);
+    } else if (layer.section === 1 || layer.section === 2) {
+      const children = open.pop();
+      if (!children) throw new PsdError(`Group "${layer.name}" closes without a matching start.`);
+      const parent = open.length > 0 ? /** @type {PsdCanvasNode[]} */ (open[open.length - 1]) : top;
+      parent.push({ kind: 'group', name: layer.name, hidden: layer.hidden, children });
+    } else {
+      current.push({ kind: 'layer', name: layer.name, hidden: layer.hidden, data: layer.data });
+    }
+  }
+  if (open.length > 0) throw new PsdError('The PSD has a layer group that is never closed.');
+  return top;
 }
 
 /**

@@ -95,7 +95,7 @@ export function readPsdLayerTree(buffer) {
       if (end > extraEnd) throw new PsdError(`Layer record ${i} has a tagged block that overruns the record.`);
       if (key === 'luni') {
         const chars = r.u32();
-        name = r.bytes(chars * 2).swap16().toString('utf16le');
+        name = Buffer.from(r.bytes(chars * 2)).swap16().toString('utf16le');
       } else if (key === 'lsct') {
         section = r.u32();
       }

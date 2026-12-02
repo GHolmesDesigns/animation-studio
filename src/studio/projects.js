@@ -103,6 +103,7 @@ export function studioProjectSummary(project, folderId) {
           locked: layer.locked === true,
           offsetX: layer.offsetX ?? 0,
           offsetY: layer.offsetY ?? 0,
+          drawNumber: typeof layer.drawNumber === 'number' ? layer.drawNumber : null,
           bounds: {
             x: layer.bounds.x,
             y: layer.bounds.y,
