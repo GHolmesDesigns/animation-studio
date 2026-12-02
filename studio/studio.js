@@ -50,6 +50,16 @@ import {
   renderComposeLayerList,
   setComposeLayerStatus,
 } from './compose-layers.js';
+import {
+  activateComposeDockTab,
+  bindComposeDockTabs,
+  composeUploadProgressLabel,
+  postComposePsdImport,
+  renderComposeUploadGroups,
+  setComposeUploadStatus,
+  uploadComposePsd,
+  xhrComposePsdUpload,
+} from './compose-uploads.js';
 import { bindComposeCanvasPointer } from './compose-canvas.js';
 import { renderComposeFacts } from './compose-facts.js';
 import {
@@ -129,6 +139,14 @@ let composeSceneSaveInFlight = false;
 let narrationBusy = false;
 /** @type {boolean} */
 let offerNarrationWordsFile = false;
+/** @type {boolean} */
+let composeUploadBusy = false;
+/** @type {AbortController | null} */
+let composeUploadAbort = null;
+/** @type {import('./compose-uploads.js').ComposePsdSession | null} */
+let composePsdSession = null;
+/** @type {string | null} */
+let composePsdSessionProjectId = null;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -155,6 +173,19 @@ const composePreviewStatus = document.getElementById('compose-preview-status');
 const composeLayerList = document.getElementById('compose-layer-list');
 const composeLayerEmpty = document.getElementById('compose-layer-empty');
 const composeLayerStatus = document.getElementById('compose-layer-status');
+const composeUploadsChoose = document.getElementById('compose-uploads-choose');
+const composeUploadsPsdInput = /** @type {HTMLInputElement | null} */ (
+  document.getElementById('compose-uploads-psd-input')
+);
+const composeUploadsProgress = document.getElementById('compose-uploads-progress');
+const composeUploadsProgressLabel = document.getElementById('compose-uploads-progress-label');
+const composeUploadsProgressBar = /** @type {HTMLProgressElement | null} */ (
+  document.getElementById('compose-uploads-progress-bar')
+);
+const composeUploadsCancel = document.getElementById('compose-uploads-cancel');
+const composeUploadsSession = document.getElementById('compose-uploads-session');
+const composeUploadsGroupList = document.getElementById('compose-uploads-group-list');
+const composeUploadsStatus = document.getElementById('compose-uploads-status');
 const composeFacts = document.getElementById('compose-facts');
 const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
@@ -949,6 +980,7 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
     btnComposeSceneAdd.disabled = currentProjectId === null;
   }
   selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
+  applyComposeUploads();
   applyComposeFacts();
   return selectedComposeSceneId;
 }
@@ -1050,7 +1082,164 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
     },
   );
   applyComposeFacts();
+  applyComposeUploads();
   return selectedComposeLayerId;
+}
+
+/**
+ * Show or clear the Uploads progress block.
+ * @param {boolean} visible
+ * @param {string} [label]
+ * @param {number} [ratio]
+ */
+function setComposeUploadProgress(visible, label = '', ratio = 0) {
+  if (composeUploadsProgress) composeUploadsProgress.hidden = !visible;
+  if (composeUploadsProgressLabel) {
+    composeUploadsProgressLabel.textContent = label;
+  }
+  if (composeUploadsProgressBar) {
+    const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    composeUploadsProgressBar.value = percent;
+  }
+  if (composeUploadsCancel instanceof HTMLButtonElement) {
+    composeUploadsCancel.disabled = !visible;
+  }
+  if (composeUploadsChoose instanceof HTMLButtonElement) {
+    composeUploadsChoose.disabled = visible || currentProjectId === null;
+  }
+}
+
+/**
+ * Render Uploads groups for the remembered PSD session on this project.
+ */
+function applyComposeUploads() {
+  if (!composeUploadsGroupList) return;
+  if (composePsdSessionProjectId !== currentProjectId) {
+    composePsdSession = null;
+    composePsdSessionProjectId = currentProjectId;
+  }
+  renderComposeUploadGroups(
+    document,
+    composeUploadsGroupList,
+    composeUploadsSession,
+    composePsdSession,
+    currentProjectSummary,
+    selectedComposeSceneId,
+    {
+      busy: composeUploadBusy,
+      onImport(groupName) {
+        void onComposePsdImport(groupName);
+      },
+    },
+  );
+  if (composeUploadsChoose instanceof HTMLButtonElement && !composeUploadBusy) {
+    composeUploadsChoose.disabled = currentProjectId === null;
+  }
+}
+
+/**
+ * Upload a chosen PSD for the open project and remember its groups.
+ * @param {File} file
+ */
+async function onComposePsdUpload(file) {
+  if (currentProjectId === null || composeUploadBusy) return;
+  const name = typeof file.name === 'string' ? file.name : '';
+  if (!/\.psd$/i.test(name)) {
+    setComposeUploadStatus(composeUploadsStatus, 'Choose a .psd file.');
+    return;
+  }
+  const generation = timingGeneration;
+  const projectId = currentProjectId;
+  composeUploadBusy = true;
+  if (composeUploadAbort) composeUploadAbort.abort();
+  const controller = new AbortController();
+  composeUploadAbort = controller;
+  setComposeUploadStatus(composeUploadsStatus, '');
+  setComposeUploadProgress(true, composeUploadProgressLabel(0), 0);
+  applyComposeUploads();
+  try {
+    const result = await uploadComposePsd(
+      xhrComposePsdUpload,
+      projectId,
+      file,
+      name,
+      {
+        signal: controller.signal,
+        onProgress(ratio) {
+          setComposeUploadProgress(true, composeUploadProgressLabel(ratio), ratio);
+        },
+      },
+    );
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok) {
+      setComposeUploadProgress(false);
+      setComposeUploadStatus(composeUploadsStatus, result.message);
+      return;
+    }
+    composePsdSession = result.session;
+    composePsdSessionProjectId = projectId;
+    setComposeUploadProgress(false);
+    setComposeUploadStatus(composeUploadsStatus, '');
+    applyComposeUploads();
+  } finally {
+    if (composeUploadAbort === controller) composeUploadAbort = null;
+    composeUploadBusy = false;
+    if (generation === timingGeneration && currentProjectId === projectId) {
+      setComposeUploadProgress(false);
+      applyComposeUploads();
+    }
+  }
+}
+
+/**
+ * Import one remembered PSD group into the selected empty scene.
+ * @param {string} groupName
+ */
+async function onComposePsdImport(groupName) {
+  if (
+    currentProjectId === null
+    || composeUploadBusy
+    || !composePsdSession
+    || composePsdSessionProjectId !== currentProjectId
+  ) {
+    return;
+  }
+  const sceneId = typeof selectedComposeSceneId === 'string' ? selectedComposeSceneId.trim() : '';
+  if (sceneId === '') return;
+  const generation = timingGeneration;
+  const projectId = currentProjectId;
+  const before = currentProjectSummary;
+  composeUploadBusy = true;
+  setComposeUploadStatus(composeUploadsStatus, '');
+  applyComposeUploads();
+  try {
+    const result = await postComposePsdImport(
+      fetch,
+      projectId,
+      {
+        sceneId,
+        uploadId: composePsdSession.uploadId,
+        group: groupName,
+      },
+      before,
+    );
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok || !result.project) {
+      setComposeUploadStatus(composeUploadsStatus, result.message);
+      return;
+    }
+    currentProjectSummary = result.project;
+    const view = sceneTimingView(result.project);
+    applyTimingView(view);
+    selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
+    setComposeUploadStatus(composeUploadsStatus, `Imported ${groupName}.`);
+    void showComposeCuePreview(selectedComposeSceneId);
+  } finally {
+    composeUploadBusy = false;
+    if (generation === timingGeneration && currentProjectId === projectId) {
+      applyComposeUploads();
+    }
+  }
 }
 
 /**
@@ -1166,6 +1355,11 @@ async function loadHome() {
   currentProjectSummary = null;
   selectedComposeSceneId = null;
   selectedComposeLayerId = null;
+  if (composeUploadAbort) composeUploadAbort.abort();
+  composeUploadAbort = null;
+  composeUploadBusy = false;
+  composePsdSession = null;
+  composePsdSessionProjectId = null;
   currentProposalId = null;
   currentProposalView = null;
   setSiteHeaderVisible(true);
@@ -1189,6 +1383,14 @@ async function loadHome() {
   }
   setComposeLayerStatus(composeLayerStatus, '');
   setComposeSceneStatus(composeSceneStatus, '');
+  setComposeUploadStatus(composeUploadsStatus, '');
+  setComposeUploadProgress(false);
+  if (composeUploadsGroupList) composeUploadsGroupList.replaceChildren();
+  if (composeUploadsSession) {
+    composeUploadsSession.hidden = true;
+    composeUploadsSession.textContent = '';
+  }
+  activateComposeDockTab(document, 'layers');
   if (btnComposeSceneAdd) btnComposeSceneAdd.disabled = true;
   if (composeFacts) {
     composeFacts.replaceChildren();
@@ -1851,6 +2053,27 @@ window.addEventListener('popstate', () => {
 
 bindLaterRail(document, window.location);
 bindComposeLaterTabs(document, window.location);
+bindComposeDockTabs(document, () => {
+  applyComposeUploads();
+});
+composeUploadsChoose?.addEventListener('click', () => {
+  if (composeUploadBusy || currentProjectId === null || !composeUploadsPsdInput) return;
+  composeUploadsPsdInput.click();
+});
+composeUploadsPsdInput?.addEventListener('change', () => {
+  const file = composeUploadsPsdInput.files?.[0] ?? null;
+  composeUploadsPsdInput.value = '';
+  if (!file) return;
+  void onComposePsdUpload(file);
+});
+composeUploadsCancel?.addEventListener('click', () => {
+  if (!composeUploadBusy || !composeUploadAbort) return;
+  composeUploadsCancel.setAttribute('disabled', 'true');
+  setComposeUploadProgress(true, 'Cancelling upload…', composeUploadsProgressBar?.value
+    ? Number(composeUploadsProgressBar.value) / 100
+    : 0);
+  composeUploadAbort.abort();
+});
 if (composePreviewFrame) {
   bindComposeCanvasPointer(composePreviewFrame, {
     get project() {

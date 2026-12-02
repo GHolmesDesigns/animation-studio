@@ -94,12 +94,30 @@
             <button type="button" id="compose-tab-assets" class="compose-dock-tab">Assets <span class="later-mark">Later</span></button>
             <button type="button" id="compose-tab-text" class="compose-dock-tab">Text <span class="later-mark">Later</span></button>
             <button type="button" id="compose-tab-ai" class="compose-dock-tab">AI <span class="later-mark">Later</span></button>
-            <button type="button" id="compose-tab-uploads" class="compose-dock-tab">Uploads <span class="later-mark">Later</span></button>
+            <button type="button" id="compose-tab-uploads" class="compose-dock-tab">Uploads</button>
             <button type="button" id="compose-tab-layers" class="compose-dock-tab" aria-current="true">Layers</button>
           </div>
-          <p id="compose-layer-empty" class="type-body" hidden>This scene has no layers.</p>
-          <ul id="compose-layer-list" class="compose-layer-list" aria-labelledby="compose-tab-layers"></ul>
-          <p id="compose-layer-status" class="type-body notice" aria-live="polite" hidden></p>
+          <div id="compose-layers-panel" class="compose-dock-panel">
+            <p id="compose-layer-empty" class="type-body" hidden>This scene has no layers.</p>
+            <ul id="compose-layer-list" class="compose-layer-list" aria-labelledby="compose-tab-layers"></ul>
+            <p id="compose-layer-status" class="type-body notice" aria-live="polite" hidden></p>
+          </div>
+          <div id="compose-uploads-panel" class="compose-dock-panel" hidden aria-labelledby="compose-uploads-heading">
+            <h2 id="compose-uploads-heading" class="type-heading">Uploads</h2>
+            <p id="compose-uploads-help" class="type-caption">Choose a layered Photoshop file (.psd) to list its scene groups, then import one into the selected empty scene.</p>
+            <div class="compose-uploads-toolbar">
+              <button type="button" id="compose-uploads-choose" class="compose-uploads-action">Choose PSD</button>
+              <input id="compose-uploads-psd-input" type="file" accept=".psd,image/vnd.adobe.photoshop" hidden aria-hidden="true" tabindex="-1">
+            </div>
+            <div id="compose-uploads-progress" class="compose-uploads-progress" hidden>
+              <p id="compose-uploads-progress-label" class="type-caption" aria-live="polite">Uploading PSD…</p>
+              <progress id="compose-uploads-progress-bar" max="100" value="0" aria-labelledby="compose-uploads-progress-label"></progress>
+              <button type="button" id="compose-uploads-cancel" class="compose-uploads-action">Cancel upload</button>
+            </div>
+            <p id="compose-uploads-session" class="type-caption" hidden></p>
+            <ul id="compose-uploads-group-list" class="compose-uploads-group-list" aria-labelledby="compose-uploads-heading"></ul>
+            <p id="compose-uploads-status" class="type-body notice" aria-live="polite" hidden></p>
+          </div>
         </aside>
         <div class="compose-scenes-pane">
           <h2 id="compose-heading" class="type-heading">Scenes</h2>
