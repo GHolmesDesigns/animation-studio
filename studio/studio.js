@@ -65,6 +65,15 @@ import {
   renderOutputMatrix,
   renderPreflight,
 } from './deliver-layout.js';
+import {
+  narrationDoneStatus,
+  narrationProgressLabel,
+  postAnimateNarration,
+  postAnimateNarrationWords,
+  renderAnimateNarration,
+  setAnimateNarrationStatus,
+  transcriptionNeedsWordsFile,
+} from './animate-narration.js';
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -116,6 +125,10 @@ let timingSaveInFlight = false;
 let composeLayerSaveInFlight = false;
 /** @type {boolean} */
 let composeSceneSaveInFlight = false;
+/** @type {boolean} */
+let narrationBusy = false;
+/** @type {boolean} */
+let offerNarrationWordsFile = false;
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -147,6 +160,15 @@ const objectTimingStatus = document.getElementById('object-timing-status');
 const objectTiming = document.getElementById('object-timing');
 const timelineStatus = document.getElementById('timeline-status');
 const timelineRoot = document.getElementById('timeline');
+const animateNarrationStatus = document.getElementById('animate-narration-status');
+const animateNarrationProgress = document.getElementById('animate-narration-progress');
+const animateNarrationControls = document.getElementById('animate-narration-controls');
+const animateNarrationWavInput = /** @type {HTMLInputElement | null} */ (
+  document.getElementById('animate-narration-wav-input')
+);
+const animateNarrationWordsInput = /** @type {HTMLInputElement | null} */ (
+  document.getElementById('animate-narration-words-input')
+);
 const proposalName = document.getElementById('proposal-name');
 const proposalProgress = document.getElementById('proposal-progress');
 const proposalError = document.getElementById('proposal-error');
@@ -472,6 +494,7 @@ function applyTimingView(view, options = {}) {
   if (options.selectedSceneId) selectedObjectSceneId = options.selectedSceneId;
   renderObjects(view, selectedObjectSceneId);
   renderTimelinePanel(view);
+  renderNarrationControls(currentProjectSummary ?? view);
   if (options.focusSceneId && options.focusField) {
     focusSceneTimingField(document, options.focusSceneId, options.focusField);
   }
@@ -486,6 +509,133 @@ function applyTimingView(view, options = {}) {
   if (options.focusTimelineId) {
     const handle = document.getElementById(options.focusTimelineId);
     if (handle && typeof handle.focus === 'function') handle.focus();
+  }
+}
+
+/**
+ * @param {string} text
+ */
+function setNarrationProgress(text) {
+  if (!animateNarrationProgress) return;
+  const message = String(text ?? '');
+  animateNarrationProgress.textContent = message;
+  animateNarrationProgress.hidden = message === '';
+}
+
+/**
+ * @param {Record<string, any> | null | undefined} project
+ */
+function renderNarrationControls(project) {
+  if (!animateNarrationControls) return;
+  renderAnimateNarration(document, animateNarrationControls, project, {
+    busy: narrationBusy,
+    offerWordsFile: offerNarrationWordsFile,
+    onPickWav: () => {
+      if (narrationBusy || !animateNarrationWavInput) return;
+      animateNarrationWavInput.value = '';
+      animateNarrationWavInput.click();
+    },
+    onPickWords: () => {
+      if (narrationBusy || !animateNarrationWordsInput) return;
+      animateNarrationWordsInput.value = '';
+      animateNarrationWordsInput.click();
+    },
+  });
+}
+
+/**
+ * @param {Record<string, any>} project
+ */
+function applyNarrationProject(project) {
+  currentProjectSummary = project;
+  const view = sceneTimingView(project);
+  applyTimingView(view);
+  setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
+  if (preflightList) renderPreflight(document, preflightList, project);
+}
+
+/**
+ * @param {File} file
+ */
+async function onNarrationWavChosen(file) {
+  if (currentProjectId === null || narrationBusy) return;
+  const projectId = currentProjectId;
+  const generation = timingGeneration;
+  const before = currentProjectSummary;
+  narrationBusy = true;
+  offerNarrationWordsFile = false;
+  setAnimateNarrationStatus(animateNarrationStatus, '');
+  setNarrationProgress(narrationProgressLabel(undefined));
+  renderNarrationControls(before);
+  try {
+    const result = await postAnimateNarration(
+      fetch,
+      projectId,
+      file,
+      (progress) => {
+        setNarrationProgress(narrationProgressLabel(progress.step));
+      },
+    );
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok) {
+      setNarrationProgress('');
+      setAnimateNarrationStatus(animateNarrationStatus, result.message);
+      renderNarrationControls(before);
+      return;
+    }
+    setNarrationProgress('');
+    offerNarrationWordsFile = transcriptionNeedsWordsFile(result.transcription);
+    setAnimateNarrationStatus(
+      animateNarrationStatus,
+      narrationDoneStatus(result.project, result.transcription),
+    );
+    applyNarrationProject(result.project);
+  } finally {
+    if (generation === timingGeneration && currentProjectId === projectId) {
+      narrationBusy = false;
+      renderNarrationControls(currentProjectSummary);
+    } else {
+      narrationBusy = false;
+    }
+  }
+}
+
+/**
+ * @param {File} file
+ */
+async function onNarrationWordsChosen(file) {
+  if (currentProjectId === null || narrationBusy) return;
+  const projectId = currentProjectId;
+  const generation = timingGeneration;
+  const before = currentProjectSummary;
+  narrationBusy = true;
+  setNarrationProgress('Loading words file…');
+  renderNarrationControls(before);
+  try {
+    const bytes = await file.arrayBuffer();
+    const result = await postAnimateNarrationWords(fetch, projectId, bytes);
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok) {
+      setNarrationProgress('');
+      setAnimateNarrationStatus(animateNarrationStatus, result.message);
+      renderNarrationControls(before);
+      return;
+    }
+    setNarrationProgress('');
+    offerNarrationWordsFile = false;
+    const count = result.wordCount;
+    setAnimateNarrationStatus(
+      animateNarrationStatus,
+      count === 1 ? 'Loaded 1 word.' : `Loaded ${count} words.`,
+    );
+    applyNarrationProject(result.project);
+  } finally {
+    if (generation === timingGeneration && currentProjectId === projectId) {
+      narrationBusy = false;
+      renderNarrationControls(currentProjectSummary);
+    } else {
+      narrationBusy = false;
+    }
   }
 }
 
@@ -1101,6 +1251,11 @@ async function loadProject(projectId, options = {}) {
     currentProjectId = null;
     currentProjectSummary = null;
     durationFrames = 0;
+    narrationBusy = false;
+    offerNarrationWordsFile = false;
+    setAnimateNarrationStatus(animateNarrationStatus, '');
+    setNarrationProgress('');
+    if (animateNarrationControls) animateNarrationControls.replaceChildren();
     clearSceneTiming();
     applyComposeScenes(null);
     clearComposePreview();
@@ -1113,6 +1268,9 @@ async function loadProject(projectId, options = {}) {
   const project = body.project;
   currentProjectId = project.folderId;
   currentProjectSummary = project;
+  offerNarrationWordsFile = false;
+  setAnimateNarrationStatus(animateNarrationStatus, '');
+  setNarrationProgress('');
   if (preflightList) renderPreflight(document, preflightList, project);
   if (projectName) projectName.textContent = project.name;
   if (!options.keepExport) currentFrame = 0;
@@ -1503,6 +1661,18 @@ async function route() {
   }
   await loadProject(id);
 }
+
+animateNarrationWavInput?.addEventListener('change', () => {
+  const file = animateNarrationWavInput.files?.[0];
+  if (!file) return;
+  void onNarrationWavChosen(file);
+});
+
+animateNarrationWordsInput?.addEventListener('change', () => {
+  const file = animateNarrationWordsInput.files?.[0];
+  if (!file) return;
+  void onNarrationWordsChosen(file);
+});
 
 btnStepBack.addEventListener('click', () => {
   stopPlayback();
