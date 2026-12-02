@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildPcmWav, importPreparedScene } from '../scene/index.js';
 import { ProjectSession, remasterScene, secondsToTicks } from '../project/index.js';
 import {
-  formatWordsFile, parseWhisperFilterOutput, transcribe, transcribeProjectFolder,
+  formatWordsFile, missingWhisperFilter, parseWhisperFilterOutput, transcribe, transcribeProjectFolder,
   transcribeToFile, whisperFilterGraph,
 } from './stt.js';
 
@@ -46,6 +46,15 @@ function saveNarrationProject(dir, wav) {
   assert.equal(session.save(dir).ok, true);
   return session;
 }
+
+test('a missing whisper filter is a named refusal and other filter failures are not', () => {
+  const named = missingWhisperFilter("[AVFilterGraph] No such filter: 'whisper'\nError opening output files: Filter not found");
+  assert.ok(named);
+  assert.equal(named.code, 'whisper.missing');
+  assert.match(named.message, /whisper filter/);
+  assert.equal(missingWhisperFilter('Error while filtering: Invalid argument'), null);
+  assert.equal(missingWhisperFilter(''), null);
+});
 
 test('the whisper filter graph asks for one word per segment on the CPU', () => {
   const graph = whisperFilterGraph({

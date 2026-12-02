@@ -11,7 +11,7 @@ import { TICKS_PER_SECOND } from '../scene/timeline.js';
 import { withoutObjectAnchors } from './object-anchor.js';
 
 /** Words-file ceiling. The project document has its own 4 MiB ceiling on save. */
-const WORDS_FILE_BYTES = 2 * 1024 * 1024;
+export const WORDS_FILE_BYTES = 2 * 1024 * 1024;
 const ERROR_LIMIT = 50;
 const TEXT_MAX = 200;
 const LABEL_MAX = 120;

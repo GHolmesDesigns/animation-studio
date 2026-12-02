@@ -64,6 +64,24 @@ export function speechCostRecord(model, audioSeconds) {
 }
 
 /**
+ * Name a missing FFmpeg whisper filter. Any other filter failure stays
+ * `transcription.failed`.
+ * @param {string} detail
+ * @returns {SpeechError | null}
+ */
+export function missingWhisperFilter(detail) {
+  if (typeof detail !== 'string') return null;
+  if (/no such filter:\s*['"]?whisper\b/i.test(detail)) {
+    return {
+      code: 'whisper.missing',
+      path: '/ffmpeg',
+      message: 'FFmpeg has no whisper filter, so the narration cannot be transcribed on this machine.',
+    };
+  }
+  return null;
+}
+
+/**
  * FFmpeg filter graph for one word-level pass. `queue` is longer than the
  * file so the filter transcribes every sample in a single run.
  * @param {{ modelPath: string, destination: string, audioSeconds: number }} input
@@ -421,6 +439,8 @@ function runWhisperFilter(request) {
   }
   if (child.status !== 0) {
     const detail = `${child.stderr ?? ''}`.trim().slice(-400) || `exit ${child.status}`;
+    const missing = missingWhisperFilter(detail);
+    if (missing) return { ok: false, errors: [missing] };
     return failure('transcription.failed', '/ffmpeg', `Whisper failed: ${detail}`);
   }
   if (!existsSync(request.destination)) {
