@@ -651,6 +651,44 @@ body {
   min-width: 0;
 }
 
+.animate-narration-block .type-heading {
+  margin-top: 0;
+}
+
+.animate-narration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+
+.animate-narration-action {
+  appearance: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.animate-narration-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.animate-narration-reason {
+  margin: var(--space-2) 0 0;
+}
+
+.animate-narration-block #animate-narration-progress[hidden],
+.animate-narration-block #animate-narration-status:empty {
+  display: none;
+}
+
 .timing-forms {
   display: grid;
   gap: var(--space-5);

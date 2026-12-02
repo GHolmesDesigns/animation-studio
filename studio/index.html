@@ -140,6 +140,15 @@
         </section>
 
         <section id="timing-surface" class="timing-surface" aria-label="Timing">
+          <section id="animate-narration" class="animate-narration-block" aria-labelledby="animate-narration-heading">
+            <h2 id="animate-narration-heading" class="type-heading">Narration</h2>
+            <p id="animate-narration-status" class="type-body" aria-live="polite"></p>
+            <p id="animate-narration-progress" class="type-caption" aria-live="polite" hidden></p>
+            <div id="animate-narration-controls"></div>
+            <input id="animate-narration-wav-input" type="file" accept=".wav,audio/wav,audio/x-wav" hidden aria-hidden="true" tabindex="-1">
+            <input id="animate-narration-words-input" type="file" accept=".json,application/json" hidden aria-hidden="true" tabindex="-1">
+          </section>
+
           <section class="timeline-block" aria-labelledby="timeline-heading">
             <h2 id="timeline-heading" class="type-heading">Timeline</h2>
             <p id="timeline-status" class="type-body" aria-live="polite"></p>
