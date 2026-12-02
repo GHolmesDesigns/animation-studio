@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
+import { importStudioPsdScene, storeStudioPsd } from './psd-import.js';
 import {
   applyStudioProjectEdit, createStudioProject, listStudioProjects, openStudioProject,
 } from './projects.js';
@@ -36,6 +37,7 @@ import {
   parseResolveRegionBody,
   parseCreateProjectBody,
   parseLayerBody,
+  parsePsdImportBody,
   parseSceneBody,
   parseTimingBody,
 } from './validate.js';
@@ -408,6 +410,70 @@ export function createStudioServer(options = {}) {
           });
           return;
         }
+      }
+
+      const psdUploadMatch = pathname.match(/^\/api\/projects\/([^/]+)\/uploads\/psd$/);
+      if (psdUploadMatch) {
+        if (method !== 'POST') {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(psdUploadMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        const stored = await storeStudioPsd(config.projectsDir, decoded.value, req);
+        if (!stored.ok) {
+          const notFound = stored.errors.some((e) => e.code === 'project.not-found'
+            || e.code === 'projects.missing');
+          sendErrors(res, notFound ? 404 : 400, stored.errors);
+          if (stored.errors.some((e) => e.code === 'psd.too-large')) req.destroy();
+          return;
+        }
+        sendJson(res, stored.duplicate ? 200 : 201, {
+          ok: true,
+          uploadId: stored.uploadId,
+          duplicate: stored.duplicate,
+          bytes: stored.bytes,
+          groups: stored.groups,
+        });
+        return;
+      }
+
+      const psdImportMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scenes\/scene-import-psd$/);
+      if (psdImportMatch) {
+        if (method !== 'POST') {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(psdImportMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req);
+        } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+          return;
+        }
+        const parsed = parsePsdImportBody(body);
+        if (!parsed.ok) {
+          sendErrors(res, 400, parsed.errors);
+          return;
+        }
+        const result = importStudioPsdScene(config.projectsDir, decoded.value, parsed.body);
+        if (!result.ok) {
+          const notFound = result.errors.some((e) => e.code === 'project.not-found'
+            || e.code === 'projects.missing');
+          sendErrors(res, notFound ? 404 : 400, result.errors);
+          return;
+        }
+        sendJson(res, 200, { ok: true, project: result.summary });
+        return;
       }
 
       const sceneMatch = pathname.match(

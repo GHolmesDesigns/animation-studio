@@ -622,6 +622,48 @@ export function parseSceneBody(action, body) {
 
 /**
  * @param {unknown} body
+ * @returns {{ ok: true, body: { sceneId: string, uploadId: string, group: string } } | { ok: false, errors: StudioError[] }}
+ */
+export function parsePsdImportBody(body) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object with sceneId, uploadId and group.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (key !== 'sceneId' && key !== 'uploadId' && key !== 'group') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  const sceneId = parseTimingId(record.sceneId, 'sceneId');
+  if (!sceneId.ok) return sceneId;
+  if (typeof record.uploadId !== 'string' || !/^[a-f0-9]{64}$/.test(record.uploadId)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/uploadId', 'uploadId must be the SHA-256 of an uploaded PSD.')],
+    };
+  }
+  if (typeof record.group !== 'string' || record.group.length === 0 || record.group.length > 200
+    || record.group.trim() === '') {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/group', 'group must be the name of a top-level PSD group.')],
+    };
+  }
+  return {
+    ok: true,
+    body: { sceneId: sceneId.id, uploadId: record.uploadId, group: record.group },
+  };
+}
+
+/**
+ * @param {unknown} body
  * @returns {{ ok: true, body: { folderId: string, name: string, id: string } } | { ok: false, errors: StudioError[] }}
  */
 export function parseCreateProjectBody(body) {
