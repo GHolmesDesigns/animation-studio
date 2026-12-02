@@ -4,14 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  assembleScene,
-  checkArtworkIntake,
-  importPreparedScene,
-  ProposalSession,
-  proposeFillSweeps,
-  proposePaths,
-} from '../scene/index.js';
+import { checkArtworkIntake } from '../scene/index.js';
 import { prepareHandoff } from '../scene/prepare-handoff.js';
 import { penStrokes } from '../scene/pen.js';
 import { PEN_LIFT_TICKS, TICKS_PER_FRAME } from '../scene/timeline.js';
@@ -22,6 +15,7 @@ import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
 import { planNonPenReveal } from './plan-path-skip.js';
 import { CUE_LEAD_FRAMES, layersInDrawOrder, proposeTimings } from './propose.js';
+import { proposeApproveAndAssembleScene } from './trace-scene-paths.js';
 
 /**
  * @typedef {import('./plan.js').PlanError} PlanError
@@ -82,9 +76,6 @@ const CUE_LEAD_TICKS = CUE_LEAD_FRAMES * TICKS_PER_FRAME;
 export function penDelayTicks(leadTicks, firstPenStartTicks) {
   return Math.ceil(Math.max(0, leadTicks - firstPenStartTicks) / TICKS_PER_FRAME) * TICKS_PER_FRAME;
 }
-
-/** Path-proposal refusals that mean the pen cannot draw the layer. */
-const PEN_CANNOT_DRAW = new Set(['input.no-line-art', 'input.not-line-art', 'input.too-complex']);
 
 /** @param {string} file */
 const sha256File = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -270,84 +261,49 @@ export async function produce(input) {
     });
     if (!prepared.ok) return stop('handoff', sceneNo, prepared.errors);
 
-    const proposed = await run('paths', sceneNo, () => {
-      const opened = importPreparedScene(handoffDir);
-      if (!opened.ok) return { ok: false, errors: opened.errors };
+    const proposed = await run('paths', sceneNo, async () => {
       const planScene = plan.scenes.find((s) => s.id === sceneNo);
-      /** @type {Array<{ layerId: string, planDir: string }>} */
-      const plans = [];
-      /** @type {Array<{ layer: string, ink: number, fill: number, regionsResolved: number }>} */
-      const perLayer = [];
-      /** @type {Array<{ layer: string, reveal: string }>} */
-      const skipped = [];
-      /** @type {Array<{ layer: string, code: string }>} */
-      const sceneWipe = [];
-      for (const layer of opened.scene.layers) {
+      const assembledDir = join(outDir, 'assembled', sceneNo);
+      const traced = await proposeApproveAndAssembleScene({
+        handoffDir,
+        proposalsDir: join(outDir, 'proposals', sceneNo),
+        assembledDir,
+        resolveNote: 'Resolved automatically by the produce command.',
         // C089 / decision 0060: a plan wipe, fade or pop skips path tracing.
-        // The layer stays in the handoff and assembled scene; setObjectReveal
-        // applies the reveal to the layer PNG with no pen strokes.
-        const planReveal = planNonPenReveal(planScene?.objects, layer.name);
-        if (planReveal) {
-          skipped.push({ layer: layer.name, reveal: planReveal.mode });
-          continue;
-        }
-        const inkDir = join(outDir, 'proposals', sceneNo, `${layer.id}-ink`);
-        const planDir = join(outDir, 'proposals', sceneNo, layer.id);
-        const ink = proposePaths({ sourcePath: join(handoffDir, layer.file), outDir: inkDir, name: layer.name });
-        if (!ink.ok) {
-          // Decision 0064: a layer the pen cannot draw rides the scene-change
-          // wipe. It is not given an in-scene wipe while other layers draw.
-          const code = ink.errors[0]?.code ?? '';
-          if (PEN_CANNOT_DRAW.has(code)) {
-            sceneWipe.push({ layer: layer.name, code });
-            continue;
-          }
-          return { ok: false, errors: ink.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
-        }
-        const fill = proposeFillSweeps({ sceneDir: inkDir, outDir: planDir, name: layer.name });
-        if (!fill.ok) return { ok: false, errors: fill.errors.map((e) => ({ ...e, message: `${layer.name}: ${e.message}` })) };
-        const session = new ProposalSession();
-        const open = session.open(planDir);
-        if (!open.ok) return { ok: false, errors: open.errors };
-        const unresolved = session.view().proposal.regions.filter((r) => !r.resolved);
-        for (const region of unresolved) {
-          const done = session.resolveRegion(region.id, 'Resolved automatically by the produce command.');
-          if (!done.ok) return { ok: false, errors: done.errors };
-        }
-        const approved = session.approve();
-        if (!approved.ok) return { ok: false, errors: approved.errors };
-        plans.push({ layerId: layer.id, planDir });
-        perLayer.push({
-          layer: layer.name,
-          ink: approved.plan.paths.filter((p) => p.pass === 'ink').length,
-          fill: approved.plan.paths.filter((p) => p.pass === 'fill').length,
-          regionsResolved: unresolved.length,
-        });
-      }
-      const regionsResolved = perLayer.reduce((sum, l) => sum + l.regionsResolved, 0);
+        skipAsPlanReveal: (layer) => {
+          const planReveal = planNonPenReveal(planScene?.objects, layer.name);
+          return planReveal ? planReveal.mode : null;
+        },
+      });
+      if (!traced.ok) return { ok: false, errors: traced.errors };
       return {
         ok: true,
-        value: { plans, regionsResolved, sceneWipeLayers: sceneWipe.map((row) => row.layer) },
-        detail: {
-          regionsResolved,
-          layers: perLayer,
-          ...(skipped.length > 0 ? { skippedPathTracing: skipped } : {}),
-          ...(sceneWipe.length > 0 ? { sceneWipeLayers: sceneWipe } : {}),
+        value: {
+          plans: traced.plans,
+          regionsResolved: traced.regionsResolved,
+          sceneWipeLayers: traced.sceneWipeLayers,
+          assembledDir,
+          scene: traced.scene,
+          drawOrderLayers: traced.drawOrderLayers,
         },
+        detail: traced.detail,
       };
     });
     if (!proposed.ok) return stop('paths', sceneNo, proposed.errors);
     const { regionsResolved } = proposed.value;
     sceneWipeNames.set(sceneNo, proposed.value.sceneWipeLayers);
 
-    const assembledDir = join(outDir, 'assembled', sceneNo);
     const built = await run('assemble', sceneNo, () => {
-      const r = assembleScene({ handoffDir, plans: proposed.value.plans, outDir: assembledDir });
-      if (!r.ok) return { ok: false, errors: r.errors };
-      const opened = importPreparedScene(assembledDir);
-      if (!opened.ok) return { ok: false, errors: opened.errors };
-      const scene = remasterScene(opened.scene, sceneIdOf(sceneNo), plan.scenes.find((s) => s.id === sceneNo)?.name ?? `Scene ${sceneNo}`);
-      return { ok: true, value: scene, detail: { paths: scene.paths.length, drawOrderLayers: r.drawOrderLayers } };
+      const scene = remasterScene(
+        proposed.value.scene,
+        sceneIdOf(sceneNo),
+        plan.scenes.find((s) => s.id === sceneNo)?.name ?? `Scene ${sceneNo}`,
+      );
+      return {
+        ok: true,
+        value: scene,
+        detail: { paths: scene.paths.length, drawOrderLayers: proposed.value.drawOrderLayers },
+      };
     });
     if (!built.ok) return stop('assemble', sceneNo, built.errors);
     assembled.push({ id: sceneNo, scene: built.value, regionsResolved });
