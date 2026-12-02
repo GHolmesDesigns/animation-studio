@@ -395,19 +395,24 @@ test('a scene with no layers shows an empty list and does not error', () => {
   assert.equal(/\bdelete\b/i.test(compose), false);
 });
 
-test('Assets, Text, AI, and Uploads stay Later and do not navigate or request data', () => {
+test('Assets, Text, and AI stay Later and do not navigate or request data', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const compose = html.slice(
     html.indexOf('id="mode-panel-compose"'),
     html.indexOf('id="mode-panel-animate"'),
   );
+  assert.deepEqual([...COMPOSE_LATER_TAB_IDS], [
+    'compose-tab-assets',
+    'compose-tab-text',
+    'compose-tab-ai',
+  ]);
   for (const id of COMPOSE_LATER_TAB_IDS) {
     const button = compose.match(new RegExp(`<button type="button" id="${id}" class="compose-dock-tab">([\\s\\S]*?)<\\/button>`));
     assert.ok(button, id);
     assert.equal(/href\s*=/.test(button[0]), false);
     assert.match(button[1], /Later/);
   }
-  assert.equal(/<a[^>]+id="compose-tab-(assets|text|ai|uploads)"/.test(compose), false);
+  assert.equal(/<a[^>]+id="compose-tab-(assets|text|ai)"/.test(compose), false);
 
   const doc = composeDocument();
   for (const id of COMPOSE_LATER_TAB_IDS) {
@@ -438,6 +443,7 @@ test('Assets, Text, AI, and Uploads stay Later and do not navigate or request da
   assert.equal(/history\.(pushState|replaceState)/.test(binder), false);
   assert.equal(/\bapi\(/.test(binder), false);
   assert.match(source, /postComposeLayerWrite/);
+  assert.equal(source.includes('compose-tab-uploads'), false);
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /bindComposeLaterTabs\(document, window\.location\)/);
