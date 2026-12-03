@@ -6,16 +6,16 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkArtworkIntake } from '../scene/index.js';
 import { prepareHandoff } from '../scene/prepare-handoff.js';
-import { penStrokes } from '../scene/pen.js';
-import { PEN_LIFT_TICKS, TICKS_PER_FRAME } from '../scene/timeline.js';
+import { TICKS_PER_FRAME } from '../scene/timeline.js';
 import { ProjectSession, remasterScene } from '../project/index.js';
-import { DEFAULT_REVEAL_DURATION_TICKS } from '../project/reveal.js';
 import { transcribeToFile } from '../providers/stt.js';
 import { runMotionReport } from '../motion-report/index.js';
 import { resolvePlan } from './plan.js';
 import { planNonPenReveal } from './plan-path-skip.js';
-import { CUE_LEAD_FRAMES, layersInDrawOrder, proposeTimings } from './propose.js';
 import { proposeApproveAndAssembleScene } from './trace-scene-paths.js';
+import { applyTimeToNarration, penDelayTicks } from './time-to-narration.js';
+
+export { penDelayTicks };
 
 /**
  * @typedef {import('./plan.js').PlanError} PlanError
@@ -56,26 +56,6 @@ import { proposeApproveAndAssembleScene } from './trace-scene-paths.js';
  */
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-
-/** Scene-change wipe: the default reveal, 15 frames, left to right (decision 0064). */
-const SCENE_WIPE_TICKS = DEFAULT_REVEAL_DURATION_TICKS;
-/**
- * The pen's entrance lift starts when the wipe ends, so the pen is off for
- * every frame of the wipe.
- */
-const SCENE_WIPE_PEN_LEAD_TICKS = SCENE_WIPE_TICKS + PEN_LIFT_TICKS;
-/** Decision 0069 cues a scene this far before its opening word: the same lead the pen already waits. */
-const CUE_LEAD_TICKS = CUE_LEAD_FRAMES * TICKS_PER_FRAME;
-
-/**
- * How far a fitted scene moves later so its pen stays off through the incoming wipe. A scene can only
- * move by whole frames and the pen must stay off for every frame of the wipe, so the delay rounds up.
- * @param {number} leadTicks
- * @param {number} firstPenStartTicks
- */
-export function penDelayTicks(leadTicks, firstPenStartTicks) {
-  return Math.ceil(Math.max(0, leadTicks - firstPenStartTicks) / TICKS_PER_FRAME) * TICKS_PER_FRAME;
-}
 
 /** @param {string} file */
 const sha256File = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -346,264 +326,24 @@ export async function produce(input) {
   });
   if (!words.ok) return stop('words', null, words.errors);
 
-  // Decision 0047: each scene's cue and each object's word, proposed from the
-  // narration before anything is set. A value in the plan is used as written.
+  // Decision 0047 / 0069: propose, set cues and object words, then fit each
+  // scene into its narration window. Shared with the studio time-to-narration route.
   const proposalPath = join(outDir, 'proposal.json');
-  const proposal = await run('propose', null, () => {
-    const r = proposeTimings({
-      plan,
-      words: session.project?.narration?.words ?? [],
-      scenes: plan.scenes.map((s) => {
-        const entry = session.project?.scenes.find((e) => e.scene.id === sceneIdOf(s.id));
-        return { id: s.id, layers: entry ? layersInDrawOrder(entry.scene) : [] };
-      }),
-      wordsSha256: words.value.sha256,
-      narrationTicks: session.project?.narration?.durationTicks ?? null,
-    });
-    if (!r.ok) return { ok: false, errors: r.errors };
-    const text = `${JSON.stringify(r.proposal, null, 2)}\n`;
-    writeFileSync(proposalPath, text);
-    input.onProposal?.(r.proposal);
-    const objects = r.proposal.scenes.flatMap((s) => s.objects);
-    return {
-      ok: true,
-      value: r.proposal,
-      detail: {
-        sha256: sha256Text(text),
-        cuesByRule: r.proposal.scenes.filter((s) => s.cue.set === 'rule').length,
-        objectsByRule: objects.filter((o) => o.set === 'rule').length,
-        objectsInPlan: objects.filter((o) => o.set === 'plan').length,
-      },
-    };
+  const timed = await applyTimeToNarration(session, {
+    plan,
+    wordsSha256: words.value.sha256,
+    sceneWipeNames,
+    projectDir,
+    runStep: run,
+    onProposal: (proposalDoc) => {
+      const text = `${JSON.stringify(proposalDoc, null, 2)}\n`;
+      writeFileSync(proposalPath, text);
+      input.onProposal?.(proposalDoc);
+      return { detail: { sha256: sha256Text(text) } };
+    },
   });
-  if (!proposal.ok) return stop('propose', null, proposal.errors);
-  const proposedScenes = proposal.value.scenes;
-
-  // Scene cues, in plan order.
-  const cues = await run('cues', null, () => {
-    /** @type {Array<{ scene: string, cueTicks: number, cueFrame: number, set: string, step: string, setByHand: boolean }>} */
-    const set = [];
-    for (const p of proposedScenes) {
-      const r = session.setSceneCue(sceneIdOf(p.id), p.cue.ticks);
-      if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${p.id}: ${e.message}` })) };
-      set.push({ scene: p.id, cueTicks: p.cue.ticks, cueFrame: p.cue.frame, set: p.cue.set, step: p.cue.step, setByHand: p.cue.setByHand });
-    }
-    return { ok: true, value: set, detail: set };
-  });
-  if (!cues.ok) return stop('cues', null, cues.errors);
-
-  // Object reveals and anchors, by layer name: the plan's objects in the plan's
-  // order (as before decision 0047), then the scene's other layers in draw
-  // order. Each takes the plan's word when it gives one, else the proposal's.
-  const objects = await run('objects', null, () => {
-    /** @type {Array<{ scene: string, layer: string, reveal?: string, word?: number, wordSet?: 'rule' | 'plan', character?: boolean }>} */
-    const applied = [];
-    for (const s of plan.scenes) {
-      const entry = session.project?.scenes.find((e) => e.scene.id === sceneIdOf(s.id));
-      if (!entry) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${s.id} is not in the project.` }] };
-      const proposed = new Map((proposedScenes.find((p) => p.id === s.id)?.objects ?? []).map((o) => [o.layer, o]));
-      const planned = s.objects ?? {};
-      for (const [name, settings] of Object.entries(planned)) {
-        if (!entry.scene.layers.some((l) => l.name === name)) {
-          return { ok: false, errors: [{ code: 'object.unknown-layer', path: `/scenes/${s.id}/objects/${name}`, message: `Scene ${s.id} has no layer named "${name}". Its layers are: ${entry.scene.layers.map((l) => l.name).join(', ')}.` }] };
-        }
-      }
-      const names = [
-        ...Object.keys(planned),
-        ...layersInDrawOrder(entry.scene).map((l) => l.name).filter((n) => !Object.hasOwn(planned, n)),
-      ];
-      for (const name of names) {
-        const layer = /** @type {{ id: string }} */ (entry.scene.layers.find((l) => l.name === name));
-        const settings = planned[name] ?? {};
-        const hasStrokes = entry.scene.paths.some((path) => path.layerId === layer.id);
-        // A pathless layer is already draw by default. Setting draw again is
-        // refused, and decision 0064 leaves it on the scene wipe instead.
-        if (settings.reveal && !(settings.reveal.mode === 'draw' && !hasStrokes)) {
-          const r = session.setObjectReveal(entry.scene.id, layer.id, settings.reveal);
-          if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}": ${e.message}` })) };
-        }
-        const word = proposed.get(name);
-        if (word && word.word !== null) {
-          const r = session.setObjectAnchor(entry.scene.id, layer.id, word.word);
-          if (!r.ok) return { ok: false, errors: r.errors.map((e) => ({ ...e, message: `Scene ${s.id} "${name}" (word ${word.word}, set by the ${word.set}): ${e.message}` })) };
-        }
-        applied.push({
-          scene: s.id,
-          layer: name,
-          ...(settings.reveal ? { reveal: settings.reveal.mode } : {}),
-          ...(word && word.word !== null ? { word: word.word, wordSet: word.set } : {}),
-          ...(settings.character ? { character: true } : {}),
-        });
-      }
-    }
-    return { ok: true, value: applied, detail: { objects: applied.length, anchored: applied.filter((a) => a.word !== undefined).length } };
-  });
-  if (!objects.ok) return stop('objects', null, objects.errors);
-
-  const firstSave = await run('save', null, () => {
-    const r = session.save(projectDir);
-    return r.ok ? { ok: true, value: null } : { ok: false, errors: r.errors };
-  });
-  if (!firstSave.ok) return stop('save', null, firstSave.errors);
-
-  // The paced fit, scene by scene, into the narration window (decisions 0047 and 0069).
-  // Each window runs from this scene's cue to the next cue, so the first scene's
-  // window is 21 frames shorter and the last scene's 21 frames longer than when
-  // a later scene started on its word. Decision 0064: do not add an in-scene wipe
-  // to buy time. A scene that cannot finish its pen draws and still hold for the
-  // scene wipe stops by name.
-  const narrationTicks = session.project?.narration?.durationTicks ?? 0;
-  for (let i = 0; i < cues.value.length; i++) {
-    const cue = cues.value[i];
-    const proposed = proposedScenes[i];
-    const end = i + 1 < cues.value.length ? cues.value[i + 1].cueTicks : narrationTicks;
-    const windowTicks = end - cue.cueTicks;
-    const fitted = await run('fit', cue.scene, () => {
-      const sceneId = sceneIdOf(cue.scene);
-      const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
-      const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
-      // Decision 0069: fit a rule-cued scene with its cue on the opening word, using
-      // the window the earlier cue gives it. The cue then moves back by the lead, so
-      // the one pen delay lands the first stroke on the word. No second delay is added.
-      const ruled = proposed?.cue.step === 'lead';
-      if (ruled) {
-        const atWord = session.setSceneCue(sceneId, cue.cueTicks + CUE_LEAD_TICKS);
-        if (!atWord.ok) {
-          return {
-            ok: false,
-            errors: atWord.errors.map((error) => ({
-              ...error,
-              message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
-            })),
-          };
-        }
-      }
-      const restoreCue = () => {
-        if (ruled) session.setSceneCue(sceneId, cue.cueTicks);
-      };
-      // Decision 0067: a scene the fit would refuse as too dense finishes by tracing its longest
-      // contours, faster. A scene that fits is fitted as before, and no in-scene wipe is added.
-      const r = session.fitSceneDrawWindow(sceneId, windowTicks, {
-        mode: 'paced',
-        finishDense: { leadTicks: lead, tailTicks: tail },
-      });
-      if (!r.ok) {
-        restoreCue();
-        return {
-          ok: false,
-          errors: r.errors.map((error) => ({
-            ...error,
-            message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
-          })),
-        };
-      }
-      const entry = session.project?.scenes.find((scene) => scene.scene.id === sceneId);
-      if (!entry) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${cue.scene} is not in the project.` }] };
-      const pen = penStrokes(entry.timeline);
-      let delay = 0;
-      if (pen.length > 0 && lead > 0) {
-        const first = Math.min(...pen.map((stroke) => stroke.startTicks));
-        delay = penDelayTicks(lead, first);
-      }
-      if (pen.length > 0) {
-        const last = Math.max(...pen.map((stroke) => stroke.endTicks)) + delay;
-        if (last > windowTicks - tail) {
-          restoreCue();
-          const why = tail > 0
-            ? `cannot finish its pen draws and still leave a 15-frame hold before the wipe`
-            : `cannot keep the pen off during the scene wipe and still finish its draws`;
-          return {
-            ok: false,
-            errors: [{
-              code: 'hold.too-short',
-              message: `Scene ${cue.scene} ${why}. No layer was wiped inside the scene.`,
-            }],
-          };
-        }
-      }
-      if (delay > 0) {
-        const delayed = session.delayScenePlayback(sceneId, delay, windowTicks);
-        if (!delayed.ok) {
-          restoreCue();
-          return {
-            ok: false,
-            errors: delayed.errors.map((error) => ({
-              ...error,
-              message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
-            })),
-          };
-        }
-      }
-      if (ruled) {
-        const back = session.setSceneCue(sceneId, cue.cueTicks);
-        if (!back.ok) {
-          return {
-            ok: false,
-            errors: back.errors.map((error) => ({
-              ...error,
-              message: `Scene ${cue.scene}: ${error.message} No layer was wiped inside the scene.`,
-            })),
-          };
-        }
-      }
-      /** @type {string[]} */
-      const heldUntilWord = [];
-      if (ruled) {
-        const names = sceneWipeNames.get(cue.scene) ?? [];
-        const current = session.project?.scenes.find((scene) => scene.scene.id === sceneId);
-        if (!current) return { ok: false, errors: [{ code: 'scene.missing', message: `Scene ${cue.scene} is not in the project.` }] };
-        for (const name of names) {
-          const layer = current.scene.layers.find((item) => item.name === name);
-          if (!layer) {
-            return {
-              ok: false,
-              errors: [{
-                code: 'object.unknown-layer',
-                message: `Scene ${cue.scene} has no scene-wipe layer named "${name}". No layer was wiped inside the scene.`,
-              }],
-            };
-          }
-          const held = session.setObjectVisibleFrom(sceneId, layer.id, CUE_LEAD_TICKS);
-          if (!held.ok) {
-            return {
-              ok: false,
-              errors: held.errors.map((error) => ({
-                ...error,
-                message: `Scene ${cue.scene} "${name}": ${error.message} No wipe, fade or pop was added.`,
-              })),
-            };
-          }
-          heldUntilWord.push(name);
-        }
-      }
-      const saved = session.save(projectDir);
-      if (!saved.ok) return { ok: false, errors: saved.errors };
-      const fit = /** @type {{ waits?: unknown[], pauses?: unknown[], dense?: { contoursOffPen: number, contoursOnPen: number, lineShareTraced: number, ceilingPxPerSecond: number } }} */ (r);
-      return {
-        ok: true,
-        value: null,
-        detail: {
-          cueTicks: cue.cueTicks,
-          cueFrame: cue.cueFrame,
-          cueStep: proposed?.cue.step ?? cue.step,
-          windowTicks,
-          waits: fit.waits?.length ?? 0,
-          pauses: fit.pauses?.length ?? 0,
-          holdTicks: tail,
-          penLeadTicks: delay,
-          heldUntilWord,
-          ...(fit.dense ? {
-            dense: {
-              contoursOffPen: fit.dense.contoursOffPen,
-              contoursOnPen: fit.dense.contoursOnPen,
-              lineShareTraced: Math.round(fit.dense.lineShareTraced * 1000) / 1000,
-              ceilingPxPerSecond: fit.dense.ceilingPxPerSecond,
-            },
-          } : {}),
-        },
-      };
-    });
-    if (!fitted.ok) return stop('fit', cue.scene, fitted.errors, { projectDir });
+  if (!timed.ok) {
+    return stop(timed.stoppedAt.step, timed.stoppedAt.scene, timed.errors, { projectDir });
   }
 
   // Freeze and export.

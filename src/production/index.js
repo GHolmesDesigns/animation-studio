@@ -6,6 +6,9 @@ export { PEN_CANNOT_DRAW, approveLayerPaths, proposeApproveAndAssembleScene } fr
 export { isMarker, matchPhrase, normaliseWord, PHRASE_MIN_WORDS, phraseTokens, spokenWords } from './phrase.js';
 export { CUE_LEAD_FRAMES, formatProposal, layersInDrawOrder, PROPOSAL_SCHEMA_VERSION, proposeTimings } from './propose.js';
 export {
+  applyTimeToNarration, discoverWipeLayerNames, penDelayTicks,
+} from './time-to-narration.js';
+export {
   applyDensityWipes, combinations, DEFAULT_DENSITY_WIPE, DENSITY_WIPE_CANDIDATE_LIMIT,
   densityWipeCandidates, drawNumberOf, lineLeftOnPen, proposeDensityWipes,
 } from './propose-density-wipes.js';
