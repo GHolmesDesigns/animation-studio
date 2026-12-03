@@ -1216,6 +1216,7 @@ select:focus-visible {
 
 .compose-preview-stage {
   position: relative;
+  touch-action: none;
 }
 
 .compose-selection-overlay {

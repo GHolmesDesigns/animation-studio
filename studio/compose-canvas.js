@@ -171,11 +171,14 @@ export function composePickLayerAtPoint(layers, x, y) {
 
 /**
  * Map a pointer on the fitted preview PNG back to project canvas coordinates.
+ * Pass allowOutside during an active handle drag so scale/rotate can continue
+ * when the pointer leaves the image (full-bleed layers need outward drags).
  * @param {ComposePreviewImage} image
  * @param {{ clientX: number, clientY: number }} event
  * @param {ComposeCanvasSize} canvas
+ * @param {{ allowOutside?: boolean }} [options]
  */
-export function composeProjectPointFromPreview(image, event, canvas) {
+export function composeProjectPointFromPreview(image, event, canvas, options = {}) {
   if (canvas.width <= 0 || canvas.height <= 0) {
     return { ok: /** @type {const} */ (false), reason: 'no-canvas' };
   }
@@ -189,8 +192,10 @@ export function composeProjectPointFromPreview(image, event, canvas) {
   const rect = image.getBoundingClientRect();
   const localX = event.clientX - rect.left;
   const localY = event.clientY - rect.top;
-  if (localX < 0 || localY < 0 || localX > clientWidth || localY > clientHeight) {
-    return { ok: /** @type {const} */ (false), reason: 'outside' };
+  if (options.allowOutside !== true) {
+    if (localX < 0 || localY < 0 || localX > clientWidth || localY > clientHeight) {
+      return { ok: /** @type {const} */ (false), reason: 'outside' };
+    }
   }
   const nx = (localX / clientWidth) * naturalWidth;
   const ny = (localY / clientHeight) * naturalHeight;
@@ -446,6 +451,20 @@ function withinRadius(x, y, point, radius) {
 }
 
 /**
+ * Project-space hit radius that keeps roughly COMPOSE_HANDLE_HIT_PX CSS pixels
+ * under the pointer when the still is scaled down in the layout.
+ * @param {ComposePreviewImage | null | undefined} image
+ * @param {ComposeCanvasSize} canvas
+ * @param {number} [cssRadius]
+ */
+export function composeHandleHitRadiusProject(image, canvas, cssRadius = COMPOSE_HANDLE_HIT_PX) {
+  if (!image || canvas.width <= 0 || image.clientWidth <= 0) return cssRadius;
+  const scale = canvas.width / image.clientWidth;
+  if (!Number.isFinite(scale) || scale <= 0) return cssRadius;
+  return Math.max(cssRadius, cssRadius * scale);
+}
+
+/**
  * Pick a handle under a project-space point. Locked frames have no handles.
  * @param {ComposeSelectionFrame | null | undefined} frame
  * @param {number} x
@@ -655,6 +674,9 @@ export function renderComposeSelectionOverlay(overlay, image, canvas, frame) {
 /**
  * Bind pointer handlers on the Compose still. Refreshes the still through the
  * caller after a successful translate or scale/rotate write.
+ * Pointer events bind to `pointerTarget` when provided (the preview stage) so
+ * rotation handles that sit above the image still receive hits; coordinates
+ * always map through `image`.
  * @param {ComposePreviewImage | null | undefined} image
  * @param {{
  *   project: Record<string, any> | null | undefined,
@@ -662,7 +684,12 @@ export function renderComposeSelectionOverlay(overlay, image, canvas, frame) {
  *   saveInFlight?: () => boolean,
  *   getSelectedLayerId?: () => string | null | undefined,
  *   overlay?: any,
- *   host?: { addEventListener?: (type: string, fn: (event: any) => void) => void },
+ *   pointerTarget?: {
+ *     addEventListener: (type: string, fn: (event: any) => void, options?: any) => void,
+ *     setPointerCapture?: (id: number) => void,
+ *     releasePointerCapture?: (id: number) => void,
+ *   },
+ *   host?: { addEventListener?: (type: string, fn: (event: any) => void, options?: any) => void },
  *   onSelect?: (layerId: string) => void,
  *   onTranslate?: (layerId: string, offsetX: number, offsetY: number) => void | Promise<void>,
  *   onScaleRotate?: (layerId: string, scaleX: number, scaleY: number, rotationDeg: number) => void | Promise<void>,
@@ -674,6 +701,22 @@ export function bindComposeCanvasPointer(image, handlers) {
       syncOverlay() {},
       cancelDrag() { return false; },
     };
+  }
+  const pointerTarget = handlers.pointerTarget ?? image;
+
+  /**
+   * setPointerCapture/releasePointerCapture throw when the pointer id was not
+   * captured (common with synthetic events in tests and some browsers).
+   * @param {'set' | 'release'} kind
+   * @param {number} pointerId
+   */
+  function safePointerCapture(kind, pointerId) {
+    try {
+      if (kind === 'set') pointerTarget.setPointerCapture?.(pointerId);
+      else pointerTarget.releasePointerCapture?.(pointerId);
+    } catch {
+      // Ignore NotFoundError / InvalidStateError from an unmatched capture.
+    }
   }
 
   /**
@@ -722,11 +765,12 @@ export function bindComposeCanvasPointer(image, handlers) {
 
   /**
    * @param {{ clientX: number, clientY: number }} event
+   * @param {{ allowOutside?: boolean }} [options]
    */
-  function projectPoint(event) {
+  function projectPoint(event, options = {}) {
     const scene = composeSceneRow(handlers.project, handlers.sceneId);
     const canvas = composeSceneCanvasSize(scene);
-    return composeProjectPointFromPreview(image, event, canvas);
+    return composeProjectPointFromPreview(image, event, canvas, options);
   }
 
   function currentSceneLayers() {
@@ -765,18 +809,29 @@ export function bindComposeCanvasPointer(image, handlers) {
     return true;
   }
 
-  image.addEventListener('pointerdown', (event) => {
+  pointerTarget.addEventListener('pointerdown', (event) => {
     if (handlers.saveInFlight?.() === true) return;
     if (event.button !== 0) return;
-    const { layers } = currentSceneLayers();
-    const mapped = projectPoint(event);
-    if (!mapped.ok) return;
-
+    const { canvas, layers } = currentSceneLayers();
+    // Handle hit-testing allows outside: the rotation handle sits above the box
+    // and outward scale drags leave the image.
+    const mappedForHandles = projectPoint(event, { allowOutside: true });
     const selectedId = handlers.getSelectedLayerId?.() ?? null;
     const selected = composeHitLayerById(layers, selectedId);
-    const selectedFrame = composeSelectionFrame(selected);
-    const handle = composePickHandleAtPoint(selectedFrame, mapped.x, mapped.y);
-    if (handle && selectedFrame && selected) {
+    const selectedFrame = mappedForHandles.ok
+      ? composeSelectionFrame(selected)
+      : null;
+    const handleRadius = composeHandleHitRadiusProject(image, canvas);
+    const handle = selectedFrame
+      ? composePickHandleAtPoint(
+        selectedFrame,
+        mappedForHandles.x,
+        mappedForHandles.y,
+        handleRadius,
+      )
+      : null;
+    if (handle && selectedFrame && selected && mappedForHandles.ok) {
+      const mapped = mappedForHandles;
       if (handle.kind === 'scale') {
         drag = {
           kind: 'scale',
@@ -810,11 +865,13 @@ export function bindComposeCanvasPointer(image, handlers) {
           preview: null,
         };
       }
-      image.setPointerCapture?.(event.pointerId);
+      safePointerCapture('set', event.pointerId);
       event.preventDefault();
       return;
     }
 
+    const mapped = projectPoint(event);
+    if (!mapped.ok) return;
     const layerId = composePickLayerAtPoint(layers, mapped.x, mapped.y);
     if (!layerId) return;
     const layer = composeHitLayerById(layers, layerId);
@@ -832,15 +889,16 @@ export function bindComposeCanvasPointer(image, handlers) {
       pointerId: event.pointerId,
       cancelled: false,
     };
-    image.setPointerCapture?.(event.pointerId);
+    safePointerCapture('set', event.pointerId);
     event.preventDefault();
     // Selection changed — draw handles for the new layer.
     queueMicrotask(() => syncOverlay(null));
   });
 
-  image.addEventListener('pointermove', (event) => {
+  pointerTarget.addEventListener('pointermove', (event) => {
     if (!drag || drag.pointerId !== event.pointerId || drag.cancelled) return;
-    const mapped = projectPoint(event);
+    const handleDrag = drag.kind === 'scale' || drag.kind === 'rotate';
+    const mapped = projectPoint(event, { allowOutside: handleDrag });
     if (!mapped.ok) return;
 
     if (drag.kind === 'translate') {
@@ -900,7 +958,7 @@ export function bindComposeCanvasPointer(image, handlers) {
     if (!drag || drag.pointerId !== event.pointerId) return;
     const current = drag;
     drag = null;
-    image.releasePointerCapture?.(event.pointerId);
+    safePointerCapture('release', event.pointerId);
     if (current.cancelled) {
       syncOverlay(null);
       return;
@@ -932,61 +990,63 @@ export function bindComposeCanvasPointer(image, handlers) {
       return;
     }
 
-    const mapped = projectPoint(event);
-    if (!mapped.ok) {
-      syncOverlay(null);
-      return;
-    }
+    if (current.kind === 'scale' || current.kind === 'rotate') {
+      const handleMapped = projectPoint(event, { allowOutside: true });
+      if (!handleMapped.ok) {
+        syncOverlay(null);
+        return;
+      }
+      if (current.kind === 'scale') {
+        const free = event.shiftKey === true || current.free;
+        const next = composeScaleAfterCornerDrag(
+          {
+            scaleX: current.scaleX,
+            scaleY: current.scaleY,
+            centre: current.centre,
+            startPointer: { x: current.startX, y: current.startY },
+            matrix: current.matrix,
+          },
+          { x: handleMapped.x, y: handleMapped.y },
+          { free },
+        );
+        syncOverlay(null);
+        if (next.write !== true) return;
+        void handlers.onScaleRotate?.(
+          current.layerId,
+          next.scaleX,
+          next.scaleY,
+          current.rotationDeg,
+        );
+        return;
+      }
 
-    if (current.kind === 'scale') {
-      const free = event.shiftKey === true || current.free;
-      const next = composeScaleAfterCornerDrag(
+      const snap = event.shiftKey === true || current.snap;
+      const next = composeRotationAfterDrag(
         {
-          scaleX: current.scaleX,
-          scaleY: current.scaleY,
+          rotationDeg: current.rotationDeg,
           centre: current.centre,
           startPointer: { x: current.startX, y: current.startY },
-          matrix: current.matrix,
         },
-        { x: mapped.x, y: mapped.y },
-        { free },
+        { x: handleMapped.x, y: handleMapped.y },
+        { snap },
       );
       syncOverlay(null);
       if (next.write !== true) return;
       void handlers.onScaleRotate?.(
         current.layerId,
-        next.scaleX,
-        next.scaleY,
-        current.rotationDeg,
+        current.scaleX,
+        current.scaleY,
+        next.rotationDeg,
       );
       return;
     }
-
-    const snap = event.shiftKey === true || current.snap;
-    const next = composeRotationAfterDrag(
-      {
-        rotationDeg: current.rotationDeg,
-        centre: current.centre,
-        startPointer: { x: current.startX, y: current.startY },
-      },
-      { x: mapped.x, y: mapped.y },
-      { snap },
-    );
-    syncOverlay(null);
-    if (next.write !== true) return;
-    void handlers.onScaleRotate?.(
-      current.layerId,
-      current.scaleX,
-      current.scaleY,
-      next.rotationDeg,
-    );
   }
 
-  image.addEventListener('pointerup', finishDrag);
-  image.addEventListener('pointercancel', (event) => {
+  pointerTarget.addEventListener('pointerup', finishDrag);
+  pointerTarget.addEventListener('pointercancel', (event) => {
     if (!drag || drag.pointerId !== event.pointerId) return;
     drag = null;
-    image.releasePointerCapture?.(event.pointerId);
+    safePointerCapture('release', event.pointerId);
     syncOverlay(null);
   });
 
@@ -997,7 +1057,7 @@ export function bindComposeCanvasPointer(image, handlers) {
     drag.cancelled = true;
     const pointerId = drag.pointerId;
     drag = null;
-    image.releasePointerCapture?.(pointerId);
+    safePointerCapture('release', pointerId);
     syncOverlay(null);
     event.preventDefault?.();
     event.stopImmediatePropagation?.();

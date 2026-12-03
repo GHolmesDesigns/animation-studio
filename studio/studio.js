@@ -228,6 +228,7 @@ const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
   document.getElementById('compose-preview-frame')
 );
 const composeSelectionOverlay = document.getElementById('compose-selection-overlay');
+const composePreviewStage = composePreviewFrame?.parentElement ?? null;
 const composePreviewStatus = document.getElementById('compose-preview-status');
 const composeLayerList = document.getElementById('compose-layer-list');
 const composeLayerEmpty = document.getElementById('compose-layer-empty');
@@ -2510,6 +2511,7 @@ if (composePreviewFrame) {
       return selectedComposeLayerId;
     },
     overlay: composeSelectionOverlay,
+    pointerTarget: composePreviewStage ?? composePreviewFrame,
     host: document,
     saveInFlight() {
       return composeLayerSaveInFlight;

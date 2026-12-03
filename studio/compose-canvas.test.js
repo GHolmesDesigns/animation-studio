@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   bindComposeCanvasPointer,
+  composeHandleHitRadiusProject,
   composeHitLayersFromScene,
   composeMatrixFromScaleRotate,
   composePickHandleAtPoint,
@@ -379,6 +380,44 @@ test('project summary exposes canvas and layer bounds for hit testing', () => {
   if (mapped.ok) {
     assert.equal(mapped.x, 160);
     assert.equal(mapped.y, 90);
+  }
+});
+
+test('handle hit radius grows when the still is displayed small', () => {
+  const radius = composeHandleHitRadiusProject(
+    {
+      naturalWidth: 320,
+      naturalHeight: 180,
+      clientWidth: 32,
+      clientHeight: 18,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 32, height: 18 }),
+    },
+    { width: 320, height: 180 },
+  );
+  assert.equal(radius, 100);
+});
+
+test('handle drags map pointers outside the preview image', () => {
+  const image = {
+    naturalWidth: 320,
+    naturalHeight: 180,
+    clientWidth: 320,
+    clientHeight: 180,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 180 }),
+  };
+  const canvas = { width: 320, height: 180 };
+  const clipped = composeProjectPointFromPreview(image, { clientX: 400, clientY: 90 }, canvas);
+  assert.equal(clipped.ok, false);
+  const extended = composeProjectPointFromPreview(
+    image,
+    { clientX: 400, clientY: 90 },
+    canvas,
+    { allowOutside: true },
+  );
+  assert.equal(extended.ok, true);
+  if (extended.ok) {
+    assert.equal(extended.x, 400);
+    assert.equal(extended.y, 90);
   }
 });
 
