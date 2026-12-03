@@ -3,8 +3,14 @@
 // Local studio page: open, preview and export pilot projects (decision 0013).
 import { createStudioServer } from '../src/studio/http.js';
 import { DEFAULT_PORT, DEFAULT_PROJECTS_DIR } from '../src/studio/config.js';
+import { TICKS_PER_SECOND } from '../src/scene/timeline.js';
 
-const studio = createStudioServer();
+// History age is integer ticks supplied here. src/studio/history.js does not read the clock.
+const studio = createStudioServer({
+  nowTicks() {
+    return Math.trunc(Date.now() / 1000) * TICKS_PER_SECOND;
+  },
+});
 
 try {
   const { host, port } = await studio.listen();

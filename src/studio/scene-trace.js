@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { proposeApproveAndAssembleScene } from '../production/trace-scene-paths.js';
 import { ProjectSession } from '../project/index.js';
 import { resolveProjectPath, studioError } from './paths.js';
-import { clearStudioProjectCache, studioProjectSummary } from './projects.js';
+import { snapshotStudioTree } from './history.js';
+import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -139,6 +140,7 @@ export function mergeTracedScene(original, assembled, tracedLayerIds) {
  * @param {{
  *   signal?: AbortSignal | null,
  *   onProgress?: (event: TraceProgressEvent) => void,
+ *   nowTicks?: number,
  * }} [options]
  * @returns {Promise<{
  *   ok: true,
@@ -266,6 +268,7 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
           unchanged: true,
         };
       }
+      const wipeBefore = snapshotStudioTree(resolved.directory);
       const wipeApproved = session.revise(
         entry.scene.id,
         entry.scene,
@@ -277,7 +280,10 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
           errors: wipeApproved.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)),
         };
       }
-      const wipeSaved = session.save(resolved.directory);
+      const wipeSaved = saveStudioSession(session, resolved.directory, wipeBefore, {
+        label: `Trace scene ${entry.scene.name}`,
+        nowTicks: options.nowTicks,
+      });
       if (!wipeSaved.ok) {
         return {
           ok: false,
@@ -305,6 +311,7 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
 
     const merged = mergeTracedScene(entry.scene, traced.scene, tracedIds);
     const priorRevision = entry.approval.status === 'approved' ? entry.approval.revision : 0;
+    const traceBefore = snapshotStudioTree(resolved.directory);
     const revised = session.revise(
       entry.scene.id,
       merged,
@@ -316,7 +323,10 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
         errors: revised.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)),
       };
     }
-    const saved = session.save(resolved.directory);
+    const saved = saveStudioSession(session, resolved.directory, traceBefore, {
+      label: `Trace scene ${entry.scene.name}`,
+      nowTicks: options.nowTicks,
+    });
     if (!saved.ok) {
       return {
         ok: false,

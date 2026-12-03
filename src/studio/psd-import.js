@@ -457,8 +457,9 @@ function readCrop(layer, canvasW, canvasH) {
  * @param {string} projectsDir
  * @param {string} projectId
  * @param {{ sceneId: string, uploadId: string, group: string }} body
+ * @param {{ label?: string, nowTicks?: number }} [options]
  */
-export function importStudioPsdScene(projectsDir, projectId, body) {
+export function importStudioPsdScene(projectsDir, projectId, body, options = {}) {
   const staging = mkdtempSync(join(tmpdir(), 'studio-psd-scene-'));
   try {
     return applyStudioProjectEdit(projectsDir, projectId, (session) => {
@@ -651,6 +652,9 @@ export function importStudioPsdScene(projectsDir, projectId, body) {
         };
       }
       return session.revise(entry.scene.id, imported.scene);
+    }, {
+      label: options.label ?? `Import PSD group ${body.group}`,
+      nowTicks: options.nowTicks,
     });
   } finally {
     rmSync(staging, { recursive: true, force: true });

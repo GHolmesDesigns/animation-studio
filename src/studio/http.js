@@ -8,9 +8,11 @@ import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
+import { readStudioHistory, redoStudioEdit, undoStudioEdit } from './history.js';
 import { importStudioPsdScene, storeStudioPsd } from './psd-import.js';
 import {
-  applyStudioProjectEdit, createStudioProject, listStudioProjects, openStudioProject,
+  applyStudioProjectEdit, clearStudioProjectCache, createStudioProject, listStudioProjects,
+  openStudioProject,
 } from './projects.js';
 import { traceStudioScene } from './scene-trace.js';
 import {
@@ -29,7 +31,7 @@ import {
 } from './narration.js';
 import { postStudioTimeToNarration } from './time-to-narration.js';
 import { encodeStudioPreviewFrame } from './preview.js';
-import { resolvePathUnderRoot, studioError } from './paths.js';
+import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
   decodePathSegment,
   parseExportBody,
@@ -186,6 +188,77 @@ function revealFolder(folderPath) {
 }
 
 /**
+ * @param {{ scenes?: ReadonlyArray<{ id: string, name?: string, layers?: ReadonlyArray<{ id: string, name?: string }> }> } | null} summary
+ * @param {string} sceneId
+ */
+function namedScene(summary, sceneId) {
+  const scene = summary?.scenes?.find((item) => item.id === sceneId);
+  return scene?.name || sceneId;
+}
+
+/**
+ * @param {{ scenes?: ReadonlyArray<{ id: string, layers?: ReadonlyArray<{ id: string, name?: string }> }> } | null} summary
+ * @param {string} sceneId
+ * @param {string} layerId
+ */
+function namedLayer(summary, sceneId, layerId) {
+  const scene = summary?.scenes?.find((item) => item.id === sceneId);
+  const layer = scene?.layers?.find((item) => item.id === layerId);
+  return layer?.name || layerId;
+}
+
+/**
+ * @param {import('./validate.js').TimingRequest} request
+ * @param {Parameters<typeof namedScene>[0]} summary
+ */
+function timingLabel(request, summary) {
+  if (request.action === 'scene-cue') return `Cue scene ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'scene-hold') return `Hold scene ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'object-cue') {
+    return `Cue layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+  }
+  if (request.action === 'object-duration') {
+    return `Set draw time for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+  }
+  const layer = namedLayer(summary, request.body.sceneId, request.body.layerId);
+  return request.body.wordIndex === null ? `Clear anchor for ${layer}` : `Anchor ${layer}`;
+}
+
+/**
+ * @param {import('./validate.js').LayerRequest} request
+ * @param {Parameters<typeof namedScene>[0]} summary
+ */
+function layerWriteLabel(request, summary) {
+  if (request.action === 'stack-order') return `Reorder layers in ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'layer-hidden') {
+    const name = namedLayer(summary, request.body.sceneId, request.body.layerId);
+    return request.body.hidden ? `Hide layer ${name}` : `Show layer ${name}`;
+  }
+  if (request.action === 'layer-lock') {
+    const name = namedLayer(summary, request.body.sceneId, request.body.layerId);
+    return request.body.locked ? `Lock layer ${name}` : `Unlock layer ${name}`;
+  }
+  return `Move layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+}
+
+/**
+ * @param {import('./validate.js').SceneRequest} request
+ * @param {Parameters<typeof namedScene>[0] & { sceneCount?: number } | null} summary
+ */
+function sceneWriteLabel(request, summary) {
+  if (request.action === 'scene-add') {
+    const requested = request.body.name;
+    const name = typeof requested === 'string' && requested.trim() !== ''
+      ? requested.trim()
+      : `Scene ${(summary?.sceneCount ?? 0) + 1}`;
+    return `Add scene ${name}`;
+  }
+  if (request.action === 'scene-duplicate') return `Duplicate scene ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'scene-delete') return `Delete scene ${namedScene(summary, request.body.sceneId)}`;
+  return 'Reorder scenes';
+}
+
+/**
  * @param {{
  *   port?: number,
  *   host?: string,
@@ -199,10 +272,17 @@ function revealFolder(folderPath) {
  *     env?: NodeJS.ProcessEnv,
  *     runFilter?: import('./narration.js').SpeechOptions['runFilter'],
  *   },
+ *   nowTicks?: () => number,
  * }} [options]
  */
 export function createStudioServer(options = {}) {
   const config = resolveStudioConfig(options);
+  const readTicks = typeof options.nowTicks === 'function' ? options.nowTicks : () => 0;
+  const studioTicks = () => {
+    const value = readTicks();
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return 0;
+    return value;
+  };
   const exportOptions = options.exportOptions ?? {};
   const narrationUploadBytes = options.narrationUploadBytes ?? NARRATION_UPLOAD_BYTES;
   const speech = {
@@ -233,7 +313,7 @@ export function createStudioServer(options = {}) {
 
       if (pathname === '/api/projects') {
         if (method === 'GET') {
-          const listed = listStudioProjects(config.projectsDir);
+          const listed = listStudioProjects(config.projectsDir, { nowTicks: studioTicks() });
           if (!listed.ok) {
             sendErrors(res, 500, listed.errors);
             return;
@@ -469,7 +549,13 @@ export function createStudioServer(options = {}) {
           sendErrors(res, 400, parsed.errors);
           return;
         }
-        const result = importStudioPsdScene(config.projectsDir, decoded.value, parsed.body);
+        const now = studioTicks();
+        const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
+        const sceneName = named.ok ? namedScene(named.summary, parsed.body.sceneId) : parsed.body.sceneId;
+        const result = importStudioPsdScene(config.projectsDir, decoded.value, parsed.body, {
+          label: `Import PSD into ${sceneName}`,
+          nowTicks: now,
+        });
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'
             || e.code === 'projects.missing');
@@ -520,6 +606,7 @@ export function createStudioServer(options = {}) {
         try {
           const result = await traceStudioScene(config.projectsDir, decoded.value, parsed.body, {
             signal: ac.signal,
+            nowTicks: studioTicks(),
             onProgress: (progress) => {
               writeEvent(progress);
             },
@@ -584,6 +671,8 @@ export function createStudioServer(options = {}) {
           return;
         }
         const request = parsed.request;
+        const now = studioTicks();
+        const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
         const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
           if (request.action === 'scene-add') {
             return session.addBlankScene(request.body.name === undefined ? {} : { name: request.body.name });
@@ -598,6 +687,9 @@ export function createStudioServer(options = {}) {
             return session.deleteScene(request.body.sceneId);
           }
           return session.reorderScenes(request.body.sceneIds);
+        }, {
+          label: sceneWriteLabel(request, named.ok ? named.summary : null),
+          nowTicks: now,
         });
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'
@@ -636,6 +728,8 @@ export function createStudioServer(options = {}) {
           return;
         }
         const request = parsed.request;
+        const now = studioTicks();
+        const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
         const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
           if (request.action === 'scene-cue') return session.setSceneCue(request.body.sceneId, request.body.cueTicks);
           if (request.action === 'scene-hold') return session.setSceneHold(request.body.sceneId, request.body.holdTicks);
@@ -650,6 +744,9 @@ export function createStudioServer(options = {}) {
             );
           }
           return session.setObjectAnchor(request.body.sceneId, request.body.layerId, request.body.wordIndex);
+        }, {
+          label: timingLabel(request, named.ok ? named.summary : null),
+          nowTicks: now,
         });
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'
@@ -688,6 +785,8 @@ export function createStudioServer(options = {}) {
           return;
         }
         const request = parsed.request;
+        const now = studioTicks();
+        const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
         const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
           if (request.action === 'stack-order') {
             return session.setSceneLayerStack(request.body.sceneId, request.body.layerIds);
@@ -704,6 +803,9 @@ export function createStudioServer(options = {}) {
             request.body.offsetX,
             request.body.offsetY,
           );
+        }, {
+          label: layerWriteLabel(request, named.ok ? named.summary : null),
+          nowTicks: now,
         });
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'
@@ -712,6 +814,52 @@ export function createStudioServer(options = {}) {
           return;
         }
         sendJson(res, 200, { ok: true, project: result.summary });
+        return;
+      }
+
+      const historyMatch = pathname.match(/^\/api\/projects\/([^/]+)\/history(?:\/(undo|redo))?$/);
+      if (historyMatch) {
+        const action = historyMatch[2] ?? null;
+        if ((action === null && method !== 'GET') || (action !== null && method !== 'POST')) {
+          sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]);
+          return;
+        }
+        const decoded = decodePathSegment(historyMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        const resolved = resolveProjectPath(config.projectsDir, decoded.value);
+        if (!resolved.ok) {
+          const notFound = resolved.errors.some((e) => e.code === 'project.not-found'
+            || e.code === 'projects.missing');
+          sendErrors(res, notFound ? 404 : 400, resolved.errors);
+          return;
+        }
+        const now = studioTicks();
+        if (action === null) {
+          const listed = readStudioHistory(resolved.directory, now);
+          if (!listed.ok) {
+            sendErrors(res, 400, listed.errors);
+            return;
+          }
+          sendJson(res, 200, listed);
+          return;
+        }
+        const stepped = action === 'undo'
+          ? undoStudioEdit(resolved.directory, now)
+          : redoStudioEdit(resolved.directory, now);
+        if (!stepped.ok) {
+          sendErrors(res, 400, stepped.errors);
+          return;
+        }
+        clearStudioProjectCache();
+        const opened = openStudioProject(config.projectsDir, resolved.id, { nowTicks: now });
+        if (!opened.ok) {
+          sendErrors(res, 400, opened.errors);
+          return;
+        }
+        sendJson(res, 200, { ...stepped, project: opened.summary });
         return;
       }
 
@@ -726,7 +874,7 @@ export function createStudioServer(options = {}) {
         const action = projectMatch[2] ?? null;
 
         if (method === 'GET' && action === null) {
-          const opened = openStudioProject(config.projectsDir, projectId);
+          const opened = openStudioProject(config.projectsDir, projectId, { nowTicks: studioTicks() });
           if (!opened.ok) {
             const notFound = opened.errors.some((e) => e.code === 'project.not-found'
               || e.code === 'projects.missing');
@@ -748,7 +896,7 @@ export function createStudioServer(options = {}) {
             sendErrors(res, 400, formatParsed.errors);
             return;
           }
-          const opened = openStudioProject(config.projectsDir, projectId);
+          const opened = openStudioProject(config.projectsDir, projectId, { nowTicks: studioTicks() });
           if (!opened.ok) {
             const notFound = opened.errors.some((e) => e.code === 'project.not-found'
               || e.code === 'projects.missing');
@@ -809,6 +957,7 @@ export function createStudioServer(options = {}) {
             const result = await exportStudioProject(config.projectsDir, projectId, {
               snapshotId: parsed.body.snapshotId,
               exportOptions,
+              nowTicks: studioTicks(),
             });
             if (!result.ok) {
               const notFound = result.errors.some((e) => e.code === 'project.not-found'
@@ -852,6 +1001,7 @@ export function createStudioServer(options = {}) {
             const result = await exportStudioProject(config.projectsDir, projectId, {
               snapshotId: parsed.body.snapshotId,
               exportOptions,
+              nowTicks: studioTicks(),
               signal: ac.signal,
               onProgress: (progress) => {
                 writeEvent({ type: 'progress', ...progress });
@@ -914,6 +1064,7 @@ export function createStudioServer(options = {}) {
           projectsDir: config.projectsDir,
           projectId: decoded.value,
           body: parsed.body,
+          nowTicks: studioTicks(),
           sendErrors,
         });
         return;
@@ -929,6 +1080,7 @@ export function createStudioServer(options = {}) {
         await postStudioNarrationWords(req, res, {
           projectsDir: config.projectsDir,
           projectId: decoded.value,
+          nowTicks: studioTicks(),
           sendErrors,
           sendJson,
         });
@@ -946,6 +1098,7 @@ export function createStudioServer(options = {}) {
           projectsDir: config.projectsDir,
           projectId: decoded.value,
           uploadBytes: narrationUploadBytes,
+          nowTicks: studioTicks(),
           speech,
           sendErrors,
         });
