@@ -128,6 +128,11 @@ export function studioProjectSummary(project, folderId) {
             }
             return out;
           })(),
+          // Untransformed size for Arrange W/H → scale (hit-testing still uses bounds).
+          contentBounds: {
+            width: layer.bounds.width,
+            height: layer.bounds.height,
+          },
           bounds: transformedLayerBounds(
             layer.bounds,
             normalizeLayerTransform(layer.transform),

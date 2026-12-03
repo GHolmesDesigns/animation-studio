@@ -78,6 +78,10 @@ import { bindComposeCanvasPointer } from './compose-canvas.js';
 import { bindComposeKeyboardShortcuts } from './compose-keyboard.js';
 import { renderComposeFacts } from './compose-facts.js';
 import {
+  renderComposeArrange,
+  showComposeArrangeError,
+} from './compose-arrange.js';
+import {
   bindLaterRail,
   bindNewProject,
   newProjectComposeHref,
@@ -1562,6 +1566,8 @@ async function onComposeLayerWrite(action, body) {
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok || !result.project) {
       setComposeLayerStatus(composeLayerStatus, result.message);
+      applyComposeFacts();
+      showComposeArrangeError(document, result.message);
       return;
     }
     currentProjectSummary = result.project;
@@ -1569,6 +1575,7 @@ async function onComposeLayerWrite(action, body) {
     applyTimingView(view);
     selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
     setComposeLayerStatus(composeLayerStatus, '');
+    showComposeArrangeError(document, '');
     noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
   } finally {
@@ -1577,7 +1584,7 @@ async function onComposeLayerWrite(action, body) {
 }
 
 /**
- * Render read-only Compose selection facts from the open summary.
+ * Render read-only Compose selection facts and the Arrange inspector.
  */
 function applyComposeFacts() {
   if (!composeFacts) return;
@@ -1587,6 +1594,27 @@ function applyComposeFacts() {
     currentProjectSummary,
     selectedComposeSceneId,
     selectedComposeLayerId,
+  );
+  renderComposeArrange(
+    document,
+    composeFacts,
+    currentProjectSummary,
+    selectedComposeSceneId,
+    selectedComposeLayerId,
+    {
+      onTranslate(body) {
+        void onComposeLayerWrite('layer-translate', body);
+      },
+      onScaleRotate(body) {
+        void onComposeLayerWrite('layer-scale-rotate', body);
+      },
+      onOpacity(body) {
+        void onComposeLayerWrite('layer-opacity', body);
+      },
+      onFlip(body) {
+        void onComposeLayerWrite('layer-flip', body);
+      },
+    },
   );
 }
 
