@@ -101,6 +101,7 @@ export function studioProjectSummary(project, folderId) {
           stackIndex: layer.stackIndex,
           hidden: layer.hidden === true,
           locked: layer.locked === true,
+          hasPaths: (entry?.scene.paths ?? []).some((path) => path.layerId === layer.id),
           offsetX: layer.offsetX ?? 0,
           offsetY: layer.offsetY ?? 0,
           drawNumber: typeof layer.drawNumber === 'number' ? layer.drawNumber : null,
