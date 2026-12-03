@@ -311,6 +311,15 @@ test('tracing drawable layers streams progress, saves paths, re-trace is a no-op
       assert.deepEqual(done.sceneWipeLayers, ['30-mark']);
       assert.deepEqual(done.tracedLayers.sort(), ['01-head', '02-torso', '10-desk']);
       assert.ok(done.regionsResolved >= 0);
+      const summaryLayers = done.project.scenes[0].layers;
+      assert.equal(
+        summaryLayers.find((layer) => layer.name === '01-head')?.hasPaths,
+        true,
+      );
+      assert.equal(
+        summaryLayers.find((layer) => layer.name === '30-mark')?.hasPaths,
+        false,
+      );
 
       clearStudioProjectCache();
       const session = new ProjectSession();

@@ -1380,6 +1380,7 @@ test('studio layer edits persist across reopen and change preview when a layer i
           stackIndex: 1,
           hidden: true,
           locked: false,
+          hasPaths: true,
           offsetX: 6,
           offsetY: 3,
           drawNumber: null,

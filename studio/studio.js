@@ -60,6 +60,14 @@ import {
   uploadComposePsd,
   xhrComposePsdUpload,
 } from './compose-uploads.js';
+import {
+  applyComposeTraceButtonState,
+  composeLayerTraceMark,
+  composeTraceDisabledReason,
+  composeTraceProgressLabel as formatComposeTraceProgress,
+  composeTraceProgressRatio,
+  postComposeSceneTrace,
+} from './compose-trace.js';
 import { bindComposeCanvasPointer } from './compose-canvas.js';
 import { renderComposeFacts } from './compose-facts.js';
 import {
@@ -147,6 +155,12 @@ let composeUploadAbort = null;
 let composePsdSession = null;
 /** @type {string | null} */
 let composePsdSessionProjectId = null;
+/** @type {boolean} */
+let composeTraceBusy = false;
+/** @type {AbortController | null} */
+let composeTraceAbort = null;
+/** @type {Map<string, Set<string>>} */
+const composeTraceWipeByScene = new Map();
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -166,6 +180,18 @@ const composeSceneList = document.getElementById('compose-scene-list');
 const composeSceneEmpty = document.getElementById('compose-scene-empty');
 const composeSceneStatus = document.getElementById('compose-scene-status');
 const btnComposeSceneAdd = document.getElementById('compose-scene-add');
+const btnComposeSceneTrace = /** @type {HTMLButtonElement | null} */ (
+  document.getElementById('compose-scene-trace')
+);
+const composeTraceReason = document.getElementById('compose-trace-reason');
+const composeTraceProgress = document.getElementById('compose-trace-progress');
+const composeTraceProgressLabel = document.getElementById('compose-trace-progress-label');
+const composeTraceProgressBar = /** @type {HTMLProgressElement | null} */ (
+  document.getElementById('compose-trace-progress-bar')
+);
+const btnComposeTraceCancel = /** @type {HTMLButtonElement | null} */ (
+  document.getElementById('compose-trace-cancel')
+);
 const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
   document.getElementById('compose-preview-frame')
 );
@@ -977,12 +1003,118 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
     },
   );
   if (btnComposeSceneAdd) {
-    btnComposeSceneAdd.disabled = currentProjectId === null;
+    btnComposeSceneAdd.disabled = currentProjectId === null || composeTraceBusy;
   }
+  applyComposeTraceControls();
   selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
   applyComposeUploads();
   applyComposeFacts();
   return selectedComposeSceneId;
+}
+
+/**
+ * Show or clear the Trace scene progress block.
+ * @param {boolean} visible
+ * @param {string} [label]
+ * @param {number} [ratio]
+ */
+function setComposeTraceProgress(visible, label = 'Tracing scene…', ratio = 0) {
+  if (composeTraceProgress) composeTraceProgress.hidden = !visible;
+  if (composeTraceProgressLabel) {
+    composeTraceProgressLabel.textContent = label;
+  }
+  if (composeTraceProgressBar) {
+    const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+    composeTraceProgressBar.value = percent;
+  }
+  if (btnComposeTraceCancel) {
+    btnComposeTraceCancel.disabled = !visible;
+  }
+}
+
+/**
+ * Enable or disable Trace scene from the selected scene summary.
+ */
+function applyComposeTraceControls() {
+  const reason = composeTraceBusy
+    ? ''
+    : (currentProjectId === null
+      ? 'Open a project to trace a scene.'
+      : composeTraceDisabledReason(currentProjectSummary, selectedComposeSceneId));
+  applyComposeTraceButtonState(
+    btnComposeSceneTrace,
+    composeTraceReason,
+    composeTraceBusy ? '' : reason,
+    { busy: composeTraceBusy },
+  );
+  if (composeTraceBusy) {
+    if (composeTraceReason) {
+      composeTraceReason.textContent = '';
+      composeTraceReason.hidden = true;
+    }
+  }
+}
+
+/**
+ * Trace the selected Compose scene with NDJSON progress and cancel.
+ */
+async function onComposeSceneTrace() {
+  if (currentProjectId === null || selectedComposeSceneId === null || composeTraceBusy) return;
+  const reason = composeTraceDisabledReason(currentProjectSummary, selectedComposeSceneId);
+  if (reason !== '') {
+    applyComposeTraceControls();
+    return;
+  }
+  const generation = timingGeneration;
+  const projectId = currentProjectId;
+  const sceneId = selectedComposeSceneId;
+  const before = currentProjectSummary;
+  const controller = new AbortController();
+  composeTraceAbort = controller;
+  composeTraceBusy = true;
+  setComposeSceneStatus(composeSceneStatus, '');
+  setComposeTraceProgress(true, formatComposeTraceProgress(null), 0);
+  applyComposeTraceControls();
+  if (btnComposeSceneAdd) btnComposeSceneAdd.disabled = true;
+  try {
+    const result = await postComposeSceneTrace(fetch, projectId, sceneId, {
+      signal: controller.signal,
+      onProgress(event) {
+        setComposeTraceProgress(
+          true,
+          formatComposeTraceProgress(event),
+          composeTraceProgressRatio(event),
+        );
+      },
+    });
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!result.ok) {
+      if (result.cancelled) {
+        setComposeSceneStatus(composeSceneStatus, '');
+      } else {
+        setComposeSceneStatus(composeSceneStatus, result.message);
+      }
+      currentProjectSummary = before;
+      selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
+      void showComposeCuePreview(selectedComposeSceneId);
+      return;
+    }
+    composeTraceWipeByScene.set(sceneId, new Set(result.sceneWipeLayers));
+    currentProjectSummary = result.project;
+    const view = sceneTimingView(result.project);
+    applyTimingView(view);
+    selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
+    setComposeSceneStatus(composeSceneStatus, '');
+    void showComposeCuePreview(selectedComposeSceneId);
+  } finally {
+    composeTraceBusy = false;
+    composeTraceAbort = null;
+    setComposeTraceProgress(false);
+    applyComposeTraceControls();
+    if (btnComposeSceneAdd) {
+      btnComposeSceneAdd.disabled = currentProjectId === null;
+    }
+  }
 }
 
 /**
@@ -1048,6 +1180,9 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
     applyComposeFacts();
     return null;
   }
+  const wipeNames = selectedComposeSceneId
+    ? (composeTraceWipeByScene.get(selectedComposeSceneId) ?? null)
+    : null;
   selectedComposeLayerId = renderComposeLayerList(
     document,
     composeLayerList,
@@ -1056,6 +1191,8 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
     selectedComposeSceneId,
     wantedLayerId,
     {
+      wipeLayerNames: wipeNames,
+      layerTraceMark: composeLayerTraceMark,
       onSelect(layerId) {
         selectComposeLayer(layerId);
       },
@@ -1385,6 +1522,14 @@ async function loadHome() {
   setComposeSceneStatus(composeSceneStatus, '');
   setComposeUploadStatus(composeUploadsStatus, '');
   setComposeUploadProgress(false);
+  composeTraceBusy = false;
+  if (composeTraceAbort) {
+    composeTraceAbort.abort();
+    composeTraceAbort = null;
+  }
+  composeTraceWipeByScene.clear();
+  setComposeTraceProgress(false);
+  applyComposeTraceControls();
   if (composeUploadsGroupList) composeUploadsGroupList.replaceChildren();
   if (composeUploadsSession) {
     composeUploadsSession.hidden = true;
@@ -1468,6 +1613,9 @@ async function loadProject(projectId, options = {}) {
   if (generation !== timingGeneration) return;
 
   const project = body.project;
+  if (currentProjectId !== project.folderId) {
+    composeTraceWipeByScene.clear();
+  }
   currentProjectId = project.folderId;
   currentProjectSummary = project;
   offerNarrationWordsFile = false;
@@ -2099,7 +2247,21 @@ if (composePreviewFrame) {
   });
 }
 btnComposeSceneAdd?.addEventListener('click', () => {
+  if (composeTraceBusy) return;
   void onComposeSceneWrite('scene-add', {});
+});
+btnComposeSceneTrace?.addEventListener('click', () => {
+  void onComposeSceneTrace();
+});
+btnComposeTraceCancel?.addEventListener('click', () => {
+  if (!composeTraceBusy || !composeTraceAbort) return;
+  btnComposeTraceCancel.disabled = true;
+  setComposeTraceProgress(
+    true,
+    'Cancelling…',
+    composeTraceProgressBar ? Number(composeTraceProgressBar.value) / 100 : 0,
+  );
+  composeTraceAbort.abort();
 });
 bindNewProject(document, {
   async createProject(body) {
