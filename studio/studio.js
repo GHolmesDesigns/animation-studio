@@ -64,7 +64,7 @@ import {
   applyComposeTraceButtonState,
   composeLayerTraceMark,
   composeTraceDisabledReason,
-  composeTraceProgressLabel,
+  composeTraceProgressLabel as formatComposeTraceProgress,
   composeTraceProgressRatio,
   postComposeSceneTrace,
 } from './compose-trace.js';
@@ -1073,7 +1073,7 @@ async function onComposeSceneTrace() {
   composeTraceAbort = controller;
   composeTraceBusy = true;
   setComposeSceneStatus(composeSceneStatus, '');
-  setComposeTraceProgress(true, composeTraceProgressLabel(null), 0);
+  setComposeTraceProgress(true, formatComposeTraceProgress(null), 0);
   applyComposeTraceControls();
   if (btnComposeSceneAdd) btnComposeSceneAdd.disabled = true;
   try {
@@ -1082,7 +1082,7 @@ async function onComposeSceneTrace() {
       onProgress(event) {
         setComposeTraceProgress(
           true,
-          composeTraceProgressLabel(event),
+          formatComposeTraceProgress(event),
           composeTraceProgressRatio(event),
         );
       },
