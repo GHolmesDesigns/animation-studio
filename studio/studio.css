@@ -1214,6 +1214,45 @@ select:focus-visible {
   touch-action: none;
 }
 
+.compose-preview-stage {
+  position: relative;
+}
+
+.compose-selection-overlay {
+  position: absolute;
+  inset: var(--space-3);
+  width: calc(100% - (var(--space-3) * 2));
+  height: calc(100% - (var(--space-3) * 2));
+  pointer-events: none;
+  overflow: visible;
+}
+
+.compose-selection-overlay[hidden] {
+  display: none;
+}
+
+.compose-selection-box {
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  fill: none;
+}
+
+.compose-selection-rotation-stem {
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.compose-selection-handle {
+  fill: var(--canvas);
+  stroke: var(--ink);
+  stroke-width: 1;
+}
+
+.compose-selection-handle-rotate {
+  fill: var(--canvas);
+}
+
 .transport {
   display: flex;
   flex-wrap: wrap;

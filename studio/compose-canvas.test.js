@@ -6,12 +6,19 @@ import { fileURLToPath } from 'node:url';
 import {
   bindComposeCanvasPointer,
   composeHitLayersFromScene,
+  composeMatrixFromScaleRotate,
+  composePickHandleAtPoint,
   composePickLayerAtPoint,
   composePointHitsBounds,
   composeProjectPointFromPreview,
+  composeRotationAfterDrag,
+  composeScaleAfterCornerDrag,
   composeSceneCanvasSize,
+  composeSelectionFrame,
   composeTranslateOffsetAfterDrag,
+  normalizeComposeRotationDeg,
   resolveComposeCanvasDrag,
+  snapComposeRotationDeg,
 } from './compose-canvas.js';
 import { composePreviewPath } from './compose-preview.js';
 import { postComposeLayerWrite, renderComposeLayerList } from './compose-layers.js';
@@ -83,8 +90,9 @@ function composeDocument() {
       /**
        * @param {string} type
        * @param {(...args: any[]) => void} fn
+       * @param {any} [_options]
        */
-      addEventListener(type, fn) {
+      addEventListener(type, fn, _options) {
         if (!el.listeners[type]) el.listeners[type] = [];
         el.listeners[type].push(fn);
       },
@@ -99,17 +107,32 @@ function composeDocument() {
     return el;
   }
 
+  /**
+   * @param {string} _ns
+   * @param {string} tag
+   */
+  function createElementNS(_ns, tag) {
+    return createElement(tag);
+  }
+
   const list = createElement('ul');
   list.id = 'compose-layer-list';
   const empty = createElement('p');
   const frame = createElement('img');
   frame.id = 'compose-preview-frame';
+  const overlay = createElement('svg');
+  overlay.id = 'compose-selection-overlay';
+  overlay.ownerDocument = { createElementNS };
+  const host = createElement('document');
 
   return {
     createElement,
+    createElementNS,
     list,
     empty,
     frame,
+    overlay,
+    host,
     getElementById(id) {
       return byId.get(id) ?? null;
     },
@@ -136,6 +159,7 @@ const sceneWithLayers = {
       name: 'Back',
       stackIndex: 0,
       bounds: { x: 0, y: 0, width: 320, height: 180 },
+      contentBounds: { width: 320, height: 180 },
       offsetX: 0,
       offsetY: 0,
     },
@@ -144,8 +168,10 @@ const sceneWithLayers = {
       name: 'Front',
       stackIndex: 1,
       bounds: { x: 80, y: 60, width: 80, height: 40 },
+      contentBounds: { width: 80, height: 40 },
       offsetX: 0,
       offsetY: 0,
+      transform: { opacity: 100, flipX: false, flipY: false },
     },
     {
       id: 'lyr_hidden',
@@ -153,6 +179,7 @@ const sceneWithLayers = {
       stackIndex: 2,
       hidden: true,
       bounds: { x: 70, y: 50, width: 100, height: 60 },
+      contentBounds: { width: 100, height: 60 },
     },
   ],
 };
@@ -318,8 +345,11 @@ test('Compose still reuses the studio preview path only', () => {
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /bindComposeCanvasPointer/);
   assert.match(js, /onComposeLayerWrite\('layer-translate'/);
+  assert.match(js, /onComposeLayerWrite\('layer-scale-rotate'/);
   assert.match(js, /fetchComposePreviewPng/);
   assert.equal(/renderStudioPreviewFrame/.test(js), false);
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  assert.match(html, /id="compose-selection-overlay"/);
 });
 
 test('project summary exposes canvas and layer bounds for hit testing', () => {
@@ -350,4 +380,258 @@ test('project summary exposes canvas and layer bounds for hit testing', () => {
     assert.equal(mapped.x, 160);
     assert.equal(mapped.y, 90);
   }
+});
+
+test('handle hit-test finds corners and the rotation handle', () => {
+  const layer = sceneWithLayers.layers.find((row) => row.id === 'lyr_front');
+  const frame = composeSelectionFrame(layer);
+  assert.ok(frame);
+  const se = frame.corners.find((corner) => corner.id === 'se');
+  assert.ok(se);
+  assert.deepEqual(composePickHandleAtPoint(frame, se.x, se.y), { kind: 'scale', corner: 'se' });
+  assert.deepEqual(
+    composePickHandleAtPoint(frame, frame.rotationHandle.x, frame.rotationHandle.y),
+    { kind: 'rotate' },
+  );
+  assert.equal(composePickHandleAtPoint(frame, frame.centre.x, frame.centre.y), null);
+
+  const locked = composeSelectionFrame({ ...layer, locked: true });
+  assert.ok(locked);
+  assert.equal(composePickHandleAtPoint(locked, se.x, se.y), null);
+});
+
+test('corner drag scales proportionally and Shift scales freely', () => {
+  const layer = sceneWithLayers.layers.find((row) => row.id === 'lyr_front');
+  const frame = composeSelectionFrame(layer);
+  assert.ok(frame);
+  const se = frame.corners.find((corner) => corner.id === 'se');
+  assert.ok(se);
+  const start = {
+    scaleX: 1,
+    scaleY: 1,
+    centre: frame.centre,
+    startPointer: { x: se.x, y: se.y },
+    matrix: frame.matrix,
+  };
+  const far = {
+    x: frame.centre.x + (se.x - frame.centre.x) * 2,
+    y: frame.centre.y + (se.y - frame.centre.y) * 2,
+  };
+  const proportional = composeScaleAfterCornerDrag(start, far, { free: false });
+  assert.equal(proportional.write, true);
+  if (proportional.write) {
+    assert.ok(Math.abs(proportional.scaleX - 2) < 1e-6);
+    assert.ok(Math.abs(proportional.scaleY - 2) < 1e-6);
+  }
+
+  const freePointer = {
+    x: frame.centre.x + (se.x - frame.centre.x) * 2,
+    y: frame.centre.y + (se.y - frame.centre.y) * 1.5,
+  };
+  const free = composeScaleAfterCornerDrag(start, freePointer, { free: true });
+  assert.equal(free.write, true);
+  if (free.write) {
+    assert.ok(Math.abs(free.scaleX - 2) < 1e-6);
+    assert.ok(Math.abs(free.scaleY - 1.5) < 1e-6);
+    assert.notEqual(free.scaleX, free.scaleY);
+  }
+});
+
+test('rotation drag turns about the centre and Shift snaps to 15°', () => {
+  assert.equal(snapComposeRotationDeg(22), 15);
+  assert.equal(snapComposeRotationDeg(23), 30);
+  assert.equal(normalizeComposeRotationDeg(190), -170);
+
+  const centre = { x: 100, y: 100 };
+  const start = {
+    rotationDeg: 0,
+    centre,
+    startPointer: { x: 100, y: 60 },
+  };
+  const quarter = composeRotationAfterDrag(start, { x: 140, y: 100 }, { snap: false });
+  assert.equal(quarter.write, true);
+  if (quarter.write) {
+    assert.ok(Math.abs(quarter.rotationDeg - 90) < 1e-6);
+  }
+
+  const snapped = composeRotationAfterDrag(start, { x: 120, y: 65 }, { snap: true });
+  assert.equal(snapped.write, true);
+  if (snapped.write) {
+    assert.equal(snapped.rotationDeg % 15, 0);
+  }
+});
+
+test('releasing a corner handle writes layer-scale-rotate once', () => {
+  /** @type {Array<{ layerId: string, scaleX: number, scaleY: number, rotationDeg: number }>} */
+  const writes = [];
+  const doc = composeDocument();
+  /** @type {string | null} */
+  let selected = 'lyr_front';
+  const controller = bindComposeCanvasPointer(doc.frame, {
+    project: { scenes: [sceneWithLayers] },
+    sceneId: 'scn_a',
+    overlay: doc.overlay,
+    host: doc.host,
+    getSelectedLayerId() {
+      return selected;
+    },
+    onSelect(layerId) {
+      selected = layerId;
+    },
+    onScaleRotate(layerId, scaleX, scaleY, rotationDeg) {
+      writes.push({ layerId, scaleX, scaleY, rotationDeg });
+    },
+  });
+
+  const frame = composeSelectionFrame(sceneWithLayers.layers.find((row) => row.id === 'lyr_front'));
+  assert.ok(frame);
+  const se = frame.corners.find((corner) => corner.id === 'se');
+  assert.ok(se);
+  controller.syncOverlay();
+
+  doc.frame.dispatch('pointerdown', {
+    button: 0,
+    pointerId: 7,
+    clientX: se.x,
+    clientY: se.y,
+    shiftKey: false,
+    preventDefault() {},
+  });
+  const farX = frame.centre.x + (se.x - frame.centre.x) * 2;
+  const farY = frame.centre.y + (se.y - frame.centre.y) * 2;
+  doc.frame.dispatch('pointermove', {
+    pointerId: 7,
+    clientX: farX,
+    clientY: farY,
+    shiftKey: false,
+  });
+  doc.frame.dispatch('pointermove', {
+    pointerId: 7,
+    clientX: farX + 1,
+    clientY: farY + 1,
+    shiftKey: false,
+  });
+  assert.deepEqual(writes, []);
+  doc.frame.dispatch('pointerup', {
+    pointerId: 7,
+    clientX: farX,
+    clientY: farY,
+    shiftKey: false,
+  });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].layerId, 'lyr_front');
+  assert.ok(Math.abs(writes[0].scaleX - 2) < 0.05);
+  assert.ok(Math.abs(writes[0].scaleY - 2) < 0.05);
+  assert.equal(writes[0].rotationDeg, 0);
+});
+
+test('Escape mid-handle-drag cancels with no write', () => {
+  /** @type {Array<unknown>} */
+  const writes = [];
+  const doc = composeDocument();
+  const controller = bindComposeCanvasPointer(doc.frame, {
+    project: { scenes: [sceneWithLayers] },
+    sceneId: 'scn_a',
+    overlay: doc.overlay,
+    host: doc.host,
+    getSelectedLayerId: () => 'lyr_front',
+    onScaleRotate(...args) {
+      writes.push(args);
+    },
+  });
+  const frame = composeSelectionFrame(sceneWithLayers.layers.find((row) => row.id === 'lyr_front'));
+  assert.ok(frame);
+  const se = frame.corners.find((corner) => corner.id === 'se');
+  assert.ok(se);
+  controller.syncOverlay();
+
+  doc.frame.dispatch('pointerdown', {
+    button: 0,
+    pointerId: 8,
+    clientX: se.x,
+    clientY: se.y,
+    shiftKey: false,
+    preventDefault() {},
+  });
+  doc.frame.dispatch('pointermove', {
+    pointerId: 8,
+    clientX: se.x + 40,
+    clientY: se.y + 20,
+    shiftKey: false,
+  });
+  doc.host.dispatch('keydown', {
+    key: 'Escape',
+    preventDefault() {},
+    stopImmediatePropagation() {},
+  });
+  doc.frame.dispatch('pointerup', {
+    pointerId: 8,
+    clientX: se.x + 40,
+    clientY: se.y + 20,
+    shiftKey: false,
+  });
+  assert.deepEqual(writes, []);
+});
+
+test('a locked layer cannot be scaled or rotated from the canvas', () => {
+  const lockedScene = {
+    ...sceneWithLayers,
+    layers: [
+      {
+        id: 'lyr_lock',
+        name: 'Locked',
+        stackIndex: 1,
+        locked: true,
+        bounds: { x: 80, y: 60, width: 80, height: 40 },
+        contentBounds: { width: 80, height: 40 },
+        offsetX: 0,
+        offsetY: 0,
+        transform: { opacity: 100, flipX: false, flipY: false },
+      },
+      sceneWithLayers.layers[0],
+    ],
+  };
+  /** @type {Array<unknown>} */
+  const writes = [];
+  const doc = composeDocument();
+  const controller = bindComposeCanvasPointer(doc.frame, {
+    project: { scenes: [lockedScene] },
+    sceneId: 'scn_a',
+    overlay: doc.overlay,
+    host: doc.host,
+    getSelectedLayerId: () => 'lyr_lock',
+    onScaleRotate(...args) {
+      writes.push(args);
+    },
+  });
+  const frame = composeSelectionFrame(lockedScene.layers[0]);
+  assert.ok(frame);
+  assert.equal(frame.locked, true);
+  const se = frame.corners.find((corner) => corner.id === 'se');
+  assert.ok(se);
+  assert.equal(composePickHandleAtPoint(frame, se.x, se.y), null);
+  controller.syncOverlay();
+
+  doc.frame.dispatch('pointerdown', {
+    button: 0,
+    pointerId: 9,
+    clientX: se.x,
+    clientY: se.y,
+    shiftKey: false,
+    preventDefault() {},
+  });
+  doc.frame.dispatch('pointermove', {
+    pointerId: 9,
+    clientX: se.x + 30,
+    clientY: se.y + 20,
+    shiftKey: false,
+  });
+  doc.frame.dispatch('pointerup', {
+    pointerId: 9,
+    clientX: se.x + 30,
+    clientY: se.y + 20,
+    shiftKey: false,
+  });
+  assert.deepEqual(writes, []);
+  assert.ok(composeMatrixFromScaleRotate(2, 1, 90));
 });
