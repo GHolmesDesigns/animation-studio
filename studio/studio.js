@@ -34,6 +34,7 @@ import {
   composeSceneIdAfterDuplicate,
   composeScenesFromSummary,
   parseComposeScene,
+  focusComposeSceneRow,
   postComposeSceneWrite,
   renderComposeSceneList,
   resolveComposeSceneId,
@@ -1293,6 +1294,9 @@ async function onComposeSceneWrite(action, body) {
     }
     setComposeSceneStatus(composeSceneStatus, '');
     void showComposeCuePreview(selectedComposeSceneId);
+    if (action === 'scene-delete') {
+      focusComposeSceneRow(composeSceneList, selectedComposeSceneId);
+    }
   } finally {
     composeSceneSaveInFlight = false;
   }
