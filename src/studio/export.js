@@ -20,10 +20,13 @@ import { studioError } from './paths.js';
  *   exportOptions?: ExportOptions,
  *   signal?: AbortSignal | null,
  *   onProgress?: (progress: import('../project/export-mp4.js').ExportProgress) => void,
+ *   nowTicks?: number,
  * }} [options]
  */
 export async function exportStudioProject(projectsDir, projectId, options = {}) {
-  const opened = openStudioProject(projectsDir, projectId);
+  const opened = openStudioProject(projectsDir, projectId, {
+    nowTicks: options.nowTicks,
+  });
   if (!opened.ok) return opened;
 
   const projectDir = opened.project.directory;

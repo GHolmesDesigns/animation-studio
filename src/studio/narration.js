@@ -29,7 +29,8 @@ import { PROJECT_LIMITS } from '../project/project-schema.js';
 import { ProjectSession } from '../project/session.js';
 import { transcribeToFile } from '../providers/stt.js';
 import { resolveProjectPath, studioError } from './paths.js';
-import { clearStudioProjectCache, studioProjectSummary } from './projects.js';
+import { snapshotStudioTree } from './history.js';
+import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
 
 /** HTTP WAV upload cap. 64 MiB, same ceiling as importNarration. */
 export const NARRATION_UPLOAD_BYTES = PROJECT_LIMITS.narrationBytes;
@@ -243,13 +244,14 @@ function openSession(projectsDir, projectId) {
  * @param {string} projectsDir
  * @param {string} projectId
  * @param {string} wavPath
+ * @param {{ nowTicks?: number }} [options]
  * @returns {{
  *   ok: true,
  *   saved: SavedNarration,
  *   summary: ReturnType<typeof studioProjectSummary>,
  * } | { ok: false, errors: NarrationError[] }}
  */
-export function importStudioNarration(projectsDir, projectId, wavPath) {
+export function importStudioNarration(projectsDir, projectId, wavPath, options = {}) {
   const opened = openSession(projectsDir, projectId);
   if (!opened.ok) return opened;
   const current = opened.session.project;
@@ -272,6 +274,7 @@ export function importStudioNarration(projectsDir, projectId, wavPath) {
     };
   }
 
+  const before = snapshotStudioTree(opened.directory);
   const imported = opened.session.importNarration(wavPath);
   if (!imported.ok) {
     return {
@@ -283,7 +286,10 @@ export function importStudioNarration(projectsDir, projectId, wavPath) {
       })),
     };
   }
-  const saved = opened.session.save(opened.directory);
+  const saved = saveStudioSession(opened.session, opened.directory, before, {
+    label: 'Import narration',
+    nowTicks: options.nowTicks,
+  });
   if (!saved.ok) {
     return {
       ok: false,
@@ -325,8 +331,9 @@ export function importStudioNarration(projectsDir, projectId, wavPath) {
  * @param {string} projectsDir
  * @param {string} projectId
  * @param {SpeechOptions} speech
+ * @param {{ nowTicks?: number }} [options]
  */
-export function transcribeStudioNarration(projectsDir, projectId, speech) {
+export function transcribeStudioNarration(projectsDir, projectId, speech, options = {}) {
   const opened = openSession(projectsDir, projectId);
   if (!opened.ok) return opened;
   const project = opened.session.project;
@@ -355,6 +362,7 @@ export function transcribeStudioNarration(projectsDir, projectId, speech) {
         project: studioProjectSummary(project, opened.id),
       };
     }
+    const beforeWords = snapshotStudioTree(opened.directory);
     const words = opened.session.importNarrationWords(outPath);
     if (!words.ok) {
       return {
@@ -368,7 +376,10 @@ export function transcribeStudioNarration(projectsDir, projectId, speech) {
         project: studioProjectSummary(project, opened.id),
       };
     }
-    const saved = opened.session.save(opened.directory);
+    const saved = saveStudioSession(opened.session, opened.directory, beforeWords, {
+      label: 'Add narration words',
+      nowTicks: options.nowTicks,
+    });
     if (!saved.ok) {
       return {
         ok: /** @type {const} */ (true),
@@ -402,10 +413,12 @@ export function transcribeStudioNarration(projectsDir, projectId, speech) {
  * @param {string} projectsDir
  * @param {string} projectId
  * @param {string} wordsPath
+ * @param {{ nowTicks?: number }} [options]
  */
-export function importStudioNarrationWords(projectsDir, projectId, wordsPath) {
+export function importStudioNarrationWords(projectsDir, projectId, wordsPath, options = {}) {
   const opened = openSession(projectsDir, projectId);
   if (!opened.ok) return opened;
+  const before = snapshotStudioTree(opened.directory);
   const imported = opened.session.importNarrationWords(wordsPath);
   if (!imported.ok) {
     return {
@@ -417,7 +430,10 @@ export function importStudioNarrationWords(projectsDir, projectId, wordsPath) {
       })),
     };
   }
-  const saved = opened.session.save(opened.directory);
+  const saved = saveStudioSession(opened.session, opened.directory, before, {
+    label: 'Add narration words',
+    nowTicks: options.nowTicks,
+  });
   if (!saved.ok) {
     return {
       ok: /** @type {const} */ (false),
@@ -462,6 +478,7 @@ function notFound(errors) {
  *   uploadBytes: number,
  *   speech: SpeechOptions,
  *   sendErrors: SendErrors,
+ *   nowTicks?: number,
  * }} ctx
  */
 export async function postStudioNarration(req, res, ctx) {
@@ -480,7 +497,9 @@ export async function postStudioNarration(req, res, ctx) {
       req.resume();
       return;
     }
-    const imported = importStudioNarration(ctx.projectsDir, ctx.projectId, wavPath);
+    const imported = importStudioNarration(ctx.projectsDir, ctx.projectId, wavPath, {
+      nowTicks: ctx.nowTicks,
+    });
     if (!imported.ok) {
       ctx.sendErrors(res, notFound(imported.errors) ? 404 : 400, imported.errors);
       return;
@@ -499,7 +518,9 @@ export async function postStudioNarration(req, res, ctx) {
     await new Promise((resolve) => {
       res.write(`${JSON.stringify({ type: 'progress', step: 'transcribing' })}\n`, () => resolve());
     });
-    const finished = transcribeStudioNarration(ctx.projectsDir, ctx.projectId, ctx.speech);
+    const finished = transcribeStudioNarration(ctx.projectsDir, ctx.projectId, ctx.speech, {
+      nowTicks: ctx.nowTicks,
+    });
     if (!finished.ok) {
       writeEvent({ type: 'error', ok: false, errors: finished.errors });
       res.end();
@@ -526,6 +547,7 @@ export async function postStudioNarration(req, res, ctx) {
  *   projectId: string,
  *   sendErrors: SendErrors,
  *   sendJson: SendJson,
+ *   nowTicks?: number,
  * }} ctx
  */
 export async function postStudioNarrationWords(req, res, ctx) {
@@ -544,7 +566,9 @@ export async function postStudioNarrationWords(req, res, ctx) {
       req.resume();
       return;
     }
-    const imported = importStudioNarrationWords(ctx.projectsDir, ctx.projectId, wordsPath);
+    const imported = importStudioNarrationWords(ctx.projectsDir, ctx.projectId, wordsPath, {
+      nowTicks: ctx.nowTicks,
+    });
     if (!imported.ok) {
       ctx.sendErrors(res, notFound(imported.errors) ? 404 : 400, imported.errors);
       return;

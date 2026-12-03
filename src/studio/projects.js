@@ -9,6 +9,7 @@ import {
   PROJECT_FILE, ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
 import { ticksToFrame } from '../scene/timeline.js';
+import { commitStudioHistory, pruneStudioHistory, snapshotStudioTree } from './history.js';
 import { resolveProjectPath, studioError } from './paths.js';
 
 /**
@@ -142,6 +143,7 @@ export function studioProjectSummary(project, folderId) {
 
 /**
  * @param {string} projectsDir
+ * @param {{ nowTicks?: number }} [options]
  * @returns {{
  *   ok: true,
  *   projectsDir: string,
@@ -149,7 +151,7 @@ export function studioProjectSummary(project, folderId) {
  *   projects: StudioProjectListRow[]
  * } | { ok: false, errors: StudioError[] }}
  */
-export function listStudioProjects(projectsDir) {
+export function listStudioProjects(projectsDir, options = {}) {
   if (!existsSync(projectsDir)) {
     return {
       ok: true,
@@ -188,7 +190,7 @@ export function listStudioProjects(projectsDir) {
   const projects = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const opened = openStudioProject(projectsDir, entry.name);
+    const opened = openStudioProject(projectsDir, entry.name, options);
     if (opened.ok) {
       projects.push({
         folderId: entry.name,
@@ -277,12 +279,17 @@ function openStudioProjectUncached(projectsDir, projectId) {
 /**
  * Open a project, reusing an in-process cache while `project.json` is unchanged
  * so scrubbing does not re-parse the handoff on every frame (decision 0015).
+ * Steps older than 24 hours are pruned when `nowTicks` is passed.
  * @param {string} projectsDir
  * @param {string} projectId
+ * @param {{ nowTicks?: number }} [options]
  */
-export function openStudioProject(projectsDir, projectId) {
+export function openStudioProject(projectsDir, projectId, options = {}) {
   const resolved = resolveProjectPath(projectsDir, projectId);
   if (!resolved.ok) return resolved;
+  if (Number.isInteger(options.nowTicks) && /** @type {number} */ (options.nowTicks) >= 0) {
+    pruneStudioHistory(resolved.directory, /** @type {number} */ (options.nowTicks));
+  }
 
   let mtimeMs = 0;
   try {
@@ -313,9 +320,10 @@ export function clearStudioProjectCache() {
  * @param {string} projectsDir
  * @param {string} projectId
  * @param {(session: ProjectSession) => { ok: true } | { ok: false, errors: ReadonlyArray<{ code: string, path: string, message: string }> }} edit
+ * @param {{ label?: string, nowTicks?: number }} [options]
  * @returns {{ ok: true, summary: ReturnType<typeof studioProjectSummary> } | { ok: false, errors: StudioError[] }}
  */
-export function applyStudioProjectEdit(projectsDir, projectId, edit) {
+export function applyStudioProjectEdit(projectsDir, projectId, edit, options = {}) {
   const resolved = resolveProjectPath(projectsDir, projectId);
   if (!resolved.ok) return resolved;
 
@@ -323,10 +331,13 @@ export function applyStudioProjectEdit(projectsDir, projectId, edit) {
   const opened = session.open(resolved.directory);
   if (!opened.ok) return { ok: false, errors: asStudioErrors(opened.errors) };
 
+  // Snapshot before the edit. Scene adds write into the folder before save,
+  // and a refusal must not leave a history entry or history files behind.
+  const before = snapshotStudioTree(resolved.directory);
   const edited = edit(session);
   if (!edited.ok) return { ok: false, errors: asStudioErrors(edited.errors) };
 
-  const saved = session.save(resolved.directory);
+  const saved = saveStudioSession(session, resolved.directory, before, options);
   if (!saved.ok) return { ok: false, errors: asStudioErrors(saved.errors) };
 
   PROJECT_CACHE.delete(projectCacheKey(projectsDir, resolved.id));
@@ -341,6 +352,23 @@ export function applyStudioProjectEdit(projectsDir, projectId, edit) {
 }
 
 export const applyStudioTiming = applyStudioProjectEdit;
+
+/**
+ * Save a studio session and, only when that save succeeds, record one history
+ * entry. `before` must be a snapshot taken before this write changed the folder.
+ * A refused or failed save records nothing.
+ * @param {ProjectSession} session
+ * @param {string} directory
+ * @param {import('./history.js').StudioTreeSnapshot} before
+ * @param {{ label?: string, nowTicks?: number }} [options]
+ */
+export function saveStudioSession(session, directory, before, options = {}) {
+  const saved = session.save(directory);
+  if (!saved.ok) return saved;
+  const recorded = commitStudioHistory(directory, before, options);
+  if (!recorded.ok) return { ok: /** @type {const} */ (false), errors: recorded.errors };
+  return saved;
+}
 
 /**
  * Create a blank project folder with one empty scene under the projects root.

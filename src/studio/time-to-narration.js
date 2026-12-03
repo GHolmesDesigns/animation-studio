@@ -8,7 +8,8 @@ import { PHRASE_MIN_WORDS, phraseTokens } from '../production/phrase.js';
 import { applyTimeToNarration } from '../production/time-to-narration.js';
 import { ProjectSession } from '../project/session.js';
 import { resolveProjectPath, studioError } from './paths.js';
-import { clearStudioProjectCache, studioProjectSummary } from './projects.js';
+import { snapshotStudioTree } from './history.js';
+import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -104,7 +105,7 @@ function validatePhrases(scenes) {
  * @param {string} projectsDir
  * @param {string} projectId
  * @param {{ scenes: ReadonlyArray<TimeSceneInput> }} body
- * @param {{ onProgress?: ProgressWriter }} [options]
+ * @param {{ onProgress?: ProgressWriter, nowTicks?: number }} [options]
  */
 export async function timeStudioToNarration(projectsDir, projectId, body, options = {}) {
   const opened = openSession(projectsDir, projectId);
@@ -204,7 +205,11 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
     }
   }
 
-  const saved = opened.session.save(opened.directory);
+  const before = snapshotStudioTree(opened.directory);
+  const saved = saveStudioSession(opened.session, opened.directory, before, {
+    label: 'Time scenes to narration',
+    nowTicks: options.nowTicks,
+  });
   if (!saved.ok) {
     return {
       ok: /** @type {const} */ (false),
@@ -236,6 +241,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
  *   projectId: string,
  *   body: { scenes: ReadonlyArray<TimeSceneInput> },
  *   sendErrors: (res: ServerResponse, status: number, errors: ReadonlyArray<StudioError>) => void,
+ *   nowTicks?: number,
  * }} ctx
  */
 export async function postStudioTimeToNarration(req, res, ctx) {
@@ -251,6 +257,7 @@ export async function postStudioTimeToNarration(req, res, ctx) {
   try {
     const result = await timeStudioToNarration(ctx.projectsDir, ctx.projectId, ctx.body, {
       onProgress: (progress) => writeEvent(progress),
+      nowTicks: ctx.nowTicks,
     });
     if (!result.ok) {
       const notFound = result.errors.some((error) => (
