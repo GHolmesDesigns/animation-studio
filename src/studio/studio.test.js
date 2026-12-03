@@ -1409,6 +1409,22 @@ test('studio layer edits persist across reopen and change preview when a layer i
         { opacity: 50, flipX: true, flipY: false },
       );
 
+      const scaled = await postLayer(port, 'layers_write', 'layer-scale-rotate', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        scaleX: 1.5,
+        scaleY: 1.5,
+        rotationDeg: 270,
+      });
+      assert.equal(scaled.response.status, 200, JSON.stringify(scaled.body));
+      const scaledLayer = scaled.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark');
+      assert.equal(scaledLayer.transform.scaleX, 1.5);
+      assert.equal(scaledLayer.transform.scaleY, 1.5);
+      assert.equal(scaledLayer.transform.rotationDeg, -90);
+      assert.ok(scaledLayer.transform.matrix);
+      // 120×60 at 1.5× then −90° → AABB about 90×180.
+      assert.ok(scaledLayer.bounds.height > 120);
+
       const frame = await fetch(`http://127.0.0.1:${port}/api/projects/layers_write/preview?frame=0&format=rgba`);
       assert.equal(frame.status, 200);
       const hiddenSha = frame.headers.get('x-frame-sha256');
@@ -1434,11 +1450,13 @@ test('studio layer edits persist across reopen and change preview when a layer i
     assert.notEqual(handoff.layers.find((l) => l.id === 'lyr_mark').locked, true);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').offsetX, 6);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').offsetY, 3);
-    assert.deepEqual(handoff.layers.find((l) => l.id === 'lyr_mark').transform, {
-      opacity: 50,
-      flipX: true,
-      flipY: false,
-    });
+    const markTransform = handoff.layers.find((l) => l.id === 'lyr_mark').transform;
+    assert.equal(markTransform.opacity, 50);
+    assert.equal(markTransform.flipX, true);
+    assert.equal(markTransform.flipY, false);
+    assert.equal(markTransform.scaleX, 1.5);
+    assert.equal(markTransform.rotationDeg, -90);
+    assert.ok(markTransform.matrix);
   } finally {
     clearStudioProjectCache();
     cleanup(root);
@@ -1464,6 +1482,9 @@ test('invalid layer bodies and session refusals leave the project unchanged', as
         ['layer-opacity', { sceneId: 'scn_a', layerId: 'lyr_mark', opacity: 120 }, 'body.invalid'],
         ['layer-flip', { sceneId: 'scn_a', layerId: 'lyr_mark', flipX: 'yes', flipY: false }, 'body.invalid'],
         ['layer-opacity', { sceneId: 'scn_a', layerId: 'lyr_missing', opacity: 50 }, 'layer.unknown'],
+        ['layer-scale-rotate', { sceneId: 'scn_a', layerId: 'lyr_mark', scaleX: 0.01, scaleY: 1, rotationDeg: 0 }, 'body.invalid'],
+        ['layer-scale-rotate', { sceneId: 'scn_a', layerId: 'lyr_mark', scaleX: 1, scaleY: 1, rotationDeg: 400 }, 'body.invalid'],
+        ['layer-scale-rotate', { sceneId: 'scn_a', layerId: 'lyr_missing', scaleX: 1, scaleY: 1, rotationDeg: 0 }, 'layer.unknown'],
       ];
       for (const [action, body, code] of cases) {
         const result = await postLayer(port, 'layer_refuse', action, body);

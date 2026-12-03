@@ -8,8 +8,8 @@
 
 import {
   isIdentityTransform,
-  mirrorPointsAboutBounds,
   normalizeLayerTransform,
+  transformPointsAboutBounds,
 } from './layer-transform.js';
 
 export const TICKS_PER_SECOND = 600;
@@ -98,7 +98,7 @@ export function resolveTimeline(scene) {
   for (const id of scene.drawOrder) {
     const path = /** @type {import('./import-prepared-scene.js').ScenePath} */ (byId.get(id));
     const layer = layersById.get(path.layerId);
-    const points = mirrorStrokePoints(path.points, layer);
+    const points = transformStrokePoints(path.points, layer);
     /** @type {number[]} */
     const cumulativePx = [0];
     for (let i = 1; i < points.length; i += 1) {
@@ -225,15 +225,17 @@ export function assertFrame(timeline, frame) {
 }
 
 /**
- * Pen and brush follow flipped path points when a layer is mirrored.
+ * Pen and hand follow flipped / scaled / rotated path points.
+ * Brush reveal with an affine transform still samples in layer pixels
+ * (see render-frame.js); these points are the canvas-space tip route.
  * @param {ReadonlyArray<readonly [number, number]>} points
  * @param {import('./import-prepared-scene.js').SceneLayer | undefined} layer
  */
-function mirrorStrokePoints(points, layer) {
+function transformStrokePoints(points, layer) {
   if (!layer) return points;
   const transform = normalizeLayerTransform(layer.transform);
-  if (isIdentityTransform(transform) || (!transform.flipX && !transform.flipY)) return points;
-  return mirrorPointsAboutBounds(points, layer.bounds, transform);
+  if (isIdentityTransform(transform)) return points;
+  return transformPointsAboutBounds(points, layer.bounds, transform);
 }
 
 /**

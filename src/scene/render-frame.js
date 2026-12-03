@@ -16,10 +16,16 @@ import {
 import { contourRevealDiameterPx } from './contour-weight.js';
 import { FILL_SWEEP_BRUSH_DIAMETER_PX } from './fill-sweep.js';
 import {
+  applyMatrixAboutCentre,
   flippedLocal,
+  hasAffineTransform,
+  invertMatrix,
   isIdentityTransform,
+  mirrorPointAboutBounds,
   normalizeLayerTransform,
+  sampleBilinearRgba,
   transformOpacityCoverage,
+  transformedLayerBounds,
 } from './layer-transform.js';
 import { compositePen, penPlacement } from './pen.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
@@ -104,7 +110,7 @@ export function renderFrame(target, timeline, frame, layerRasters = null, pen = 
         continue;
       }
       if (layerComplete(timeline, layerId, ticks)) {
-        blitLayerRasterVisible(target, raster, occlusion.visible.get(layerId));
+        blitLayerRasterVisible(target, raster, occlusion.visible.get(layerId), occlusion.top);
       } else {
         revealLayerUnderBrush(target, timeline, layerId, ticks, raster, occlusion.top);
       }
@@ -210,9 +216,11 @@ function occlusionMapsFor(width, height, order, layerRasters) {
  * @param {Uint8Array} topOpaque
  */
 function buildVisiblePairs(width, height, raster, topOpaque) {
+  const transform = normalizeLayerTransform(raster.transform);
+  // Affine layers are resampled at blit time; pairs stay empty.
+  if (hasAffineTransform(transform)) return new Int32Array(0);
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
   const { data: src, stackIndex } = raster;
-  const transform = normalizeLayerTransform(raster.transform);
   /** @type {number[]} */
   const pairs = [];
   for (let y = 0; y < bh; y += 1) {
@@ -331,13 +339,13 @@ function paintLayerReveal(target, raster, reveal, ticks, occlusion) {
   const progress = revealProgress(reveal, ticks);
   if (progress.kind === 'before') return;
   if (progress.kind === 'complete' || reveal.mode === 'pop') {
-    blitLayerRasterVisible(target, raster, occlusion.visible.get(raster.id));
+    blitLayerRasterVisible(target, raster, occlusion.visible.get(raster.id), occlusion.top);
     return;
   }
   if (reveal.mode === 'fade') {
     const coverage = fadeCoverage(progress.elapsed, progress.duration);
     if (coverage <= 0) return;
-    blitLayerRasterFaded(target, raster, occlusion.visible.get(raster.id), coverage);
+    blitLayerRasterFaded(target, raster, occlusion.visible.get(raster.id), coverage, occlusion.top);
     return;
   }
   // wipe
@@ -358,11 +366,17 @@ function paintLayerReveal(target, raster, reveal, ticks, occlusion) {
  * @param {Int32Array | undefined} pairs
  * @param {number} coverage 0..1
  */
-function blitLayerRasterFaded(target, raster, pairs, coverage) {
-  if (!pairs || pairs.length === 0 || coverage <= 0) return;
-  const opacity = transformOpacityCoverage(normalizeLayerTransform(raster.transform));
+function blitLayerRasterFaded(target, raster, pairs, coverage, topOpaque = null) {
+  if (coverage <= 0) return;
+  const transform = normalizeLayerTransform(raster.transform);
+  const opacity = transformOpacityCoverage(transform);
   const combined = coverage * opacity;
   if (combined <= 0) return;
+  if (hasAffineTransform(transform)) {
+    resampleAffineToCanvas(target, raster, null, topOpaque, combined);
+    return;
+  }
+  if (!pairs || pairs.length === 0) return;
   const { data: src } = raster;
   const { data: dst } = target;
   for (let i = 0; i < pairs.length; i += 2) {
@@ -371,19 +385,7 @@ function blitLayerRasterFaded(target, raster, pairs, coverage) {
     const srcA = src[si + 3];
     if (srcA === 0) continue;
     const a = (srcA / 255) * combined;
-    if (a <= 0) continue;
-    if (a >= 1) {
-      dst[di] = src[si];
-      dst[di + 1] = src[si + 1];
-      dst[di + 2] = src[si + 2];
-      dst[di + 3] = 255;
-      continue;
-    }
-    const inv = 1 - a;
-    dst[di] = Math.round(src[si] * a + dst[di] * inv);
-    dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
-    dst[di + 2] = Math.round(src[si + 2] * a + dst[di + 2] * inv);
-    dst[di + 3] = 255;
+    blendSample(dst, di, src[si], src[si + 1], src[si + 2], a);
   }
 }
 
@@ -397,11 +399,34 @@ function blitLayerRasterFaded(target, raster, pairs, coverage) {
  */
 function blitLayerRasterWiped(target, raster, topOpaque, direction, elapsed, duration) {
   const { width, height, data: dst } = target;
-  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
-  const { data: src, stackIndex } = raster;
   const transform = normalizeLayerTransform(raster.transform);
   const opacity = transformOpacityCoverage(transform);
   if (opacity <= 0) return;
+  if (hasAffineTransform(transform)) {
+    const inverse = invertMatrix(transform.matrix);
+    if (!inverse) return;
+    const { width: bw, height: bh, data: src, stackIndex } = raster;
+    const box = transformedLayerBounds(raster.bounds, transform);
+    const x0 = Math.max(0, box.x);
+    const y0 = Math.max(0, box.y);
+    const x1 = Math.min(width - 1, box.x + box.width - 1);
+    const y1 = Math.min(height - 1, box.y + box.height - 1);
+    for (let ty = y0; ty <= y1; ty += 1) {
+      for (let tx = x0; tx <= x1; tx += 1) {
+        if (!wipePixelVisible(direction, tx, ty, width, height, elapsed, duration)) continue;
+        const cover = topOpaque[ty * width + tx];
+        if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
+        const [lx, ly] = canvasToLayerLocal(tx, ty, raster.bounds, transform, inverse);
+        const [sx, sy] = flippedLocalContinuous(lx, ly, bw, bh, transform);
+        const [r, g, b, srcA] = sampleBilinearRgba(src, bw, bh, sx, sy);
+        if (srcA === 0) continue;
+        blendSample(dst, (ty * width + tx) * 4, r, g, b, (srcA / 255) * opacity);
+      }
+    }
+    return;
+  }
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  const { data: src, stackIndex } = raster;
   for (let y = 0; y < bh; y += 1) {
     const ty = oy + y;
     if (ty < 0 || ty >= height) continue;
@@ -415,21 +440,7 @@ function blitLayerRasterWiped(target, raster, topOpaque, direction, elapsed, dur
       const si = (sy * bw + sx) * 4;
       const srcA = src[si + 3];
       if (srcA === 0) continue;
-      const di = (ty * width + tx) * 4;
-      const a = (srcA / 255) * opacity;
-      if (a <= 0) continue;
-      if (a >= 1) {
-        dst[di] = src[si];
-        dst[di + 1] = src[si + 1];
-        dst[di + 2] = src[si + 2];
-        dst[di + 3] = 255;
-        continue;
-      }
-      const inv = 1 - a;
-      dst[di] = Math.round(src[si] * a + dst[di] * inv);
-      dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
-      dst[di + 2] = Math.round(src[si + 2] * a + dst[di + 2] * inv);
-      dst[di + 3] = 255;
+      blendSample(dst, (ty * width + tx) * 4, src[si], src[si + 1], src[si + 2], (srcA / 255) * opacity);
     }
   }
 }
@@ -450,8 +461,8 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
     const raster = layerRasters.get(layerId);
     if (!raster) continue;
     const transform = normalizeLayerTransform(raster.transform);
-    // Semi-transparent layers never fully occlude lower art.
-    if (transform.opacity < 100) continue;
+    // Semi-transparent or affinely transformed layers never fully occlude.
+    if (transform.opacity < 100 || hasAffineTransform(transform)) continue;
     const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
     const { data: src, stackIndex } = raster;
     for (let y = 0; y < bh; y += 1) {
@@ -470,15 +481,121 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
 }
 
 /**
+ * Map a canvas point back to continuous layer-local coordinates (inverse of
+ * flip + stored matrix about the bounds centre). Arithmetic only.
+ * @param {number} x
+ * @param {number} y
+ * @param {{ x: number, y: number, width: number, height: number }} bounds
+ * @param {import('./layer-transform.js').LayerTransform} transform
+ * @param {import('./layer-transform.js').TransformMatrix} inverse
+ * @returns {[number, number]}
+ */
+function canvasToLayerLocal(x, y, bounds, transform, inverse) {
+  const [mx, my] = applyMatrixAboutCentre(x, y, bounds, inverse);
+  const [ux, uy] = mirrorPointAboutBounds(mx, my, bounds, transform);
+  return [ux - bounds.x, uy - bounds.y];
+}
+
+/**
+ * Composite one RGBA sample over a destination pixel with coverage.
+ * @param {Uint8Array} dst
+ * @param {number} di
+ * @param {number} r
+ * @param {number} g
+ * @param {number} b
+ * @param {number} a 0..1
+ */
+function blendSample(dst, di, r, g, b, a) {
+  if (a <= 0) return;
+  if (a >= 1) {
+    dst[di] = r;
+    dst[di + 1] = g;
+    dst[di + 2] = b;
+    dst[di + 3] = 255;
+    return;
+  }
+  const inv = 1 - a;
+  dst[di] = Math.round(r * a + dst[di] * inv);
+  dst[di + 1] = Math.round(g * a + dst[di + 1] * inv);
+  dst[di + 2] = Math.round(b * a + dst[di + 2] * inv);
+  dst[di + 3] = 255;
+}
+
+/**
+ * Continuous flip of layer-local coordinates (matches discrete flippedLocal).
+ * @param {number} lx
+ * @param {number} ly
+ * @param {number} width
+ * @param {number} height
+ * @param {import('./layer-transform.js').LayerTransform} transform
+ * @returns {[number, number]}
+ */
+function flippedLocalContinuous(lx, ly, width, height, transform) {
+  return [
+    transform.flipX ? (width - 1) - lx : lx,
+    transform.flipY ? (height - 1) - ly : ly,
+  ];
+}
+
+/**
+ * Resample a layer onto the canvas through the stored matrix (and flip).
+ * When `localRgba` is set it is already in unflipped layer-local space and is
+ * sampled directly; otherwise the layer PNG is sampled with flip applied.
+ * @param {Target} target
+ * @param {LayerRaster} raster
+ * @param {Uint8Array | null} localRgba
+ * @param {Uint8Array | null} topOpaque
+ * @param {number} opacity
+ * @param {((lx: number, ly: number) => number) | null} [coverageAt]
+ */
+function resampleAffineToCanvas(target, raster, localRgba, topOpaque, opacity, coverageAt = null) {
+  if (opacity <= 0) return;
+  const transform = normalizeLayerTransform(raster.transform);
+  const inverse = invertMatrix(transform.matrix);
+  if (!inverse) return;
+  const { width, height, data: dst } = target;
+  const { width: bw, height: bh, data: src } = raster;
+  const source = localRgba ?? src;
+  const box = transformedLayerBounds(raster.bounds, transform);
+  const x0 = Math.max(0, box.x);
+  const y0 = Math.max(0, box.y);
+  const x1 = Math.min(width - 1, box.x + box.width - 1);
+  const y1 = Math.min(height - 1, box.y + box.height - 1);
+  if (x1 < x0 || y1 < y0) return;
+  const { stackIndex } = raster;
+  for (let ty = y0; ty <= y1; ty += 1) {
+    for (let tx = x0; tx <= x1; tx += 1) {
+      if (topOpaque) {
+        const cover = topOpaque[ty * width + tx];
+        if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
+      }
+      const [lx, ly] = canvasToLayerLocal(tx, ty, raster.bounds, transform, inverse);
+      const coverage = coverageAt ? coverageAt(lx, ly) : 1;
+      if (coverage <= 0) continue;
+      const [sx, sy] = localRgba
+        ? [lx, ly]
+        : flippedLocalContinuous(lx, ly, bw, bh, transform);
+      const [r, g, b, srcA] = sampleBilinearRgba(source, bw, bh, sx, sy);
+      if (srcA === 0) continue;
+      blendSample(dst, (ty * width + tx) * 4, r, g, b, (srcA / 255) * opacity * coverage);
+    }
+  }
+}
+
+/**
  * @param {Target} target
  * @param {LayerRaster} raster
  * @param {Int32Array | undefined} pairs
  */
-function blitLayerRasterVisible(target, raster, pairs) {
-  if (!pairs || pairs.length === 0) return;
+function blitLayerRasterVisible(target, raster, pairs, topOpaque = null) {
   const transform = normalizeLayerTransform(raster.transform);
   const opacity = transformOpacityCoverage(transform);
   if (opacity <= 0) return;
+  if (hasAffineTransform(transform)) {
+    resampleAffineToCanvas(target, raster, null, topOpaque, opacity);
+    return;
+  }
+  if (!pairs || pairs.length === 0) return;
   const { data: src } = raster;
   const { data: dst } = target;
   const identity = isIdentityTransform(transform);
@@ -494,20 +611,7 @@ function blitLayerRasterVisible(target, raster, pairs) {
       dst[di + 3] = 255;
       continue;
     }
-    const alpha = (srcA / 255) * opacity;
-    if (alpha <= 0) continue;
-    if (alpha >= 1) {
-      dst[di] = src[si];
-      dst[di + 1] = src[si + 1];
-      dst[di + 2] = src[si + 2];
-      dst[di + 3] = 255;
-      continue;
-    }
-    const inv = 1 - alpha;
-    dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
-    dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
-    dst[di + 2] = Math.round(src[si + 2] * alpha + dst[di + 2] * inv);
-    dst[di + 3] = 255;
+    blendSample(dst, di, src[si], src[si + 1], src[si + 2], (srcA / 255) * opacity);
   }
 }
 
@@ -545,31 +649,41 @@ function contourDiameterFor(timeline, raster) {
  * @param {Uint8Array} topOpaque
  */
 function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaque) {
-  const { width, height } = target;
+  const transform = normalizeLayerTransform(raster.transform);
+  const opacity = transformOpacityCoverage(transform);
+  if (opacity <= 0) return;
+
   const inkDiameter = contourDiameterFor(timeline, raster);
   /** @type {Array<{ points: Array<[number, number]>, diameter: number }>} */
   const portions = [];
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const maxReach = inkDiameter / 2 + 1;
-
   for (const index of timeline.paintOrder) {
     const stroke = timeline.strokes[index];
     if (stroke.layerId !== layerId || stroke.pass === 'fill') continue;
     const length = drawnLength(stroke, ticks);
     if (length < 0 || (length === 0 && stroke.lengthPx > 0)) continue;
-    const points = strokePortion(stroke, length);
-    portions.push({ points, diameter: inkDiameter });
-    for (const [x, y] of points) {
+    portions.push({ points: strokePortion(stroke, length), diameter: inkDiameter });
+  }
+  if (portions.length === 0) return;
+
+  if (hasAffineTransform(transform)) {
+    revealAffineLayerUnderBrush(target, raster, transform, portions, topOpaque, opacity);
+    return;
+  }
+
+  const { width, height } = target;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const maxReach = inkDiameter / 2 + 1;
+  for (const portion of portions) {
+    for (const [x, y] of portion.points) {
       if (x < minX) minX = x;
       if (y < minY) minY = y;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
     }
   }
-  if (portions.length === 0) return;
 
   const x0 = Math.max(0, Math.floor(minX - maxReach));
   const y0 = Math.max(0, Math.floor(minY - maxReach));
@@ -585,9 +699,6 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
   const { data: src, stackIndex } = raster;
   const { data: dst } = target;
-  const transform = normalizeLayerTransform(raster.transform);
-  const opacity = transformOpacityCoverage(transform);
-  if (opacity <= 0) return;
   const ix0 = Math.max(x0, ox);
   const iy0 = Math.max(y0, oy);
   const ix1 = Math.min(x1, ox + bw - 1);
@@ -604,23 +715,68 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
       const si = (sy * bw + sx) * 4;
       const srcA = src[si + 3];
       if (srcA === 0) continue;
-      const a = (srcA / 255) * c * opacity;
-      if (a <= 0) continue;
-      const di = (ty * width + tx) * 4;
-      if (a >= 1) {
-        dst[di] = src[si];
-        dst[di + 1] = src[si + 1];
-        dst[di + 2] = src[si + 2];
-        dst[di + 3] = 255;
-        continue;
-      }
-      const inv = 1 - a;
-      dst[di] = Math.round(src[si] * a + dst[di] * inv);
-      dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
-      dst[di + 2] = Math.round(src[si + 2] * a + dst[di + 2] * inv);
-      dst[di + 3] = 255;
+      blendSample(dst, (ty * width + tx) * 4, src[si], src[si + 1], src[si + 2], (srcA / 255) * c * opacity);
     }
   }
+}
+
+/**
+ * Reveal in layer pixels, then resample through the stored matrix so brush
+ * weight scales with the art.
+ * @param {Target} target
+ * @param {LayerRaster} raster
+ * @param {import('./layer-transform.js').LayerTransform} transform
+ * @param {Array<{ points: Array<[number, number]>, diameter: number }>} portions
+ * @param {Uint8Array} topOpaque
+ * @param {number} opacity
+ */
+function revealAffineLayerUnderBrush(target, raster, transform, portions, topOpaque, opacity) {
+  const inverse = invertMatrix(transform.matrix);
+  if (!inverse) return;
+  const { width: bw, height: bh } = raster;
+  const maxReach = Math.max(...portions.map((p) => p.diameter / 2 + 1));
+  /** @type {Array<{ points: Array<[number, number]>, diameter: number }>} */
+  const localPortions = [];
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const portion of portions) {
+    /** @type {Array<[number, number]>} */
+    const localPoints = [];
+    for (const [x, y] of portion.points) {
+      const [lx, ly] = canvasToLayerLocal(x, y, raster.bounds, transform, inverse);
+      localPoints.push([lx, ly]);
+      if (lx < minX) minX = lx;
+      if (ly < minY) minY = ly;
+      if (lx > maxX) maxX = lx;
+      if (ly > maxY) maxY = ly;
+    }
+    localPortions.push({ points: localPoints, diameter: portion.diameter });
+  }
+  const x0 = Math.max(0, Math.floor(minX - maxReach));
+  const y0 = Math.max(0, Math.floor(minY - maxReach));
+  const x1 = Math.min(bw - 1, Math.ceil(maxX + maxReach));
+  const y1 = Math.min(bh - 1, Math.ceil(maxY + maxReach));
+  if (x1 < x0 || y1 < y0) return;
+  const bwCover = x1 - x0 + 1;
+  const coverage = new Float64Array(bwCover * (y1 - y0 + 1));
+  for (const portion of localPortions) {
+    accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter);
+  }
+  resampleAffineToCanvas(
+    target,
+    raster,
+    null,
+    topOpaque,
+    opacity,
+    (lx, ly) => {
+      const ix = Math.round(lx);
+      const iy = Math.round(ly);
+      if (ix < x0 || iy < y0 || ix > x1 || iy > y1) return 0;
+      return coverage[(iy - y0) * bwCover + (ix - x0)];
+    },
+  );
 }
 
 /**

@@ -3,6 +3,10 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import {
+  normalizeLayerTransform,
+  transformedLayerBounds,
+} from '../scene/layer-transform.js';
 import { decodePng } from '../scene/png-decode.js';
 import { scaleRgbNearest } from './ssim.js';
 import { buildObjectPixelSets } from './object-pixels.js';
@@ -80,12 +84,10 @@ export function loadSceneObjectAssets(scene, projectRoot) {
         rgba,
         width: png.width,
         height: png.height,
-        bounds: {
-          x: layer.bounds.x,
-          y: layer.bounds.y,
-          width: layer.bounds.width,
-          height: layer.bounds.height,
-        },
+        bounds: transformedLayerBounds(
+          layer.bounds,
+          normalizeLayerTransform(layer.transform),
+        ),
       });
     } catch (e) {
       errors.push({

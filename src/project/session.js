@@ -7,7 +7,8 @@ import {
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
 import {
-  setLayerFlip, setLayerHidden, setLayerLocked, setLayerOpacity, setLayerTranslate, setSceneLayerStack,
+  setLayerFlip, setLayerHidden, setLayerLocked, setLayerOpacity, setLayerScaleRotate,
+  setLayerTranslate, setSceneLayerStack,
 } from './layers.js';
 import { importNarration, narrationOverrun } from './narration.js';
 import { importNarrationWords } from './narration-words.js';
@@ -294,6 +295,19 @@ export class ProjectSession {
    */
   setLayerFlip(sceneId, layerId, flipX, flipY) {
     return this.#editProject((project) => setLayerFlip(project, sceneId, layerId, flipX, flipY));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {number} scaleX
+   * @param {number} scaleY
+   * @param {number} rotationDeg
+   */
+  setLayerScaleRotate(sceneId, layerId, scaleX, scaleY, rotationDeg) {
+    return this.#editProject((project) => (
+      setLayerScaleRotate(project, sceneId, layerId, scaleX, scaleY, rotationDeg)
+    ));
   }
 
   /** @param {{ name?: string }} [options] */

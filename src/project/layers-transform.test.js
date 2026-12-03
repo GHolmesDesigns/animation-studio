@@ -12,9 +12,27 @@ import { renderFrameToBitmap } from '../scene/render-frame.js';
 import { resolveTimeline } from '../scene/timeline.js';
 import { SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import {
+  computeTransformMatrix,
+  layerBoundsCentre,
+  normalizeLayerTransform,
+  transformedLayerBounds,
+} from '../scene/layer-transform.js';
+import { meanSsim } from '../scene/ssim.js';
+import {
   ProjectSession, composeExportFrame, openProjectPreview, rawFrameSha256, remasterScene,
 } from './index.js';
 import { encodePng } from '../scene/testing/png-encode.js';
+
+/** @param {{ width: number, height: number, data: Uint8Array }} frame */
+function frameToRgb(frame) {
+  const rgb = new Uint8Array(frame.width * frame.height * 3);
+  for (let i = 0, p = 0; i < frame.data.length; i += 4, p += 3) {
+    rgb[p] = frame.data[i];
+    rgb[p + 1] = frame.data[i + 1];
+    rgb[p + 2] = frame.data[i + 2];
+  }
+  return rgb;
+}
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const cleanup = (dir) => rmSync(dir, { recursive: true, force: true });
@@ -313,11 +331,183 @@ test('identity transform (opacity 100, no flip) matches a layer with no transfor
     assert.equal(session.setLayerOpacity('scn_id', 'lyr_mark', 100).ok, true);
     assert.equal(session.setLayerFlip('scn_id', 'lyr_mark', true, false).ok, true);
     assert.equal(session.setLayerFlip('scn_id', 'lyr_mark', false, false).ok, true);
+    assert.equal(session.setLayerScaleRotate('scn_id', 'lyr_mark', 2, 2, 45).ok, true);
+    assert.equal(session.setLayerScaleRotate('scn_id', 'lyr_mark', 1, 1, 0).ok, true);
     const again = session.project.scenes[0].scene;
     assert.equal(again.layers[0].transform, undefined);
     const againTl = resolveTimeline(again);
     const againFrame = renderFrameToBitmap(againTl, againTl.durationFrames, loadLayerRasters(again));
     assert.equal(rawFrameSha256(againFrame), rawFrameSha256(plainFrame));
+  } finally {
+    cleanup(src);
+  }
+});
+
+/**
+ * Rotate an RGBA frame 90° counter-clockwise about a layer's pixel-grid centre
+ * (matches the edit-time matrix for rotationDeg = 90).
+ * @param {{ width: number, height: number, data: Uint8Array }} frame
+ * @param {{ x: number, y: number, width: number, height: number }} bounds
+ */
+function rotateFrame90CcwAboutBounds(frame, bounds) {
+  const out = Uint8Array.from(frame.data);
+  const [cx, cy] = layerBoundsCentre(bounds);
+  const { x: ox, y: oy, width: bw, height: bh } = bounds;
+  for (let y = 0; y < bh; y += 1) {
+    for (let x = 0; x < bw; x += 1) {
+      const di = ((oy + y) * frame.width + (ox + x)) * 4;
+      out[di] = 255;
+      out[di + 1] = 255;
+      out[di + 2] = 255;
+      out[di + 3] = 255;
+    }
+  }
+  for (let y = 0; y < frame.height; y += 1) {
+    for (let x = 0; x < frame.width; x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      // Inverse of 90° CCW (dx'=-dy, dy'=dx): source = (dy, -dx).
+      const sx = Math.round(cx + dy);
+      const sy = Math.round(cy - dx);
+      if (sx < ox || sy < oy || sx >= ox + bw || sy >= oy + bh) continue;
+      const si = (sy * frame.width + sx) * 4;
+      const di = (y * frame.width + x) * 4;
+      out[di] = frame.data[si];
+      out[di + 1] = frame.data[si + 1];
+      out[di + 2] = frame.data[si + 2];
+      out[di + 3] = frame.data[si + 3];
+    }
+  }
+  return { width: frame.width, height: frame.height, data: out };
+}
+
+test('scale 2× doubles the transformed bounding box about the same centre within 1 px', () => {
+  const src = mkdtempSync(join(tmpdir(), 'layer-scale-src-'));
+  try {
+    const opened = writeTransformHandoff(src);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const scene = remasterScene(opened.scene, 'scn_scale', 'Scale');
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_scale', 'Scale', [{ scene, approval: approve(scene) }]).ok, true);
+    const before = session.project.scenes[0].scene.layers[0].bounds;
+    const [cx0, cy0] = layerBoundsCentre(before);
+    assert.equal(session.setLayerScaleRotate('scn_scale', 'lyr_mark', 2, 2, 0).ok, true);
+    const layer = session.project.scenes[0].scene.layers[0];
+    const transform = normalizeLayerTransform(layer.transform);
+    assert.equal(transform.scaleX, 2);
+    assert.equal(transform.scaleY, 2);
+    assert.equal(transform.rotationDeg, 0);
+    assert.deepEqual(transform.matrix, computeTransformMatrix(2, 2, 0));
+    const box = transformedLayerBounds(layer.bounds, transform);
+    assert.ok(Math.abs(box.width - before.width * 2) <= 1, `width ${box.width} vs ${before.width * 2}`);
+    assert.ok(Math.abs(box.height - before.height * 2) <= 1, `height ${box.height} vs ${before.height * 2}`);
+    const [cx1, cy1] = layerBoundsCentre(box);
+    assert.ok(Math.abs(cx1 - cx0) <= 1, `centre x ${cx1} vs ${cx0}`);
+    assert.ok(Math.abs(cy1 - cy0) <= 1, `centre y ${cy1} vs ${cy0}`);
+
+    const dir = mkdtempSync(join(tmpdir(), 'layer-scale-save-'));
+    try {
+      assert.equal(session.save(dir).ok, true);
+      const handoff = JSON.parse(readFileSync(join(dir, 'scenes', 'scn_scale', 'handoff.json'), 'utf8'));
+      assert.equal(handoff.schemaVersion, SUPPORTED_SCHEMA_VERSION);
+      assert.equal(handoff.layers[0].transform.scaleX, 2);
+      assert.equal(handoff.layers[0].transform.matrix.a, 2);
+    } finally {
+      cleanup(dir);
+    }
+  } finally {
+    cleanup(src);
+  }
+});
+
+test('90° rotation final frame matches a 90° rotation of the unrotated frame (SSIM ≥ 0.99), and the hand follows', () => {
+  const src = mkdtempSync(join(tmpdir(), 'layer-rotate-src-'));
+  try {
+    const opened = writeTransformHandoff(src);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const scene = remasterScene(opened.scene, 'scn_rot', 'Rotate');
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_rot', 'Rotate', [{ scene, approval: approve(scene) }]).ok, true);
+    const beforeScene = session.project.scenes[0].scene;
+    const beforeTl = resolveTimeline(beforeScene);
+    const before = renderFrameToBitmap(beforeTl, beforeTl.durationFrames, loadLayerRasters(beforeScene));
+    const bounds = beforeScene.layers[0].bounds;
+    const expected = rotateFrame90CcwAboutBounds(before, bounds);
+
+    const pen = loadDefaultPen();
+    const tipBefore = penPlacement(beforeTl, 0, pen);
+    assert.equal(tipBefore.visible, true);
+
+    assert.equal(session.setLayerScaleRotate('scn_rot', 'lyr_mark', 1, 1, 90).ok, true);
+    const afterScene = session.project.scenes[0].scene;
+    assert.equal(afterScene.layers[0].transform?.rotationDeg, 90);
+    const afterTl = resolveTimeline(afterScene);
+    const after = renderFrameToBitmap(afterTl, afterTl.durationFrames, loadLayerRasters(afterScene));
+    const ssim = meanSsim(
+      frameToRgb(after),
+      frameToRgb(expected),
+      after.width,
+      after.height,
+    );
+    assert.ok(ssim >= 0.99, `SSIM ${ssim}`);
+
+    const tipAfter = penPlacement(afterTl, 0, pen);
+    assert.equal(tipAfter.visible, true);
+    const [cx, cy] = layerBoundsCentre(bounds);
+    // 90° CCW: (dx', dy') = (-dy, dx)
+    const expectX = cx - (tipBefore.y - cy);
+    const expectY = cy + (tipBefore.x - cx);
+    assert.ok(Math.abs(tipAfter.x - expectX) <= 1, `tip x ${tipAfter.x} vs ${expectX}`);
+    assert.ok(Math.abs(tipAfter.y - expectY) <= 1, `tip y ${tipAfter.y} vs ${expectY}`);
+
+    const again = renderFrameToBitmap(afterTl, afterTl.durationFrames, loadLayerRasters(afterScene));
+    assert.equal(rawFrameSha256(after), rawFrameSha256(again));
+  } finally {
+    cleanup(src);
+  }
+});
+
+test('setLayerScaleRotate refuses locked layers and out-of-range values without writing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'layer-scale-refuse-'));
+  try {
+    const handoffDir = join(dir, 'handoff');
+    const opened = writeTransformHandoff(handoffDir);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const scene = remasterScene(opened.scene, 'scn_refuse', 'Refuse');
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_refuse', 'Refuse', [{ scene, approval: approve(scene) }]).ok, true);
+    assert.equal(session.save(dir).ok, true);
+    const before = readFileSync(join(dir, 'project.json'));
+
+    assert.equal(session.setLayerLocked('scn_refuse', 'lyr_mark', true).ok, true);
+    const locked = session.setLayerScaleRotate('scn_refuse', 'lyr_mark', 2, 2, 10);
+    assert.equal(locked.ok, false);
+    assert.equal(locked.errors[0].code, 'layer.locked');
+
+    assert.equal(session.setLayerLocked('scn_refuse', 'lyr_mark', false).ok, true);
+    const badScale = session.setLayerScaleRotate('scn_refuse', 'lyr_mark', 0.01, 1, 0);
+    assert.equal(badScale.ok, false);
+    assert.equal(badScale.errors[0].code, 'body.invalid');
+    const badRot = session.setLayerScaleRotate('scn_refuse', 'lyr_mark', 1, 1, 400);
+    assert.equal(badRot.ok, false);
+    assert.equal(badRot.errors[0].code, 'body.invalid');
+
+    assert.equal(readFileSync(join(dir, 'project.json')).compare(before), 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('rotationDeg 270 normalizes to -90 when saved', () => {
+  const src = mkdtempSync(join(tmpdir(), 'layer-rot-norm-'));
+  try {
+    const opened = writeTransformHandoff(src);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const scene = remasterScene(opened.scene, 'scn_norm', 'Norm');
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_norm', 'Norm', [{ scene, approval: approve(scene) }]).ok, true);
+    assert.equal(session.setLayerScaleRotate('scn_norm', 'lyr_mark', 1, 1, 270).ok, true);
+    assert.equal(session.project.scenes[0].scene.layers[0].transform?.rotationDeg, -90);
   } finally {
     cleanup(src);
   }

@@ -6,6 +6,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
 import {
+  hasAffineTransform,
+  normalizeLayerTransform,
+  transformedLayerBounds,
+} from '../scene/layer-transform.js';
+import {
   PROJECT_FILE, ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
 import { ticksToFrame } from '../scene/timeline.js';
@@ -107,17 +112,26 @@ export function studioProjectSummary(project, folderId) {
           offsetX: layer.offsetX ?? 0,
           offsetY: layer.offsetY ?? 0,
           drawNumber: typeof layer.drawNumber === 'number' ? layer.drawNumber : null,
-          transform: {
-            opacity: layer.transform?.opacity ?? 100,
-            flipX: layer.transform?.flipX === true,
-            flipY: layer.transform?.flipY === true,
-          },
-          bounds: {
-            x: layer.bounds.x,
-            y: layer.bounds.y,
-            width: layer.bounds.width,
-            height: layer.bounds.height,
-          },
+          transform: (() => {
+            const t = normalizeLayerTransform(layer.transform);
+            /** @type {Record<string, unknown>} */
+            const out = {
+              opacity: t.opacity,
+              flipX: t.flipX === true,
+              flipY: t.flipY === true,
+            };
+            if (hasAffineTransform(t)) {
+              out.scaleX = t.scaleX;
+              out.scaleY = t.scaleY;
+              out.rotationDeg = t.rotationDeg;
+              out.matrix = { a: t.matrix.a, b: t.matrix.b, c: t.matrix.c, d: t.matrix.d };
+            }
+            return out;
+          })(),
+          bounds: transformedLayerBounds(
+            layer.bounds,
+            normalizeLayerTransform(layer.transform),
+          ),
         })),
         objectCues: scene.objectCues.map((cue) => ({
           layerId: cue.layerId,
