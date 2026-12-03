@@ -198,6 +198,9 @@ test('a missing phrase refuses and leaves the project folder byte-identical', as
       assert.equal(err?.type, 'error');
       assert.equal(err?.ok, false);
       assert.equal(err?.errors?.[0]?.code, 'phrase.not-found');
+      assert.ok(Array.isArray(err?.errors?.[0]?.candidates));
+      assert.ok((err?.errors?.[0]?.candidates?.length ?? 0) > 0);
+      assert.match(err?.errors?.[0]?.message ?? '', /Best positions:/);
     });
     assert.equal(fingerprint(projectDir), before);
   } finally {

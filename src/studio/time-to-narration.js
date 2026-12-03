@@ -175,11 +175,21 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
   if (!timed.ok) {
     return {
       ok: /** @type {const} */ (false),
-      errors: timed.errors.map((error) => studioError(
-        error.code,
-        error.path ?? '/',
-        error.message,
-      )),
+      errors: timed.errors.map((error) => {
+        const mapped = studioError(
+          error.code,
+          error.path ?? '/',
+          error.message,
+        );
+        // Preserve nearest phrase positions for Animate (C130).
+        if (Array.isArray(/** @type {{ candidates?: unknown }} */ (error).candidates)) {
+          return {
+            ...mapped,
+            candidates: /** @type {{ candidates: unknown[] }} */ (error).candidates,
+          };
+        }
+        return mapped;
+      }),
       stoppedAt: timed.stoppedAt,
     };
   }
