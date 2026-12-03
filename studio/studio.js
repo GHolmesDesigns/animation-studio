@@ -154,6 +154,8 @@ let selectedObjectSceneId = null;
 let selectedComposeSceneId = null;
 /** @type {string | null} */
 let selectedComposeLayerId = null;
+/** @type {{ syncOverlay: () => void, cancelDrag: () => boolean } | null} */
+let composeCanvasPointer = null;
 /** When true, Escape cleared the layer; the dock keeps no aria-current. */
 let composeLayerSelectionCleared = false;
 /** @type {number} */
@@ -225,6 +227,8 @@ const btnComposeTraceCancel = /** @type {HTMLButtonElement | null} */ (
 const composePreviewFrame = /** @type {HTMLImageElement | null} */ (
   document.getElementById('compose-preview-frame')
 );
+const composeSelectionOverlay = document.getElementById('compose-selection-overlay');
+const composePreviewStage = composePreviewFrame?.parentElement ?? null;
 const composePreviewStatus = document.getElementById('compose-preview-status');
 const composeLayerList = document.getElementById('compose-layer-list');
 const composeLayerEmpty = document.getElementById('compose-layer-empty');
@@ -1054,6 +1058,7 @@ function clearComposePreview() {
     composePreviewObjectUrl = null;
   }
   if (composePreviewFrame) composePreviewFrame.removeAttribute('src');
+  composeCanvasPointer?.syncOverlay();
   setComposePreviewStatus(composePreviewStatus, '');
 }
 
@@ -1092,6 +1097,11 @@ async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
     composePreviewObjectUrl = URL.createObjectURL(result.blob);
     composePreviewFrame.src = composePreviewObjectUrl;
     composePreviewFrame.alt = `Scene frame at preview frame ${result.frame}`;
+    composePreviewFrame.decode?.().then(() => {
+      composeCanvasPointer?.syncOverlay();
+    }, () => {
+      composeCanvasPointer?.syncOverlay();
+    });
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return;
     if (token !== composePreviewToken) return;
@@ -1382,6 +1392,7 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
   if (selectedComposeLayerId !== null) composeLayerSelectionCleared = false;
   applyComposeFacts();
   applyComposeUploads();
+  composeCanvasPointer?.syncOverlay();
   return selectedComposeLayerId;
 }
 
@@ -2489,13 +2500,19 @@ composeUploadsCancel?.addEventListener('click', () => {
   composeUploadAbort.abort();
 });
 if (composePreviewFrame) {
-  bindComposeCanvasPointer(composePreviewFrame, {
+  composeCanvasPointer = bindComposeCanvasPointer(composePreviewFrame, {
     get project() {
       return currentProjectSummary;
     },
     get sceneId() {
       return selectedComposeSceneId;
     },
+    getSelectedLayerId() {
+      return selectedComposeLayerId;
+    },
+    overlay: composeSelectionOverlay,
+    pointerTarget: composePreviewStage ?? composePreviewFrame,
+    host: document,
     saveInFlight() {
       return composeLayerSaveInFlight;
     },
@@ -2508,6 +2525,15 @@ if (composePreviewFrame) {
         layerId,
         offsetX,
         offsetY,
+      });
+    },
+    onScaleRotate(layerId, scaleX, scaleY, rotationDeg) {
+      void onComposeLayerWrite('layer-scale-rotate', {
+        sceneId: selectedComposeSceneId,
+        layerId,
+        scaleX,
+        scaleY,
+        rotationDeg,
       });
     },
   });
