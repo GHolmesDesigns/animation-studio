@@ -475,6 +475,11 @@ body {
   margin: 0 0 var(--space-3);
 }
 
+.compose-trace-progress[hidden],
+.compose-uploads-progress[hidden] {
+  display: none;
+}
+
 #compose-trace-reason {
   margin: 0 0 var(--space-3);
 }
