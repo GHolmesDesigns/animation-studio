@@ -3,8 +3,10 @@
 
 import { SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import {
+  computeTransformMatrix,
   isIdentityTransform,
   normalizeLayerTransform,
+  normalizeRotationDeg,
 } from '../scene/layer-transform.js';
 import { reviseProjectScene } from './io.js';
 
@@ -286,10 +288,17 @@ export function setLayerTranslate(project, sceneId, layerId, offsetX, offsetY) {
  */
 function withLayerTransform(layer, patch) {
   const current = normalizeLayerTransform(layer.transform);
+  const scaleX = patch.scaleX ?? current.scaleX;
+  const scaleY = patch.scaleY ?? current.scaleY;
+  const rotationDeg = patch.rotationDeg ?? current.rotationDeg;
   const next = normalizeLayerTransform({
     opacity: patch.opacity ?? current.opacity,
     flipX: patch.flipX ?? current.flipX,
     flipY: patch.flipY ?? current.flipY,
+    scaleX,
+    scaleY,
+    rotationDeg,
+    matrix: computeTransformMatrix(scaleX, scaleY, rotationDeg),
   });
   if (isIdentityTransform(next)) {
     if (layer.transform === undefined) return layer;
@@ -360,6 +369,63 @@ export function setLayerFlip(project, sceneId, layerId, flipX, flipY) {
   }
   const layers = entry.scene.layers.map((row) => (
     row.id === layerId ? withLayerTransform(row, { flipX, flipY }) : row
+  ));
+  return reviseProjectScene(project, sceneId, withLayers(entry.scene, layers));
+}
+
+/**
+ * Set a layer's scale and rotation about its centre. Locked layers refuse.
+ * Scale is 0.1–10. Rotation input is −360–360 and is stored normalized to
+ * (−180, 180]; the 2×2 matrix is computed here so renderFrame never uses trig.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {number} scaleX
+ * @param {number} scaleY
+ * @param {number} rotationDeg
+ */
+export function setLayerScaleRotate(project, sceneId, layerId, scaleX, scaleY, rotationDeg) {
+  if (typeof scaleX !== 'number' || !Number.isFinite(scaleX) || scaleX < 0.1 || scaleX > 10) {
+    return failed([{
+      code: 'body.invalid',
+      path: '/scaleX',
+      message: 'scaleX must be a finite number from 0.1 to 10.',
+    }]);
+  }
+  if (typeof scaleY !== 'number' || !Number.isFinite(scaleY) || scaleY < 0.1 || scaleY > 10) {
+    return failed([{
+      code: 'body.invalid',
+      path: '/scaleY',
+      message: 'scaleY must be a finite number from 0.1 to 10.',
+    }]);
+  }
+  if (typeof rotationDeg !== 'number' || !Number.isFinite(rotationDeg)
+    || rotationDeg < -360 || rotationDeg > 360) {
+    return failed([{
+      code: 'body.invalid',
+      path: '/rotationDeg',
+      message: 'rotationDeg must be a finite number from -360 to 360.',
+    }]);
+  }
+  const entry = sceneEntry(project, sceneId);
+  if (!entry.ok) return entry;
+  const found = findLayer(entry.scene.layers, layerId);
+  if (!found.ok) return found;
+  if (found.layer.locked === true) {
+    return failed([{
+      code: 'layer.locked',
+      path: '/layerId',
+      message: `Layer "${found.layer.name}" is locked and cannot be scaled or rotated.`,
+    }]);
+  }
+  const layers = entry.scene.layers.map((row) => (
+    row.id === layerId
+      ? withLayerTransform(row, {
+        scaleX,
+        scaleY,
+        rotationDeg: normalizeRotationDeg(rotationDeg),
+      })
+      : row
   ));
   return reviseProjectScene(project, sceneId, withLayers(entry.scene, layers));
 }

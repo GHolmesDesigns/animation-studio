@@ -12,6 +12,7 @@ import {
 import { dirname, join, sep } from 'node:path';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
+import { normalizeLayerTransform, serializeLayerTransform } from '../scene/layer-transform.js';
 import { resolveTimeline } from '../scene/timeline.js';
 import { applyCues, deriveObjectCues } from './cues.js';
 import { migrateProjectDocument } from './migrate.js';
@@ -526,11 +527,7 @@ function sceneToManifest(scene) {
       ...(l.locked === true ? { locked: true } : {}),
       ...(typeof l.drawNumber === 'number' ? { drawNumber: l.drawNumber } : {}),
       ...(l.transform ? {
-        transform: {
-          opacity: l.transform.opacity,
-          flipX: l.transform.flipX === true,
-          flipY: l.transform.flipY === true,
-        },
+        transform: serializeLayerTransform(normalizeLayerTransform(l.transform)),
       } : {}),
     })),
     paths: scene.paths.map((p) => ({

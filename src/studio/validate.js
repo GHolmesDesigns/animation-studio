@@ -389,7 +389,8 @@ export function parseTimingBody(action, body) {
  * @typedef {{ action: 'layer-translate', body: { sceneId: string, layerId: string, offsetX: number, offsetY: number } }} LayerTranslateRequest
  * @typedef {{ action: 'layer-opacity', body: { sceneId: string, layerId: string, opacity: number } }} LayerOpacityRequest
  * @typedef {{ action: 'layer-flip', body: { sceneId: string, layerId: string, flipX: boolean, flipY: boolean } }} LayerFlipRequest
- * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest | LayerTranslateRequest | LayerOpacityRequest | LayerFlipRequest} LayerRequest
+ * @typedef {{ action: 'layer-scale-rotate', body: { sceneId: string, layerId: string, scaleX: number, scaleY: number, rotationDeg: number } }} LayerScaleRotateRequest
+ * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest | LayerTranslateRequest | LayerOpacityRequest | LayerFlipRequest | LayerScaleRotateRequest} LayerRequest
  */
 
 /**
@@ -517,6 +518,50 @@ export function parseLayerBody(action, body) {
           layerId: layerId.id,
           flipX,
           flipY,
+        },
+      },
+    };
+  }
+
+  if (action === 'layer-scale-rotate') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', 'scaleX', 'scaleY', 'rotationDeg']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const scaleX = parsed.record.scaleX;
+    const scaleY = parsed.record.scaleY;
+    const rotationDeg = parsed.record.rotationDeg;
+    if (typeof scaleX !== 'number' || !Number.isFinite(scaleX) || scaleX < 0.1 || scaleX > 10) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/scaleX', 'scaleX must be a finite number from 0.1 to 10.')],
+      };
+    }
+    if (typeof scaleY !== 'number' || !Number.isFinite(scaleY) || scaleY < 0.1 || scaleY > 10) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/scaleY', 'scaleY must be a finite number from 0.1 to 10.')],
+      };
+    }
+    if (typeof rotationDeg !== 'number' || !Number.isFinite(rotationDeg)
+      || rotationDeg < -360 || rotationDeg > 360) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/rotationDeg', 'rotationDeg must be a finite number from -360 to 360.')],
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        body: {
+          sceneId: sceneId.id,
+          layerId: layerId.id,
+          scaleX,
+          scaleY,
+          rotationDeg,
         },
       },
     };

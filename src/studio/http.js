@@ -244,6 +244,9 @@ function layerWriteLabel(request, summary) {
   if (request.action === 'layer-flip') {
     return `Flip layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
   }
+  if (request.action === 'layer-scale-rotate') {
+    return `Scale and rotate ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+  }
   return `Move layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
 }
 
@@ -765,7 +768,7 @@ export function createStudioServer(options = {}) {
       }
 
       const layerMatch = pathname.match(
-        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock|layer-translate|layer-opacity|layer-flip)$/,
+        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock|layer-translate|layer-opacity|layer-flip|layer-scale-rotate)$/,
       );
       if (layerMatch) {
         if (method !== 'POST') {
@@ -816,6 +819,15 @@ export function createStudioServer(options = {}) {
               request.body.layerId,
               request.body.flipX,
               request.body.flipY,
+            );
+          }
+          if (request.action === 'layer-scale-rotate') {
+            return session.setLayerScaleRotate(
+              request.body.sceneId,
+              request.body.layerId,
+              request.body.scaleX,
+              request.body.scaleY,
+              request.body.rotationDeg,
             );
           }
           return session.setLayerTranslate(

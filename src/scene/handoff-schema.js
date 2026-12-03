@@ -8,7 +8,7 @@
 // This module imports nothing from the project: the sandboxed line-art worker
 // loads it, and the sandbox may read only the files propose-paths.js lists.
 
-export const SUPPORTED_SCHEMA_VERSION = 5;
+export const SUPPORTED_SCHEMA_VERSION = 6;
 export const MANIFEST_FILE = 'handoff.json';
 /** Largest accepted `layers[].drawNumber` (decision 0032). */
 export const DRAW_NUMBER_MAX = 999999;
@@ -257,7 +257,7 @@ function validatePoints(p, at, width, height, fail) {
 }
 
 /**
- * Optional opacity / flip on a layer (decision 0079 / C137).
+ * Optional opacity / flip / scale / rotation on a layer (decision 0079 / C137–C138).
  * @param {unknown} transform
  * @param {string} at
  * @param {(code: string, path: string, message: string) => void} fail
@@ -266,8 +266,9 @@ function validateLayerTransform(transform, at, fail) {
   if (!isObject(transform)) {
     return fail('field.invalid', at, 'transform must be an object when set.');
   }
+  const allowed = new Set(['opacity', 'flipX', 'flipY', 'scaleX', 'scaleY', 'rotationDeg', 'matrix']);
   for (const key of Object.keys(transform)) {
-    if (key !== 'opacity' && key !== 'flipX' && key !== 'flipY') {
+    if (!allowed.has(key)) {
       fail('field.invalid', `${at}/${key}`, `Unknown transform field "${key}".`);
     }
   }
@@ -282,6 +283,38 @@ function validateLayerTransform(transform, at, fail) {
   }
   if (transform.flipY !== undefined && typeof transform.flipY !== 'boolean') {
     fail('field.invalid', `${at}/flipY`, 'flipY must be a boolean when set.');
+  }
+  for (const key of /** @type {const} */ (['scaleX', 'scaleY'])) {
+    if (transform[key] === undefined) continue;
+    const scale = transform[key];
+    if (typeof scale !== 'number' || !Number.isFinite(scale)
+      || /** @type {number} */ (scale) < 0.1 || /** @type {number} */ (scale) > 10) {
+      fail('field.invalid', `${at}/${key}`, `${key} must be a finite number from 0.1 to 10 when set.`);
+    }
+  }
+  if (transform.rotationDeg !== undefined) {
+    const rotation = transform.rotationDeg;
+    if (typeof rotation !== 'number' || !Number.isFinite(rotation)
+      || /** @type {number} */ (rotation) < -360 || /** @type {number} */ (rotation) > 360) {
+      fail('field.invalid', `${at}/rotationDeg`, 'rotationDeg must be a finite number from -360 to 360 when set.');
+    }
+  }
+  if (transform.matrix !== undefined) {
+    if (!isObject(transform.matrix)) {
+      fail('field.invalid', `${at}/matrix`, 'matrix must be {a, b, c, d} when set.');
+    } else {
+      for (const key of /** @type {const} */ (['a', 'b', 'c', 'd'])) {
+        const entry = transform.matrix[key];
+        if (typeof entry !== 'number' || !Number.isFinite(entry)) {
+          fail('field.invalid', `${at}/matrix/${key}`, `matrix.${key} must be a finite number.`);
+        }
+      }
+      for (const key of Object.keys(transform.matrix)) {
+        if (key !== 'a' && key !== 'b' && key !== 'c' && key !== 'd') {
+          fail('field.invalid', `${at}/matrix/${key}`, `Unknown matrix field "${key}".`);
+        }
+      }
+    }
   }
 }
 

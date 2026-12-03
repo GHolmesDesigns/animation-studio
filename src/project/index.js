@@ -22,7 +22,8 @@ export { withoutObjectAnchors } from './object-anchor.js';
 export { ProjectPreview, openProjectPreview } from './preview.js';
 export { migrateSnapshotDocument, SNAPSHOT_MIGRATIONS } from './snapshot-migrate.js';
 export {
-  setLayerFlip, setLayerHidden, setLayerLocked, setLayerOpacity, setLayerTranslate, setSceneLayerStack,
+  setLayerFlip, setLayerHidden, setLayerLocked, setLayerOpacity, setLayerScaleRotate,
+  setLayerTranslate, setSceneLayerStack,
   withTimelineComposeHidden, composeHiddenLayerIds,
 } from './layers.js';
 export { createProject, loadProject, saveProject, reviseProjectScene, remasterScene } from './io.js';

@@ -48,6 +48,9 @@ export function migrateHandoffManifest(manifest) {
     } else if (next === 5) {
       // Optional layer.transform (opacity / flip). Absence means identity.
       current = { ...current, schemaVersion: 5 };
+    } else if (next === 6) {
+      // Optional scale / rotation / matrix on layer.transform. Absence means identity.
+      current = { ...current, schemaVersion: 6 };
     } else {
       return {
         ok: false,

@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
+import { normalizeLayerTransform, serializeLayerTransform } from '../scene/layer-transform.js';
 import { DEFAULT_PEN_MANIFEST, loadPenAsset } from '../scene/pen.js';
 import { RENDERS_DIR } from './project-schema.js';
 import { withTimelineComposeHidden } from './layers.js';
@@ -764,11 +765,7 @@ function sceneToManifest(scene) {
       ...(l.locked === true ? { locked: true } : {}),
       ...(typeof l.drawNumber === 'number' ? { drawNumber: l.drawNumber } : {}),
       ...(l.transform ? {
-        transform: {
-          opacity: l.transform.opacity,
-          flipX: l.transform.flipX === true,
-          flipY: l.transform.flipY === true,
-        },
+        transform: serializeLayerTransform(normalizeLayerTransform(l.transform)),
       } : {}),
     })),
     paths: scene.paths.map((p) => ({

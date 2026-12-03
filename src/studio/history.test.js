@@ -607,6 +607,24 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
           },
         },
         {
+          name: 'layer scale rotate',
+          label: 'Scale and rotate 01-head',
+          added: 1,
+          run: async () => {
+            const dir = savePilot(projectsDir, 'layer_scale');
+            await roundTrip(port, 'layer_scale', dir, async () => {
+              const result = await postJson(port, '/api/projects/layer_scale/layers/layer-scale-rotate', {
+                sceneId: 'scn_a',
+                layerId: 'lyr_head',
+                scaleX: 1.25,
+                scaleY: 1.25,
+                rotationDeg: 15,
+              });
+              assert.equal(result.response.status, 200, JSON.stringify(result.body));
+            }, { label: 'Scale and rotate 01-head', added: 1 });
+          },
+        },
+        {
           name: 'scene add',
           label: 'Add scene Scene 3',
           added: 1,
