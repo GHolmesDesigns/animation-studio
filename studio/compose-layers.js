@@ -9,6 +9,7 @@
  *   stackIndex?: number,
  *   hidden?: boolean,
  *   locked?: boolean,
+ *   hasPaths?: boolean,
  * }} ComposeLayer
  * @typedef {{
  *   createElement: (tag: string) => any,
@@ -46,6 +47,7 @@ export function composeLayersFromScene(scene) {
       stackIndex,
       hidden: row.hidden === true,
       locked: row.locked === true,
+      hasPaths: row.hasPaths === true,
     });
   }
   layers.sort((a, b) => (a.stackIndex ?? 0) - (b.stackIndex ?? 0));
@@ -264,6 +266,8 @@ function dockControl(doc, label, className, onClick, options = {}) {
  *   onStackOrder?: (layerIds: string[]) => void,
  *   onHidden?: (layerId: string, hidden: boolean) => void,
  *   onLocked?: (layerId: string, locked: boolean) => void,
+ *   wipeLayerNames?: Iterable<string> | null,
+ *   layerTraceMark?: (layer: ComposeLayer, wipeLayerNames: Iterable<string> | null | undefined) => string,
  * }} [handlers]
  * @returns {string | null} resolved selection
  */
@@ -279,6 +283,7 @@ export function renderComposeLayerList(
   const scene = composeSceneRow(project, sceneId);
   const layers = composeLayersFromScene(scene);
   const selected = resolveComposeLayerId(layers, selectedLayerId);
+  const wipeNames = handlers.wipeLayerNames ?? null;
 
   if (layers.length === 0) {
     list.replaceChildren();
@@ -300,6 +305,9 @@ export function renderComposeLayerList(
     const row = doc.createElement('div');
     row.className = 'compose-layer-row';
 
+    const identity = doc.createElement('div');
+    identity.className = 'compose-layer-identity';
+
     const select = doc.createElement('button');
     select.type = 'button';
     select.className = 'compose-layer-button';
@@ -310,6 +318,18 @@ export function renderComposeLayerList(
     select.addEventListener('click', () => {
       handlers.onSelect?.(layer.id);
     });
+    identity.append(select);
+
+    if (typeof handlers.layerTraceMark === 'function') {
+      const markText = handlers.layerTraceMark(layer, wipeNames);
+      if (markText) {
+        const mark = doc.createElement('p');
+        mark.className = 'type-caption compose-layer-trace-mark';
+        mark.textContent = markText;
+        mark.setAttribute('data-trace-mark', markText);
+        identity.append(mark);
+      }
+    }
 
     const actions = doc.createElement('div');
     actions.className = 'compose-layer-actions';
@@ -353,7 +373,7 @@ export function renderComposeLayerList(
       ),
     );
 
-    row.append(select, actions);
+    row.append(identity, actions);
     li.append(row);
     return li;
   });
