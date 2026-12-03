@@ -123,6 +123,13 @@
           <h2 id="compose-heading" class="type-heading">Scenes</h2>
           <div class="compose-scenes-toolbar" role="toolbar" aria-label="Scene actions">
             <button type="button" id="compose-scene-add" class="compose-scene-toolbar-button">Add scene</button>
+            <button type="button" id="compose-scene-trace" class="compose-scene-toolbar-button">Trace scene</button>
+          </div>
+          <p id="compose-trace-reason" class="type-caption" hidden></p>
+          <div id="compose-trace-progress" class="compose-trace-progress" hidden>
+            <p id="compose-trace-progress-label" class="type-caption" aria-live="polite">Tracing scene…</p>
+            <progress id="compose-trace-progress-bar" max="100" value="0" aria-labelledby="compose-trace-progress-label"></progress>
+            <button type="button" id="compose-trace-cancel" class="compose-scene-toolbar-button">Cancel</button>
           </div>
           <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
           <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading"></ul>

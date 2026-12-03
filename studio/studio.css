@@ -436,7 +436,8 @@ body {
 
 .compose-uploads-toolbar,
 .compose-uploads-progress,
-.compose-uploads-group-actions {
+.compose-uploads-group-actions,
+.compose-trace-progress {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -463,10 +464,19 @@ body {
   cursor: not-allowed;
 }
 
-.compose-uploads-progress progress {
+.compose-uploads-progress progress,
+.compose-trace-progress progress {
   width: 100%;
   max-width: 16rem;
   height: 0.65rem;
+}
+
+.compose-trace-progress {
+  margin: 0 0 var(--space-3);
+}
+
+#compose-trace-reason {
+  margin: 0 0 var(--space-3);
 }
 
 .compose-uploads-group-list {
@@ -537,6 +547,9 @@ body {
 }
 
 .compose-scenes-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
   margin: 0 0 var(--space-3);
 }
 
@@ -586,9 +599,21 @@ body {
   gap: var(--space-3);
 }
 
+.compose-layer-identity {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .compose-layer-row .compose-layer-button {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.compose-layer-trace-mark {
+  margin: 0;
 }
 
 .compose-layer-actions {
