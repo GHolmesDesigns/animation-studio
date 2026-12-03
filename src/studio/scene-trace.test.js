@@ -233,7 +233,7 @@ test('mergeTracedScene keeps hidden, locked, translation and prior paths', () =>
   assert.equal(merged.colorRoles['ink.primary'], '#222222');
 });
 
-test('tracing the C123 fixture names every solid layer as pen-cannot-draw and writes nothing', async () => {
+test('tracing the C123 fixture names every solid layer as pen-cannot-draw and approves once', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'trace-c123-'));
   try {
     await withStudio(projectsDir, async (port) => {
@@ -246,15 +246,28 @@ test('tracing the C123 fixture names every solid layer as pen-cannot-draw and wr
         group: 'Opening',
       });
       assert.equal(imported.response.status, 200, JSON.stringify(imported.body));
-      const before = fingerprint(join(projectsDir, 'cut'));
       const traced = await traceScene(port, 'cut', 'scn_001');
       assert.equal(traced.response.status, 200);
       const done = traced.events.find((event) => event.type === 'done');
       assert.equal(done?.ok, true, JSON.stringify(traced.events));
-      assert.equal(done.unchanged, true);
+      assert.equal(done.unchanged, false);
       assert.deepEqual(done.sceneWipeLayers.sort(), ['01-mark', '02-title', 'note']);
       assert.deepEqual(done.tracedLayers, []);
       assert.ok(traced.events.some((event) => event.type === 'progress' && event.step === 'pen-cannot-draw'));
+
+      clearStudioProjectCache();
+      const session = new ProjectSession();
+      const opened = session.open(join(projectsDir, 'cut'));
+      assert.equal(opened.ok, true, JSON.stringify(opened.ok ? null : opened.errors));
+      assert.equal(opened.project.scenes[0].approval.status, 'approved');
+      assert.deepEqual(opened.project.scenes[0].scene.paths, []);
+
+      const before = fingerprint(join(projectsDir, 'cut'));
+      const again = await traceScene(port, 'cut', 'scn_001');
+      assert.equal(again.response.status, 200);
+      const againDone = again.events.find((event) => event.type === 'done');
+      assert.equal(againDone?.ok, true, JSON.stringify(again.events));
+      assert.equal(againDone.unchanged, true);
       assert.equal(fingerprint(join(projectsDir, 'cut')), before);
     });
   } finally {
