@@ -659,6 +659,58 @@ body {
   margin-top: var(--space-4);
 }
 
+.compose-shortcuts-dialog {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: var(--space-4);
+  max-width: 28rem;
+  width: calc(100% - var(--space-8));
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.compose-shortcuts-dialog::backdrop {
+  background: rgb(15 23 42 / 0.45);
+}
+
+.compose-shortcuts-dialog .type-heading {
+  margin: 0;
+}
+
+.compose-shortcuts-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.compose-shortcuts-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.compose-shortcuts-action {
+  flex: 1 1 auto;
+}
+
+.compose-shortcuts-keys {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+  white-space: nowrap;
+}
+
+.compose-shortcuts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-top: var(--space-4);
+}
+
 .compose-layer-row {
   display: flex;
   align-items: center;
