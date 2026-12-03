@@ -387,7 +387,9 @@ export function parseTimingBody(action, body) {
  * @typedef {{ action: 'layer-hidden', body: { sceneId: string, layerId: string, hidden: boolean } }} LayerHiddenRequest
  * @typedef {{ action: 'layer-lock', body: { sceneId: string, layerId: string, locked: boolean } }} LayerLockRequest
  * @typedef {{ action: 'layer-translate', body: { sceneId: string, layerId: string, offsetX: number, offsetY: number } }} LayerTranslateRequest
- * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest | LayerTranslateRequest} LayerRequest
+ * @typedef {{ action: 'layer-opacity', body: { sceneId: string, layerId: string, opacity: number } }} LayerOpacityRequest
+ * @typedef {{ action: 'layer-flip', body: { sceneId: string, layerId: string, flipX: boolean, flipY: boolean } }} LayerFlipRequest
+ * @typedef {StackOrderRequest | LayerHiddenRequest | LayerLockRequest | LayerTranslateRequest | LayerOpacityRequest | LayerFlipRequest} LayerRequest
  */
 
 /**
@@ -453,6 +455,68 @@ export function parseLayerBody(action, body) {
           layerId: layerId.id,
           offsetX,
           offsetY,
+        },
+      },
+    };
+  }
+
+  if (action === 'layer-opacity') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', 'opacity']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const opacity = parsed.record.opacity;
+    if (!Number.isInteger(opacity) || /** @type {number} */ (opacity) < 0 || /** @type {number} */ (opacity) > 100) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/opacity', 'opacity must be an integer from 0 to 100.')],
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        body: {
+          sceneId: sceneId.id,
+          layerId: layerId.id,
+          opacity: /** @type {number} */ (opacity),
+        },
+      },
+    };
+  }
+
+  if (action === 'layer-flip') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', 'flipX', 'flipY']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const flipX = parsed.record.flipX;
+    const flipY = parsed.record.flipY;
+    if (typeof flipX !== 'boolean') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/flipX', 'flipX must be a boolean.')],
+      };
+    }
+    if (typeof flipY !== 'boolean') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/flipY', 'flipY must be a boolean.')],
+      };
+    }
+    return {
+      ok: true,
+      request: {
+        action,
+        body: {
+          sceneId: sceneId.id,
+          layerId: layerId.id,
+          flipX,
+          flipY,
         },
       },
     };

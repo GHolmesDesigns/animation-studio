@@ -46,6 +46,29 @@ test('schema 3 handoffs migrate forward with compose layer offsets', () => {
     for (const layer of opened.scene.layers) {
       assert.equal(layer.offsetX, 0);
       assert.equal(layer.offsetY, 0);
+      assert.equal(layer.transform, undefined);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('schema 4 handoffs migrate forward to schema 5 without inventing transforms', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'handoff-migrate-v5-'));
+  try {
+    cpSync(ARCHIVED_HANDOFF, dir, { recursive: true });
+    const manifest = JSON.parse(readFileSync(join(dir, 'handoff.json'), 'utf8'));
+    manifest.schemaVersion = 4;
+    manifest.layers = manifest.layers.map((layer) => ({ ...layer, offsetX: 0, offsetY: 0 }));
+    writeFileSync(join(dir, 'handoff.json'), JSON.stringify(manifest));
+    const opened = importPreparedScene(dir);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    assert.equal(opened.scene.schemaVersion, 5);
+    assert.equal(opened.scene.schemaVersion, SUPPORTED_SCHEMA_VERSION);
+    for (const layer of opened.scene.layers) {
+      assert.equal(layer.transform, undefined);
+      assert.equal(layer.offsetX, 0);
+      assert.equal(layer.offsetY, 0);
     }
   } finally {
     cleanup(dir);

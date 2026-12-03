@@ -6,7 +6,9 @@ import {
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
-import { setLayerHidden, setLayerLocked, setLayerTranslate, setSceneLayerStack } from './layers.js';
+import {
+  setLayerFlip, setLayerHidden, setLayerLocked, setLayerOpacity, setLayerTranslate, setSceneLayerStack,
+} from './layers.js';
 import { importNarration, narrationOverrun } from './narration.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
@@ -273,6 +275,25 @@ export class ProjectSession {
    */
   setLayerTranslate(sceneId, layerId, offsetX, offsetY) {
     return this.#editProject((project) => setLayerTranslate(project, sceneId, layerId, offsetX, offsetY));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {number} opacity
+   */
+  setLayerOpacity(sceneId, layerId, opacity) {
+    return this.#editProject((project) => setLayerOpacity(project, sceneId, layerId, opacity));
+  }
+
+  /**
+   * @param {string} sceneId
+   * @param {string} layerId
+   * @param {boolean} flipX
+   * @param {boolean} flipY
+   */
+  setLayerFlip(sceneId, layerId, flipX, flipY) {
+    return this.#editProject((project) => setLayerFlip(project, sceneId, layerId, flipX, flipY));
   }
 
   /** @param {{ name?: string }} [options] */

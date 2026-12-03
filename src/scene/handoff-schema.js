@@ -8,7 +8,7 @@
 // This module imports nothing from the project: the sandboxed line-art worker
 // loads it, and the sandbox may read only the files propose-paths.js lists.
 
-export const SUPPORTED_SCHEMA_VERSION = 4;
+export const SUPPORTED_SCHEMA_VERSION = 5;
 export const MANIFEST_FILE = 'handoff.json';
 /** Largest accepted `layers[].drawNumber` (decision 0032). */
 export const DRAW_NUMBER_MAX = 999999;
@@ -160,6 +160,9 @@ export function validateManifest(manifest) {
       if (layer.offsetY !== undefined && !Number.isInteger(layer.offsetY)) {
         fail('field.invalid', `${at}/offsetY`, 'offsetY must be an integer when set.');
       }
+      if (layer.transform !== undefined) {
+        validateLayerTransform(layer.transform, `${at}/transform`, fail);
+      }
     });
     // A draw number says when an object draws, so two layers cannot share one.
     /** @type {Map<number, string[]>} */
@@ -250,6 +253,35 @@ function validatePoints(p, at, width, height, fail) {
     if (width > 0 && height > 0 && (pt[0] < 0 || pt[0] > width || pt[1] < 0 || pt[1] > height)) {
       return fail('path.out-of-bounds', `${at}/points/${i}`, `Path "${label}" point ${i} lies outside the ${width}×${height} canvas.`);
     }
+  }
+}
+
+/**
+ * Optional opacity / flip on a layer (decision 0079 / C137).
+ * @param {unknown} transform
+ * @param {string} at
+ * @param {(code: string, path: string, message: string) => void} fail
+ */
+function validateLayerTransform(transform, at, fail) {
+  if (!isObject(transform)) {
+    return fail('field.invalid', at, 'transform must be an object when set.');
+  }
+  for (const key of Object.keys(transform)) {
+    if (key !== 'opacity' && key !== 'flipX' && key !== 'flipY') {
+      fail('field.invalid', `${at}/${key}`, `Unknown transform field "${key}".`);
+    }
+  }
+  if (transform.opacity !== undefined) {
+    const opacity = transform.opacity;
+    if (!Number.isInteger(opacity) || /** @type {number} */ (opacity) < 0 || /** @type {number} */ (opacity) > 100) {
+      fail('field.invalid', `${at}/opacity`, 'opacity must be an integer from 0 to 100 when set.');
+    }
+  }
+  if (transform.flipX !== undefined && typeof transform.flipX !== 'boolean') {
+    fail('field.invalid', `${at}/flipX`, 'flipX must be a boolean when set.');
+  }
+  if (transform.flipY !== undefined && typeof transform.flipY !== 'boolean') {
+    fail('field.invalid', `${at}/flipY`, 'flipY must be a boolean when set.');
   }
 }
 

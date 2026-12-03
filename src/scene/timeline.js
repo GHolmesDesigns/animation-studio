@@ -6,6 +6,12 @@
 // the pilot timebase is 30 fps, so one frame is exactly 20 ticks. Nothing in this
 // module reads a clock or a random source, and nothing mutates the scene.
 
+import {
+  isIdentityTransform,
+  mirrorPointsAboutBounds,
+  normalizeLayerTransform,
+} from './layer-transform.js';
+
 export const TICKS_PER_SECOND = 600;
 export const FPS = 30;
 export const TICKS_PER_FRAME = TICKS_PER_SECOND / FPS;
@@ -82,6 +88,8 @@ export const ticksToFrame = (ticks) => Math.floor(ticks / TICKS_PER_FRAME);
  */
 export function resolveTimeline(scene) {
   const stackIndex = new Map(scene.layers.map((l) => [l.id, l.stackIndex]));
+  /** @type {Map<string, import('./import-prepared-scene.js').SceneLayer>} */
+  const layersById = new Map(scene.layers.map((l) => [l.id, l]));
   const byId = new Map(scene.paths.map((p) => [p.id, p]));
 
   /** @type {Stroke[]} */
@@ -89,11 +97,13 @@ export function resolveTimeline(scene) {
   let cursor = 0;
   for (const id of scene.drawOrder) {
     const path = /** @type {import('./import-prepared-scene.js').ScenePath} */ (byId.get(id));
+    const layer = layersById.get(path.layerId);
+    const points = mirrorStrokePoints(path.points, layer);
     /** @type {number[]} */
     const cumulativePx = [0];
-    for (let i = 1; i < path.points.length; i += 1) {
-      const dx = path.points[i][0] - path.points[i - 1][0];
-      const dy = path.points[i][1] - path.points[i - 1][1];
+    for (let i = 1; i < points.length; i += 1) {
+      const dx = points[i][0] - points[i - 1][0];
+      const dy = points[i][1] - points[i - 1][1];
       cumulativePx.push(cumulativePx[i - 1] + Math.sqrt(dx * dx + dy * dy));
     }
     const lengthPx = cumulativePx[cumulativePx.length - 1];
@@ -110,7 +120,7 @@ export function resolveTimeline(scene) {
       startTicks,
       endTicks,
       lengthPx,
-      points: path.points,
+      points,
       cumulativePx,
     });
     cursor = endTicks;
@@ -212,6 +222,18 @@ export function assertFrame(timeline, frame) {
   if (frame < 0 || frame > timeline.durationFrames) {
     throw new RangeError(`Frame ${frame} is outside this scene (0 to ${timeline.durationFrames}).`);
   }
+}
+
+/**
+ * Pen and brush follow flipped path points when a layer is mirrored.
+ * @param {ReadonlyArray<readonly [number, number]>} points
+ * @param {import('./import-prepared-scene.js').SceneLayer | undefined} layer
+ */
+function mirrorStrokePoints(points, layer) {
+  if (!layer) return points;
+  const transform = normalizeLayerTransform(layer.transform);
+  if (isIdentityTransform(transform) || (!transform.flipX && !transform.flipY)) return points;
+  return mirrorPointsAboutBounds(points, layer.bounds, transform);
 }
 
 /**

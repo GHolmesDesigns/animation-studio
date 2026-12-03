@@ -1,7 +1,11 @@
 // @ts-check
-// Compose layer stack, visibility, and lock edits (decision 0076).
+// Compose layer stack, visibility, lock, and transform edits (decisions 0076, 0079).
 
 import { SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
+import {
+  isIdentityTransform,
+  normalizeLayerTransform,
+} from '../scene/layer-transform.js';
 import { reviseProjectScene } from './io.js';
 
 /**
@@ -273,4 +277,89 @@ export function setLayerTranslate(project, sceneId, layerId, offsetX, offsetY) {
   const row = project.scenes[entry.index];
   const approval = syncApprovedPaths(row.approval, nextScene);
   return reviseProjectScene(project, sceneId, nextScene, approval);
+}
+
+/**
+ * @param {SceneLayer} layer
+ * @param {Partial<import('../scene/layer-transform.js').LayerTransform>} patch
+ * @returns {SceneLayer}
+ */
+function withLayerTransform(layer, patch) {
+  const current = normalizeLayerTransform(layer.transform);
+  const next = normalizeLayerTransform({
+    opacity: patch.opacity ?? current.opacity,
+    flipX: patch.flipX ?? current.flipX,
+    flipY: patch.flipY ?? current.flipY,
+  });
+  if (isIdentityTransform(next)) {
+    if (layer.transform === undefined) return layer;
+    const { transform: _drop, ...rest } = layer;
+    return /** @type {SceneLayer} */ (rest);
+  }
+  return { ...layer, transform: next };
+}
+
+/**
+ * Set a layer's opacity percent (0–100). Locked layers refuse.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {number} opacity
+ */
+export function setLayerOpacity(project, sceneId, layerId, opacity) {
+  if (!Number.isInteger(opacity) || opacity < 0 || opacity > 100) {
+    return failed([{
+      code: 'body.invalid',
+      path: '/opacity',
+      message: 'opacity must be an integer from 0 to 100.',
+    }]);
+  }
+  const entry = sceneEntry(project, sceneId);
+  if (!entry.ok) return entry;
+  const found = findLayer(entry.scene.layers, layerId);
+  if (!found.ok) return found;
+  if (found.layer.locked === true) {
+    return failed([{
+      code: 'layer.locked',
+      path: '/layerId',
+      message: `Layer "${found.layer.name}" is locked and cannot change opacity.`,
+    }]);
+  }
+  const layers = entry.scene.layers.map((row) => (
+    row.id === layerId ? withLayerTransform(row, { opacity }) : row
+  ));
+  return reviseProjectScene(project, sceneId, withLayers(entry.scene, layers));
+}
+
+/**
+ * Set a layer's horizontal and vertical flip. Locked layers refuse.
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string} layerId
+ * @param {boolean} flipX
+ * @param {boolean} flipY
+ */
+export function setLayerFlip(project, sceneId, layerId, flipX, flipY) {
+  if (typeof flipX !== 'boolean' || typeof flipY !== 'boolean') {
+    return failed([{
+      code: 'body.invalid',
+      path: '/flip',
+      message: 'flipX and flipY must be booleans.',
+    }]);
+  }
+  const entry = sceneEntry(project, sceneId);
+  if (!entry.ok) return entry;
+  const found = findLayer(entry.scene.layers, layerId);
+  if (!found.ok) return found;
+  if (found.layer.locked === true) {
+    return failed([{
+      code: 'layer.locked',
+      path: '/layerId',
+      message: `Layer "${found.layer.name}" is locked and cannot be flipped.`,
+    }]);
+  }
+  const layers = entry.scene.layers.map((row) => (
+    row.id === layerId ? withLayerTransform(row, { flipX, flipY }) : row
+  ));
+  return reviseProjectScene(project, sceneId, withLayers(entry.scene, layers));
 }

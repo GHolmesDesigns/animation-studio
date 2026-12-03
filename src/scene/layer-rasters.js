@@ -7,9 +7,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decodePng } from './png-decode.js';
+import { normalizeLayerTransform } from './layer-transform.js';
 import { DEFAULT_REVEAL_BRUSH_DIAMETER_PX } from './render-frame.js';
 
 /**
+ * @typedef {import('./layer-transform.js').LayerTransform} LayerTransform
  * @typedef {{
  *   id: string,
  *   stackIndex: number,
@@ -18,6 +20,7 @@ import { DEFAULT_REVEAL_BRUSH_DIAMETER_PX } from './render-frame.js';
  *   height: number,
  *   data: Uint8Array,
  *   revealBrushDiameterPx: number,
+ *   transform: LayerTransform,
  * }} LayerRaster
  */
 
@@ -64,6 +67,7 @@ export function loadLayerRasters(scene) {
       height: bitmap.height,
       data: toRgba(bitmap),
       revealBrushDiameterPx: layer.revealBrushDiameterPx ?? DEFAULT_REVEAL_BRUSH_DIAMETER_PX,
+      transform: normalizeLayerTransform(layer.transform),
     });
   }
   return rasters;

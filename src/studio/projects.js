@@ -107,6 +107,11 @@ export function studioProjectSummary(project, folderId) {
           offsetX: layer.offsetX ?? 0,
           offsetY: layer.offsetY ?? 0,
           drawNumber: typeof layer.drawNumber === 'number' ? layer.drawNumber : null,
+          transform: {
+            opacity: layer.transform?.opacity ?? 100,
+            flipX: layer.transform?.flipX === true,
+            flipY: layer.transform?.flipY === true,
+          },
           bounds: {
             x: layer.bounds.x,
             y: layer.bounds.y,

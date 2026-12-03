@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { importPreparedScene, validateManifest } from './index.js';
+import { importPreparedScene, SUPPORTED_SCHEMA_VERSION, validateManifest } from './index.js';
 import { decodePng } from './png-decode.js';
 import { locateLayer } from './locate-layer.js';
 import { prepareHandoff } from './prepare-handoff.js';
@@ -196,7 +196,7 @@ test('refuses unsafe output folders and unreadable PSDs', () => {
 
 test('handoff layer bounds are validated against the canvas and the image size', () => {
   const base = JSON.parse(readFileSync(new URL('../../fixtures/prepared-scene/handoff.json', import.meta.url), 'utf8'));
-  base.schemaVersion = 4;
+  base.schemaVersion = SUPPORTED_SCHEMA_VERSION;
   const withBounds = (bounds) => ({ ...base, layers: base.layers.map((l, i) => (i === 0 ? { ...l, bounds } : l)) });
   assert.deepEqual(validateManifest(withBounds({ x: 0, y: 0, width: 320, height: 180 })), []);
   assert.deepEqual(validateManifest(withBounds({ x: 300, y: 0, width: 50, height: 10 })).map((e) => e.code), ['layer.out-of-bounds']);

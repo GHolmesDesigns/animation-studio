@@ -83,6 +83,7 @@ export function mergeTracedScene(original, assembled, tracedLayerIds) {
       ...(typeof prev.revealBrushDiameterPx === 'number'
         ? { revealBrushDiameterPx: prev.revealBrushDiameterPx }
         : {}),
+      ...(prev.transform ? { transform: { ...prev.transform } } : {}),
     };
   });
 
