@@ -14,7 +14,6 @@ const TICKS_PER_SECOND = TICKS_PER_FRAME * 30;
  *   sceneName: string | null,
  *   length: string | null,
  *   layerName: string | null,
- *   layerSize: string | null,
  * }} ComposeSelectionFacts
  * @typedef {{
  *   createElement: (tag: string) => any,
@@ -50,24 +49,10 @@ export function formatComposeSceneLength(durationTicks) {
  * @param {string | null | undefined} layerId
  * @returns {ComposeSelectionFacts}
  */
-/**
- * @param {unknown} bounds
- * @returns {string | null}
- */
-function formatLayerSize(bounds) {
-  if (!bounds || typeof bounds !== 'object') return null;
-  const row = /** @type {{ width?: unknown, height?: unknown }} */ (bounds);
-  if (!Number.isFinite(row.width) || !Number.isFinite(row.height)) return null;
-  const width = /** @type {number} */ (row.width);
-  const height = /** @type {number} */ (row.height);
-  if (width <= 0 || height <= 0) return null;
-  return `${Math.round(width)} × ${Math.round(height)} px`;
-}
-
 export function composeSelectionFacts(project, sceneId, layerId) {
   const scene = composeSceneRow(project, sceneId);
   if (!scene) {
-    return { sceneName: null, length: null, layerName: null, layerSize: null };
+    return { sceneName: null, length: null, layerName: null };
   }
   const sceneName = typeof scene.name === 'string' && scene.name.trim() !== ''
     ? scene.name.trim()
@@ -78,15 +63,10 @@ export function composeSelectionFacts(project, sceneId, layerId) {
   const layer = wanted === ''
     ? null
     : layers.find((row) => row.id === wanted) ?? null;
-  const rawLayers = Array.isArray(scene.layers) ? scene.layers : [];
-  const rawLayer = wanted === ''
-    ? null
-    : rawLayers.find((row) => row && typeof row === 'object' && row.id === wanted) ?? null;
   return {
     sceneName,
     length,
     layerName: layer ? layer.name : null,
-    layerSize: layer ? formatLayerSize(rawLayer?.bounds) : null,
   };
 }
 
@@ -152,11 +132,6 @@ export function renderComposeFacts(doc, root, project, sceneId, layerId) {
     layerBlock.append(
       factRow(doc, 'Layer', facts.layerName, 'compose-fact-layer-name'),
     );
-    if (facts.layerSize !== null) {
-      layerBlock.append(
-        factRow(doc, 'Size', facts.layerSize, 'compose-fact-layer-size'),
-      );
-    }
   }
 
   root.replaceChildren(heading, sceneBlock, layerBlock);

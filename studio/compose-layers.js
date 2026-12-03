@@ -14,7 +14,7 @@
  * @typedef {{
  *   createElement: (tag: string) => any,
  * }} ComposeDom
- * @typedef {'stack-order' | 'layer-hidden' | 'layer-lock' | 'layer-translate'} ComposeLayerAction
+ * @typedef {'stack-order' | 'layer-hidden' | 'layer-lock' | 'layer-translate' | 'layer-opacity' | 'layer-flip' | 'layer-scale-rotate'} ComposeLayerAction
  */
 
 /** Dock tabs that are reserved for a later stage. Uploads is live (C124). */

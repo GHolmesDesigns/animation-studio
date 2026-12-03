@@ -1385,6 +1385,7 @@ test('studio layer edits persist across reopen and change preview when a layer i
           offsetY: 3,
           drawNumber: null,
           transform: { opacity: 100, flipX: false, flipY: false },
+          contentBounds: { width: 120, height: 60 },
           bounds: { x: 46, y: 43, width: 120, height: 60 },
         },
       );
