@@ -394,6 +394,39 @@ export function setSceneCue(project, sceneId, cueTicks) {
 }
 
 /**
+ * Save a scene's narration opening phrase (or null for a closing scene with no
+ * words of its own). Used by time-to-narration so a later run can re-time
+ * without retyping (decision 0077 / C129).
+ * @param {Project} project
+ * @param {string} sceneId
+ * @param {string | null} phrase
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
+ */
+export function setScenePhrase(project, sceneId, phrase) {
+  if (phrase !== null && (typeof phrase !== 'string' || phrase.trim() === '')) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'phrase.invalid',
+        path: '/phrase',
+        message: 'phrase must be null or a non-empty string.',
+      }],
+    };
+  }
+  const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
+  if (index < 0) {
+    return {
+      ok: false,
+      errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }],
+    };
+  }
+  const scenes = project.scenes.map((entry, i) => (
+    i === index ? { ...entry, phrase: phrase === null ? null : phrase } : entry
+  ));
+  return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/**
  * Set the hold after the last stroke and rebuild authored timing.
  * @param {Project} project
  * @param {string} sceneId

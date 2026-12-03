@@ -40,6 +40,7 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  *   cueTicks: number,
  *   holdTicks: number,
  *   objectCues: ReadonlyArray<ObjectCue>,
+ *   phrase: string | null,
  * }} ProjectScene
  * @typedef {{
  *   schemaVersion: number,
@@ -80,6 +81,7 @@ export function remasterScene(scene, id, name) {
  *   cueTicks?: number,
  *   holdTicks?: number,
  *   objectCues?: ReadonlyArray<ObjectCue>,
+ *   phrase?: string | null,
  * }>} entries
  * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
  */
@@ -114,6 +116,7 @@ export function createProject(id, name, entries) {
       cueTicks: entry.cueTicks ?? 0,
       holdTicks,
       objectCues,
+      phrase: entry.phrase ?? null,
     });
   }
   return {
@@ -184,6 +187,7 @@ export function saveProject(directory, project) {
         cueTicks: entry.cueTicks,
         holdTicks: entry.holdTicks,
         objectCues: entry.objectCues.map((c) => cloneObjectCue(c)),
+        phrase: entry.phrase,
       });
     }
 
@@ -377,6 +381,7 @@ export function loadProject(directory) {
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
       objectCues,
+      phrase: ref.phrase ?? null,
     });
   }
 
@@ -485,6 +490,7 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
       cueTicks: previous.cueTicks,
       holdTicks: previous.holdTicks,
       objectCues,
+      phrase: previous.phrase,
     }
     : entry));
   return {

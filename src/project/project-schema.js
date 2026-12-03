@@ -1,6 +1,7 @@
 // @ts-check
 // Schema for the pilot project document (decision records 0008, 0024, 0031, 0038).
 // Schema 6 adds an optional word anchor on each object cue.
+// Schema 7 stores each scene's narration opening phrase (decision 0077 / C129).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
@@ -9,7 +10,7 @@
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 6;
+export const PROJECT_SCHEMA_VERSION = 7;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -75,6 +76,7 @@ const TICKS_PER_FRAME = 20;
  *   cueTicks: number,
  *   holdTicks: number,
  *   objectCues: ReadonlyArray<ObjectCue>,
+ *   phrase: string | null,
  * }} ProjectSceneRef
  * @typedef {{
  *   schemaVersion: number,
@@ -279,6 +281,15 @@ function validateSceneCues(scene, at, schemaVersion, narrationWords, fail) {
   if (!Number.isInteger(scene.holdTicks) || /** @type {number} */ (scene.holdTicks) < 0
     || /** @type {number} */ (scene.holdTicks) % TICKS_PER_FRAME !== 0) {
     fail('cue.invalid', `${at}/holdTicks`, 'holdTicks must be a non-negative multiple of one frame.');
+  }
+  if (schemaVersion >= 7) {
+    if (!Object.prototype.hasOwnProperty.call(scene, 'phrase')) {
+      fail('field.missing', `${at}/phrase`, 'phrase is required (null when the scene has no saved opening words).');
+    } else if (scene.phrase !== null && (typeof scene.phrase !== 'string' || scene.phrase.trim() === '')) {
+      fail('phrase.invalid', `${at}/phrase`, 'phrase must be null or a non-empty string.');
+    } else if (typeof scene.phrase === 'string' && scene.phrase.length > PROJECT_LIMITS.nameLength) {
+      fail('phrase.invalid', `${at}/phrase`, `phrase must be at most ${PROJECT_LIMITS.nameLength} characters.`);
+    }
   }
   if (!Array.isArray(scene.objectCues)) {
     fail('field.missing', `${at}/objectCues`, 'objectCues is required.');

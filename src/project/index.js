@@ -6,7 +6,7 @@ export {
 export { migrateProjectDocument, MIGRATIONS } from './migrate.js';
 export { authorTiming, timelineFromAuthored } from './timing.js';
 export {
-  applyCues, deriveObjectCues, setSceneCue, setSceneHold, setObjectCue,
+  applyCues, deriveObjectCues, setSceneCue, setSceneHold, setScenePhrase, setObjectCue,
   setObjectDrawDuration, setObjectReveal, setObjectAnchor, setObjectVisibleFrom, fitSceneDrawWindow,
   videoDurationTicks, narrationOverrun, absoluteFrameFromTicks, absoluteObjectFrame,
   isFrameAligned,
