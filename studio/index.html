@@ -80,6 +80,14 @@
           <h1 id="project-name" class="type-title project-name"></h1>
           <p id="project-error" class="type-body notice project-status" hidden></p>
         </div>
+        <div class="history-controls">
+          <div class="history-actions" role="group" aria-label="Undo and redo">
+            <button type="button" id="history-undo" class="control" disabled aria-label="Undo" title="Undo" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
+            <button type="button" id="history-redo" class="control" disabled aria-label="Redo" title="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y">Redo</button>
+          </div>
+          <p id="history-status" class="type-body notice history-status" aria-live="polite" hidden></p>
+          <button type="button" id="history-reload" class="control" hidden aria-describedby="history-status">Reload</button>
+        </div>
         <nav id="mode-nav" class="mode-nav" aria-label="Editor">
           <a id="mode-compose" class="mode-tab" href="?mode=compose" data-editor-mode="compose">Compose</a>
           <a id="mode-animate" class="mode-tab" href="?mode=animate" data-editor-mode="animate" aria-current="page">Animate</a>

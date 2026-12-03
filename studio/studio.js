@@ -29,6 +29,11 @@ import {
   parseEditorMode,
 } from './editor-mode.js';
 import {
+  bindHistoryControls,
+  historySceneHref,
+  historySelectionAfterStep,
+} from './history-controls.js';
+import {
   composeSceneHref,
   composeSceneIdAfterAdd,
   composeSceneIdAfterDuplicate,
@@ -172,6 +177,13 @@ let composeTraceBusy = false;
 let composeTraceAbort = null;
 /** @type {Map<string, Set<string>>} */
 const composeTraceWipeByScene = new Map();
+/** @type {ReturnType<typeof bindHistoryControls> | null} */
+let historyControls = null;
+
+function noteStudioHistory() {
+  if (!historyControls) return;
+  void historyControls.noteEdit();
+}
 
 const homeView = document.getElementById('view-home');
 const projectView = document.getElementById('view-project');
@@ -677,6 +689,7 @@ function applyNarrationProject(project) {
   applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   if (preflightList) renderPreflight(document, preflightList, project);
+  noteStudioHistory();
 }
 
 /**
@@ -920,6 +933,7 @@ async function onSaveSceneTiming(detail) {
     });
     setSceneTimingStatus(`Saved the ${detail.field} for ${scene?.name ?? detail.sceneId}.`);
     if (detail.fromTimeline) setTimelineStatus('');
+    noteStudioHistory();
   } finally {
     timingSaveInFlight = false;
   }
@@ -979,6 +993,7 @@ async function onSaveObjectTiming(detail) {
         : 'word anchor';
     setObjectTimingStatus(`${cleared ? 'Cleared' : 'Saved'} the ${label} for ${name}.`);
     if (detail.fromTimeline) setTimelineStatus('');
+    noteStudioHistory();
     await showFrame(currentFrame);
   } finally {
     timingSaveInFlight = false;
@@ -1235,6 +1250,7 @@ async function onComposeSceneTrace() {
     applyTimingView(view);
     selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
     setComposeSceneStatus(composeSceneStatus, '');
+    noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
   } finally {
     composeTraceBusy = false;
@@ -1293,6 +1309,7 @@ async function onComposeSceneWrite(action, body) {
       syncComposeSceneInUrl(selectedComposeSceneId, action === 'scene-delete');
     }
     setComposeSceneStatus(composeSceneStatus, '');
+    noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
     if (action === 'scene-delete') {
       focusComposeSceneRow(composeSceneList, selectedComposeSceneId);
@@ -1503,6 +1520,7 @@ async function onComposePsdImport(groupName) {
     applyTimingView(view);
     selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
     setComposeUploadStatus(composeUploadsStatus, `Imported ${groupName}.`);
+    noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
   } finally {
     composeUploadBusy = false;
@@ -1543,6 +1561,7 @@ async function onComposeLayerWrite(action, body) {
     applyTimingView(view);
     selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
     setComposeLayerStatus(composeLayerStatus, '');
+    noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
   } finally {
     composeLayerSaveInFlight = false;
@@ -1620,6 +1639,7 @@ function selectEditorMode(mode) {
 
 async function loadHome() {
   timingGeneration += 1;
+  historyControls?.clear();
   stopPlayback();
   currentProjectId = null;
   currentProjectSummary = null;
@@ -1702,6 +1722,7 @@ async function loadHome() {
 async function loadProject(projectId, options = {}) {
   timingGeneration += 1;
   const generation = timingGeneration;
+  historyControls?.clear();
   stopPlayback();
   currentProposalId = null;
   setSiteHeaderVisible(false);
@@ -1746,6 +1767,7 @@ async function loadProject(projectId, options = {}) {
     clearComposePreview();
     if (preflightList) preflightList.replaceChildren();
     btnExport.disabled = true;
+    historyControls?.clear();
     return;
   }
   if (generation !== timingGeneration) return;
@@ -1771,10 +1793,64 @@ async function loadProject(projectId, options = {}) {
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   applyComposeScenes(parseComposeScene(window.location.search) ?? selectedComposeSceneId);
   syncModeTabHrefs(project.folderId);
+  void historyControls?.load(project.folderId);
   btnExport.disabled = false;
   await showFrame(currentFrame);
   if (parseEditorMode(window.location.search) === 'compose') {
     void showComposeCuePreview(selectedComposeSceneId);
+  }
+}
+
+/**
+ * Refresh Compose, Animate, and Deliver from a history step.
+ * Keeps the selected scene and layer when they still exist, selects a scene
+ * that came back, and otherwise falls back to the first scene.
+ * The scene query is updated to match. This does not reload the page.
+ * @param {Record<string, any>} project
+ */
+async function applyHistoryProject(project) {
+  const before = currentProjectSummary;
+  const selection = historySelectionAfterStep(
+    before,
+    project,
+    selectedComposeSceneId,
+    selectedComposeLayerId,
+  );
+  currentProjectSummary = project;
+  selectedComposeSceneId = selection.sceneId;
+  selectedComposeLayerId = selection.layerId;
+  if (projectName && typeof project?.name === 'string' && project.name !== '') {
+    projectName.textContent = project.name;
+  }
+  const view = sceneTimingView(project);
+  applyTimingView(view);
+  setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
+  applyComposeScenes(selectedComposeSceneId);
+  if (preflightList) renderPreflight(document, preflightList, project);
+  const id = routeProjectId();
+  if (id) {
+    syncModeTabHrefs(id);
+    const next = historySceneHref(
+      `${window.location.pathname}${window.location.search}`,
+      selectedComposeSceneId,
+    );
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (next !== current) {
+      history.replaceState(
+        { editorMode: parseEditorMode(next), composeScene: selectedComposeSceneId },
+        '',
+        next,
+      );
+    }
+  }
+  void showComposeCuePreview(selectedComposeSceneId);
+  await showFrame(currentFrame);
+  const composePanel = document.getElementById('mode-panel-compose');
+  const composeOpen = !!composePanel
+    && composePanel.hidden !== true
+    && !composePanel.hasAttribute('hidden');
+  if (selection.restoredSceneId && composeOpen) {
+    focusComposeSceneRow(composeSceneList, selectedComposeSceneId);
   }
 }
 
@@ -2432,5 +2508,19 @@ bindNewProject(document, {
   },
 });
 if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
+
+historyControls = bindHistoryControls(document, window, {
+  fetchImpl: fetch,
+  isActive() {
+    return currentProjectId !== null && !!projectView && !projectView.hasAttribute('hidden');
+  },
+  onApplied(result) {
+    if (!result.project) return undefined;
+    return applyHistoryProject(result.project);
+  },
+  onReload() {
+    if (currentProjectId !== null) void loadProject(currentProjectId);
+  },
+});
 
 void route();
