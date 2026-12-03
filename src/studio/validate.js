@@ -648,6 +648,119 @@ export function parseSceneTraceBody(body) {
 
 /**
  * @param {unknown} body
+ * @returns {{
+ *   ok: true,
+ *   body: { scenes: Array<{ sceneId: string, phrase: string | null }> },
+ * } | { ok: false, errors: StudioError[] }}
+ */
+export function parseTimeToNarrationBody(body) {
+  if (body === undefined || body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/', 'Body must be a JSON object with scenes.')],
+    };
+  }
+  /** @type {Record<string, unknown>} */
+  const record = /** @type {Record<string, unknown>} */ (body);
+  for (const key of Object.keys(record)) {
+    if (key !== 'scenes') {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
+      };
+    }
+  }
+  if (!Array.isArray(record.scenes) || record.scenes.length === 0) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/scenes', 'scenes must list at least one scene.')],
+    };
+  }
+  /** @type {Array<{ sceneId: string, phrase: string | null }>} */
+  const scenes = [];
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (let i = 0; i < record.scenes.length; i += 1) {
+    const row = record.scenes[i];
+    const at = `/scenes/${i}`;
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', at, 'Each scene must be { sceneId, phrase }.')],
+      };
+    }
+    /** @type {Record<string, unknown>} */
+    const item = /** @type {Record<string, unknown>} */ (row);
+    for (const key of Object.keys(item)) {
+      if (key !== 'sceneId' && key !== 'phrase') {
+        return {
+          ok: false,
+          errors: [studioError('body.invalid', `${at}/${key}`, `Unknown field "${key}".`)],
+        };
+      }
+    }
+    const sceneId = parseTimingId(item.sceneId, 'sceneId');
+    if (!sceneId.ok) {
+      return {
+        ok: false,
+        errors: sceneId.errors.map((error) => ({
+          ...error,
+          path: error.path === '/sceneId' ? `${at}/sceneId` : error.path,
+        })),
+      };
+    }
+    if (seen.has(sceneId.id)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `${at}/sceneId`, `Scene "${sceneId.id}" is listed more than once.`)],
+      };
+    }
+    seen.add(sceneId.id);
+    if (!Object.prototype.hasOwnProperty.call(item, 'phrase')) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `${at}/phrase`, 'phrase is required (string or null).')],
+      };
+    }
+    if (item.phrase !== null && (typeof item.phrase !== 'string' || item.phrase.trim() === '')) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', `${at}/phrase`, 'phrase must be a non-empty string or null.')],
+      };
+    }
+    if (item.phrase === null && i !== record.scenes.length - 1) {
+      return {
+        ok: false,
+        errors: [studioError(
+          'body.invalid',
+          `${at}/phrase`,
+          'null phrase is allowed only on the last scene after a narrated scene.',
+        )],
+      };
+    }
+    scenes.push({
+      sceneId: sceneId.id,
+      phrase: item.phrase === null ? null : /** @type {string} */ (item.phrase),
+    });
+  }
+  if (scenes.length > 1 && scenes[scenes.length - 1].phrase === null) {
+    const prior = scenes.slice(0, -1);
+    if (!prior.some((scene) => scene.phrase !== null)) {
+      return {
+        ok: false,
+        errors: [studioError(
+          'body.invalid',
+          `/scenes/${scenes.length - 1}/phrase`,
+          'null phrase is allowed only on the last scene after a narrated scene.',
+        )],
+      };
+    }
+  }
+  return { ok: true, body: { scenes } };
+}
+
+/**
+ * @param {unknown} body
  * @returns {{ ok: true, body: { sceneId: string, uploadId: string, group: string } } | { ok: false, errors: StudioError[] }}
  */
 export function parsePsdImportBody(body) {

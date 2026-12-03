@@ -27,6 +27,7 @@ import {
   postStudioNarration,
   postStudioNarrationWords,
 } from './narration.js';
+import { postStudioTimeToNarration } from './time-to-narration.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { resolvePathUnderRoot, studioError } from './paths.js';
 import {
@@ -41,6 +42,7 @@ import {
   parsePsdImportBody,
   parseSceneBody,
   parseSceneTraceBody,
+  parseTimeToNarrationBody,
   parseTimingBody,
 } from './validate.js';
 
@@ -886,6 +888,35 @@ export function createStudioServer(options = {}) {
           }
           return;
         }
+      }
+
+      const timeToNarrationMatch = pathname.match(/^\/api\/projects\/([^/]+)\/time-to-narration$/);
+      if (method === 'POST' && timeToNarrationMatch) {
+        const decoded = decodePathSegment(timeToNarrationMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        let body;
+        try {
+          body = await readJsonBody(req);
+        } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+          return;
+        }
+        const parsed = parseTimeToNarrationBody(body);
+        if (!parsed.ok) {
+          sendErrors(res, 400, parsed.errors);
+          return;
+        }
+        await postStudioTimeToNarration(req, res, {
+          projectsDir: config.projectsDir,
+          projectId: decoded.value,
+          body: parsed.body,
+          sendErrors,
+        });
+        return;
       }
 
       const narrationWordsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/narration\/words$/);
