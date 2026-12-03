@@ -75,6 +75,7 @@ import {
   postComposeSceneTrace,
 } from './compose-trace.js';
 import { bindComposeCanvasPointer } from './compose-canvas.js';
+import { bindComposeKeyboardShortcuts } from './compose-keyboard.js';
 import { renderComposeFacts } from './compose-facts.js';
 import {
   bindLaterRail,
@@ -149,6 +150,8 @@ let selectedObjectSceneId = null;
 let selectedComposeSceneId = null;
 /** @type {string | null} */
 let selectedComposeLayerId = null;
+/** When true, Escape cleared the layer; the dock keeps no aria-current. */
+let composeLayerSelectionCleared = false;
 /** @type {number} */
 let timingGeneration = 0;
 /** @type {boolean} */
@@ -1327,12 +1330,15 @@ async function onComposeSceneWrite(action, body) {
 function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
   if (!composeLayerList) {
     selectedComposeLayerId = null;
+    composeLayerSelectionCleared = false;
     applyComposeFacts();
     return null;
   }
   const wipeNames = selectedComposeSceneId
     ? (composeTraceWipeByScene.get(selectedComposeSceneId) ?? null)
     : null;
+  const allowEmpty = composeLayerSelectionCleared === true
+    && (wantedLayerId === null || wantedLayerId === undefined || wantedLayerId === '');
   selectedComposeLayerId = renderComposeLayerList(
     document,
     composeLayerList,
@@ -1341,6 +1347,7 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
     selectedComposeSceneId,
     wantedLayerId,
     {
+      allowEmptySelection: allowEmpty,
       wipeLayerNames: wipeNames,
       layerTraceMark: composeLayerTraceMark,
       onSelect(layerId) {
@@ -1368,6 +1375,7 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
       },
     },
   );
+  if (selectedComposeLayerId !== null) composeLayerSelectionCleared = false;
   applyComposeFacts();
   applyComposeUploads();
   return selectedComposeLayerId;
@@ -1590,6 +1598,7 @@ function selectComposeScene(sceneId) {
   const id = routeProjectId();
   if (!id) return;
   selectedComposeLayerId = null;
+  composeLayerSelectionCleared = false;
   selectedComposeSceneId = applyComposeScenes(sceneId);
   const mode = parseEditorMode(window.location.search);
   const selectedMode = mode === 'compose' ? mode : 'compose';
@@ -1608,7 +1617,16 @@ function selectComposeScene(sceneId) {
  * @param {string} layerId
  */
 function selectComposeLayer(layerId) {
+  composeLayerSelectionCleared = false;
   selectedComposeLayerId = applyComposeLayers(layerId);
+}
+
+/**
+ * Clear the Compose layer selection without writing the project.
+ */
+function clearComposeLayerSelection() {
+  composeLayerSelectionCleared = true;
+  selectedComposeLayerId = applyComposeLayers(null);
 }
 
 /**
@@ -1645,6 +1663,7 @@ async function loadHome() {
   currentProjectSummary = null;
   selectedComposeSceneId = null;
   selectedComposeLayerId = null;
+  composeLayerSelectionCleared = false;
   if (composeUploadAbort) composeUploadAbort.abort();
   composeUploadAbort = null;
   composeUploadBusy = false;
@@ -1819,6 +1838,7 @@ async function applyHistoryProject(project) {
   currentProjectSummary = project;
   selectedComposeSceneId = selection.sceneId;
   selectedComposeLayerId = selection.layerId;
+  composeLayerSelectionCleared = false;
   if (projectName && typeof project?.name === 'string' && project.name !== '') {
     projectName.textContent = project.name;
   }
@@ -2464,6 +2484,49 @@ if (composePreviewFrame) {
     },
   });
 }
+bindComposeKeyboardShortcuts(document, window, {
+  isActive() {
+    return currentProjectId !== null
+      && !!projectView
+      && !projectView.hasAttribute('hidden')
+      && parseEditorMode(window.location.search) === 'compose';
+  },
+  getProject() {
+    return currentProjectSummary;
+  },
+  getSceneId() {
+    return selectedComposeSceneId;
+  },
+  getLayerId() {
+    return selectedComposeLayerId;
+  },
+  saveInFlight() {
+    return composeLayerSaveInFlight;
+  },
+  onNudgeTranslate(layerId, offsetX, offsetY) {
+    void onComposeLayerWrite('layer-translate', {
+      sceneId: selectedComposeSceneId,
+      layerId,
+      offsetX,
+      offsetY,
+    });
+  },
+  onRestack(layerIds) {
+    void onComposeLayerWrite('stack-order', {
+      sceneId: selectedComposeSceneId,
+      layerIds,
+    });
+  },
+  onSelectScene(sceneId) {
+    selectComposeScene(sceneId);
+  },
+  onClearSelection() {
+    clearComposeLayerSelection();
+  },
+  onLockedMessage(message) {
+    setComposeLayerStatus(composeLayerStatus, message);
+  },
+});
 btnComposeSceneAdd?.addEventListener('click', () => {
   if (composeTraceBusy) return;
   void onComposeSceneWrite('scene-add', {});

@@ -70,15 +70,17 @@ export function composeSceneRow(project, sceneId) {
 
 /**
  * Chosen layer for Compose. Unknown or missing ids fall back to the first
- * layer. An empty list yields null.
+ * layer unless allowEmpty is set. An empty list yields null.
  * @param {ComposeLayer[]} layers
  * @param {string | null | undefined} layerId
+ * @param {{ allowEmpty?: boolean }} [options]
  * @returns {string | null}
  */
-export function resolveComposeLayerId(layers, layerId) {
+export function resolveComposeLayerId(layers, layerId, options = {}) {
   if (!Array.isArray(layers) || layers.length === 0) return null;
   const wanted = typeof layerId === 'string' ? layerId.trim() : '';
   if (wanted !== '' && layers.some((layer) => layer.id === wanted)) return wanted;
+  if (options.allowEmpty === true) return null;
   return layers[0]?.id ?? null;
 }
 
@@ -268,6 +270,7 @@ function dockControl(doc, label, className, onClick, options = {}) {
  *   onLocked?: (layerId: string, locked: boolean) => void,
  *   wipeLayerNames?: Iterable<string> | null,
  *   layerTraceMark?: (layer: ComposeLayer, wipeLayerNames: Iterable<string> | null | undefined) => string,
+ *   allowEmptySelection?: boolean,
  * }} [handlers]
  * @returns {string | null} resolved selection
  */
@@ -282,7 +285,9 @@ export function renderComposeLayerList(
 ) {
   const scene = composeSceneRow(project, sceneId);
   const layers = composeLayersFromScene(scene);
-  const selected = resolveComposeLayerId(layers, selectedLayerId);
+  const selected = resolveComposeLayerId(layers, selectedLayerId, {
+    allowEmpty: handlers.allowEmptySelection === true,
+  });
   const wipeNames = handlers.wipeLayerNames ?? null;
 
   if (layers.length === 0) {
