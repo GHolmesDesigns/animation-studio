@@ -16,12 +16,11 @@
  * @typedef {'stack-order' | 'layer-hidden' | 'layer-lock' | 'layer-translate'} ComposeLayerAction
  */
 
-/** Dock tabs that are reserved for a later stage. */
+/** Dock tabs that are reserved for a later stage. Uploads is live (C124). */
 export const COMPOSE_LATER_TAB_IDS = Object.freeze([
   'compose-tab-assets',
   'compose-tab-text',
   'compose-tab-ai',
-  'compose-tab-uploads',
 ]);
 
 /**

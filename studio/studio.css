@@ -423,6 +423,82 @@ body {
   color: var(--canvas);
 }
 
+.compose-dock-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.compose-dock-panel[hidden] {
+  display: none;
+}
+
+.compose-uploads-toolbar,
+.compose-uploads-progress,
+.compose-uploads-group-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.compose-uploads-action,
+.compose-uploads-import {
+  appearance: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.compose-uploads-action:disabled,
+.compose-uploads-import:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.compose-uploads-progress progress {
+  width: 100%;
+  max-width: 16rem;
+  height: 0.65rem;
+}
+
+.compose-uploads-group-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  max-width: 40rem;
+}
+
+.compose-uploads-group-list li {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--space-3) 0;
+}
+
+.compose-uploads-group-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.compose-uploads-group-summary {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.compose-uploads-import-reason {
+  margin: 0;
+}
+
 .compose-scenes-pane .type-heading {
   margin: 0 0 var(--space-3);
 }
