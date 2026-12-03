@@ -795,6 +795,90 @@ body {
   display: none;
 }
 
+.animate-time-to-narration-block .type-heading {
+  margin-top: 0;
+}
+
+.animate-time-to-narration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+
+.animate-time-to-narration-action {
+  appearance: none;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.animate-time-to-narration-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.animate-time-to-narration-reason {
+  margin: var(--space-2) 0 0;
+}
+
+.animate-time-to-narration-block #animate-time-to-narration-progress[hidden],
+.animate-time-to-narration-block #animate-time-to-narration-status:empty {
+  display: none;
+}
+
+.animate-time-to-narration-proposal,
+.animate-time-to-narration-replaced,
+.animate-time-to-narration-refusal {
+  margin-top: var(--space-3);
+}
+
+.animate-time-to-narration-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
+
+.animate-time-to-narration-table th,
+.animate-time-to-narration-table td {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  vertical-align: top;
+}
+
+.animate-time-to-narration-candidates,
+.animate-time-to-narration-replaced-list {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.scene-phrase-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.scene-phrase-field input[type="text"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.scene-phrase-closing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: normal;
+}
+
 .timing-forms {
   display: grid;
   gap: var(--space-5);

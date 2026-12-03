@@ -1,0 +1,610 @@
+// @ts-check
+// Time the open project to its narration from Animate (decision 0077 / C130).
+// Calls POST /api/projects/:id/time-to-narration. Progress is NDJSON. A refusal
+// leaves the timing surface as it was.
+
+/**
+ * @typedef {{
+ *   createElement: (tag: string) => any,
+ * }} AnimateTimeDom
+ * @typedef {{
+ *   sceneId: string,
+ *   phrase: string | null,
+ * }} TimeScenePhrase
+ * @typedef {{
+ *   index: number,
+ *   text: string,
+ *   matchedWords?: number,
+ *   of?: number,
+ *   firstWordMatches?: boolean,
+ *   beforeSearch?: boolean,
+ * }} PhraseCandidate
+ * @typedef {{
+ *   ok: true,
+ *   project: Record<string, any>,
+ *   proposal: Record<string, any>,
+ *   overwrittenHandSet: Array<Record<string, any>>,
+ * } | {
+ *   ok: false,
+ *   message: string,
+ *   code?: string,
+ *   sceneId?: string | null,
+ *   candidates?: PhraseCandidate[],
+ *   stoppedAt?: { step?: string, scene?: string | null },
+ *   refused: true,
+ * }} AnimateTimeToNarrationResult
+ */
+
+/**
+ * Word count from a studio project summary.
+ * @param {Record<string, any> | null | undefined} project
+ */
+export function projectNarrationWordCount(project) {
+  const words = project?.narration?.words;
+  return Array.isArray(words) ? words.length : 0;
+}
+
+/**
+ * Whether every scene has a usable opening phrase for Time to narration.
+ * The last scene may be null (closing / no words).
+ * @param {ReadonlyArray<TimeScenePhrase>} scenes
+ */
+export function phrasesReadyForTiming(scenes) {
+  if (!Array.isArray(scenes) || scenes.length === 0) return false;
+  for (let i = 0; i < scenes.length; i += 1) {
+    const phrase = scenes[i]?.phrase;
+    const isLast = i === scenes.length - 1;
+    if (phrase === null) {
+      if (!isLast) return false;
+      continue;
+    }
+    if (typeof phrase !== 'string' || phrase.trim() === '') return false;
+  }
+  return true;
+}
+
+/**
+ * Reason shown when Time to narration must stay disabled. Empty means enabled.
+ * @param {Record<string, any> | null | undefined} project
+ * @param {ReadonlyArray<TimeScenePhrase>} scenes
+ */
+export function timeToNarrationDisabledReason(project, scenes) {
+  const wordCount = projectNarrationWordCount(project);
+  if (wordCount === 0) {
+    return 'Add narration words before timing the project to its narration.';
+  }
+  if (!Array.isArray(scenes) || scenes.length === 0) {
+    return 'This project has no scenes to time.';
+  }
+  for (let i = 0; i < scenes.length; i += 1) {
+    const phrase = scenes[i]?.phrase;
+    const isLast = i === scenes.length - 1;
+    const name = typeof scenes[i]?.sceneId === 'string' ? scenes[i].sceneId : `scene ${i + 1}`;
+    if (phrase === null) {
+      if (!isLast) {
+        return `Only the last scene may use “no words (closing scene)”. Fill an opening phrase for ${name}.`;
+      }
+      continue;
+    }
+    if (typeof phrase !== 'string' || phrase.trim() === '') {
+      return `Enter an opening phrase for every scene, or mark the last scene as “no words (closing scene)”. Missing: ${name}.`;
+    }
+  }
+  return '';
+}
+
+/**
+ * Scene id named by a refusal, when the server or path carries one.
+ * @param {unknown} body
+ * @returns {string | null}
+ */
+export function refusedTimingSceneId(body) {
+  const record = /** @type {{
+ *   errors?: Array<{ message?: string, path?: string }>,
+ *   stoppedAt?: { scene?: string | null },
+ * }} */ (body);
+  const stopped = record?.stoppedAt?.scene;
+  if (typeof stopped === 'string' && stopped.length > 0) return stopped;
+  const message = record?.errors?.[0]?.message;
+  if (typeof message === 'string') {
+    const named = message.match(/^Scene\s+(\S+):/);
+    if (named) return named[1];
+  }
+  return null;
+}
+
+/**
+ * @param {unknown} body
+ */
+export function animateTimeToNarrationErrorMessage(body) {
+  const record = /** @type {{
+ *   errors?: Array<{
+ *     message?: string,
+ *     code?: string,
+ *     path?: string,
+ *     candidates?: PhraseCandidate[],
+ *   }>,
+ *   stoppedAt?: { scene?: string | null },
+ * }} */ (body);
+  const error = record?.errors?.[0];
+  const message = error?.message;
+  if (typeof message === 'string' && message.length > 0) return message;
+  const scene = refusedTimingSceneId(record);
+  if (typeof scene === 'string' && scene.length > 0) {
+    return `Timing was refused for scene ${scene}.`;
+  }
+  return 'Timing to narration was refused.';
+}
+
+/**
+ * Progress copy for NDJSON steps from the time-to-narration route.
+ * @param {string | undefined} step
+ * @param {string | null | undefined} scene
+ */
+export function timeToNarrationProgressLabel(step, scene) {
+  const sceneLabel = typeof scene === 'string' && scene.length > 0 ? ` (${scene})` : '';
+  if (step === 'propose') return 'Proposing cues and object words…';
+  if (step === 'cues') return 'Setting scene cues…';
+  if (step === 'objects') return 'Setting object words…';
+  if (step === 'fit') return `Fitting scene drawing into its narration window${sceneLabel}…`;
+  if (step === 'save') return 'Saving timed project…';
+  return 'Timing to narration…';
+}
+
+/**
+ * Visible status helper. Empty clears it.
+ * @param {{ textContent?: string, hidden?: boolean } | null | undefined} status
+ * @param {string} text
+ */
+export function setAnimateTimeToNarrationStatus(status, text) {
+  if (!status) return;
+  const message = String(text ?? '');
+  status.textContent = message;
+  status.hidden = message === '';
+}
+
+/**
+ * Read opening phrases from the scene timing panel inputs.
+ * @param {{ getElementById: (id: string) => any }} doc
+ * @param {ReadonlyArray<{ id: string }>} scenes
+ * @returns {TimeScenePhrase[]}
+ */
+export function readScenePhrasesFromDom(doc, scenes) {
+  return scenes.map((scene, index) => {
+    const isLast = index === scenes.length - 1;
+    if (isLast) {
+      const closing = doc.getElementById(`scene-phrase-closing-${scene.id}`);
+      if (closing && closing.checked === true) {
+        return { sceneId: scene.id, phrase: null };
+      }
+    }
+    const input = doc.getElementById(`scene-phrase-${scene.id}`);
+    const raw = typeof input?.value === 'string' ? input.value : '';
+    return { sceneId: scene.id, phrase: raw };
+  });
+}
+
+/**
+ * Format one proposal scene row for the results table.
+ * @param {Record<string, any>} scene
+ * @param {string} [fallbackId]
+ */
+export function formatProposalSceneCue(scene, fallbackId = '') {
+  const id = typeof scene?.id === 'string' ? scene.id : fallbackId;
+  const cue = scene?.cue ?? {};
+  const frame = typeof cue.frame === 'number' ? cue.frame : '—';
+  const setBy = typeof cue.step === 'string'
+    ? cue.step
+    : (typeof cue.set === 'string' ? cue.set : '—');
+  const opening = scene?.openingWord;
+  const openingText = opening && typeof opening.index === 'number'
+    ? `word ${opening.index}${typeof opening.text === 'string' ? ` “${opening.text}”` : ''}`
+    : 'none';
+  return { id, frame, setBy, openingText };
+}
+
+/**
+ * Format one proposal object row.
+ * @param {Record<string, any>} object
+ * @param {string} sceneId
+ */
+export function formatProposalObjectRow(object, sceneId) {
+  const name = typeof object?.layer === 'string' ? object.layer : String(object?.layerId ?? '');
+  const setBy = typeof object?.set === 'string' ? object.set : '—';
+  const word = object?.word === null || object?.word === undefined
+    ? 'untied'
+    : `word ${object.word}${typeof object.text === 'string' ? ` “${object.text}”` : ''}`;
+  return { sceneId, name, word, setBy };
+}
+
+/**
+ * Hand-set values the server reported as overwritten, by object name.
+ * @param {ReadonlyArray<Record<string, any>> | null | undefined} rows
+ */
+export function overwrittenHandSetNames(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => {
+    const name = typeof row?.name === 'string' && row.name.trim() !== ''
+      ? row.name.trim()
+      : (typeof row?.layerId === 'string' ? row.layerId : 'object');
+    const scene = typeof row?.sceneId === 'string' ? row.sceneId : '';
+    return scene === '' ? name : `${name} (${scene})`;
+  });
+}
+
+/**
+ * Three nearest phrase positions from a refusal, when the server sent them.
+ * @param {ReadonlyArray<PhraseCandidate> | null | undefined} candidates
+ */
+export function nearestPhrasePositions(candidates) {
+  if (!Array.isArray(candidates)) return [];
+  return candidates.slice(0, 3).map((candidate) => {
+    const index = typeof candidate?.index === 'number' ? candidate.index : '?';
+    const text = typeof candidate?.text === 'string' ? candidate.text : '';
+    const matched = typeof candidate?.matchedWords === 'number' && typeof candidate?.of === 'number'
+      ? ` (${candidate.matchedWords} of ${candidate.of} words)`
+      : '';
+    return `word ${index}${text ? ` “${text}”` : ''}${matched}`;
+  });
+}
+
+/**
+ * @param {ReadableStreamDefaultReader<Uint8Array>} reader
+ * @param {(event: Record<string, unknown>) => void} onEvent
+ */
+async function readNdjson(reader, onEvent) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline = buffer.indexOf('\n');
+    while (newline !== -1) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf('\n');
+      if (!line) continue;
+      try {
+        onEvent(/** @type {Record<string, unknown>} */ (JSON.parse(line)));
+      } catch {
+        // Skip malformed lines; the final event decides the outcome.
+      }
+    }
+  }
+  const trailing = buffer.trim();
+  if (trailing !== '') {
+    try {
+      onEvent(/** @type {Record<string, unknown>} */ (JSON.parse(trailing)));
+    } catch {
+      // Ignore a truncated trailing line.
+    }
+  }
+}
+
+/**
+ * POST phrases to the studio time-to-narration route and stream NDJSON progress.
+ * @param {(path: string, init?: RequestInit) => Promise<Response>} fetchImpl
+ * @param {string} projectId
+ * @param {ReadonlyArray<TimeScenePhrase>} scenes
+ * @param {(progress: { step?: string, scene?: string | null }) => void} [onProgress]
+ * @returns {Promise<AnimateTimeToNarrationResult>}
+ */
+export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, onProgress) {
+  /** @type {Response} */
+  let response;
+  try {
+    response = await fetchImpl(
+      `/api/projects/${encodeURIComponent(projectId)}/time-to-narration`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/x-ndjson',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ scenes }),
+      },
+    );
+  } catch (error) {
+    return {
+      ok: false,
+      refused: true,
+      message: error instanceof Error ? error.message : 'Timing to narration was refused.',
+    };
+  }
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!response.ok) {
+    if (contentType.includes('application/json')) {
+      try {
+        const payload = await response.json();
+        return {
+          ok: false,
+          refused: true,
+          message: animateTimeToNarrationErrorMessage(payload),
+          code: payload?.errors?.[0]?.code,
+          candidates: payload?.errors?.[0]?.candidates,
+          sceneId: refusedTimingSceneId(payload),
+        };
+      } catch {
+        return {
+          ok: false,
+          refused: true,
+          message: 'Timing to narration was refused.',
+        };
+      }
+    }
+    return {
+      ok: false,
+      refused: true,
+      message: `Timing to narration was refused (${response.status}).`,
+    };
+  }
+
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    return {
+      ok: false,
+      refused: true,
+      message: 'Timing to narration was refused.',
+    };
+  }
+
+  /** @type {AnimateTimeToNarrationResult | null} */
+  let finalEvent = null;
+  await readNdjson(response.body.getReader(), (event) => {
+    if (event.type === 'progress') {
+      onProgress?.({
+        step: typeof event.step === 'string' ? event.step : undefined,
+        scene: typeof event.scene === 'string' ? event.scene : null,
+      });
+      return;
+    }
+    if (event.type === 'done' && event.ok === true && event.project) {
+      finalEvent = {
+        ok: true,
+        project: /** @type {Record<string, any>} */ (event.project),
+        proposal: /** @type {Record<string, any>} */ (event.proposal ?? { scenes: [] }),
+        overwrittenHandSet: Array.isArray(event.overwrittenHandSet)
+          ? /** @type {Array<Record<string, any>>} */ (event.overwrittenHandSet)
+          : [],
+      };
+      return;
+    }
+    if (event.type === 'error') {
+      const errors = /** @type {Array<{ code?: string, message?: string, candidates?: PhraseCandidate[] }> | undefined} */ (
+        event.errors
+      );
+      const stoppedAt = /** @type {{ step?: string, scene?: string | null } | undefined} */ (event.stoppedAt);
+      finalEvent = {
+        ok: false,
+        refused: true,
+        message: animateTimeToNarrationErrorMessage(event),
+        code: errors?.[0]?.code,
+        candidates: errors?.[0]?.candidates,
+        sceneId: refusedTimingSceneId(event),
+        stoppedAt,
+      };
+    }
+  });
+
+  if (finalEvent) return finalEvent;
+  return {
+    ok: false,
+    refused: true,
+    message: 'Timing to narration was refused.',
+  };
+}
+
+/**
+ * @param {AnimateTimeDom} doc
+ * @param {string} label
+ * @param {string} className
+ * @param {() => void} onClick
+ * @param {{ disabled?: boolean, describedBy?: string, id?: string }} [options]
+ */
+function actionButton(doc, label, className, onClick, options = {}) {
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.setAttribute('aria-label', label);
+  if (options.id) button.id = options.id;
+  if (options.disabled === true) button.disabled = true;
+  if (options.describedBy) button.setAttribute('aria-describedby', options.describedBy);
+  button.addEventListener('click', () => {
+    if (button.disabled) return;
+    onClick();
+  });
+  return button;
+}
+
+/**
+ * Render the Time to narration control and its disabled reason.
+ * @param {AnimateTimeDom} doc
+ * @param {{ replaceChildren: (...nodes: any[]) => void }} root
+ * @param {Record<string, any> | null | undefined} project
+ * @param {ReadonlyArray<TimeScenePhrase>} scenes
+ * @param {{
+ *   busy?: boolean,
+ *   onTime?: () => void,
+ * }} [handlers]
+ */
+export function renderAnimateTimeToNarration(doc, root, project, scenes, handlers = {}) {
+  const reason = timeToNarrationDisabledReason(project, scenes);
+  const busy = handlers.busy === true;
+  const disabled = busy || reason !== '';
+  const reasonId = 'animate-time-to-narration-reason';
+
+  /** @type {any[]} */
+  const nodes = [];
+  const actions = doc.createElement('div');
+  actions.className = 'animate-time-to-narration-actions';
+  actions.append(
+    actionButton(
+      doc,
+      'Time to narration',
+      'animate-time-to-narration-action',
+      () => handlers.onTime?.(),
+      {
+        disabled,
+        describedBy: reason !== '' ? reasonId : undefined,
+        id: 'animate-time-to-narration',
+      },
+    ),
+  );
+  nodes.push(actions);
+
+  if (reason !== '') {
+    const note = doc.createElement('p');
+    note.id = reasonId;
+    note.className = 'type-caption animate-time-to-narration-reason';
+    note.textContent = reason;
+    nodes.push(note);
+  }
+
+  root.replaceChildren(...nodes);
+}
+
+/**
+ * Render the proposal table, nearest-position refusal detail, and overwritten list.
+ * @param {AnimateTimeDom} doc
+ * @param {{ replaceChildren: (...nodes: any[]) => void }} root
+ * @param {{
+ *   proposal?: Record<string, any> | null,
+ *   overwrittenHandSet?: ReadonlyArray<Record<string, any>> | null,
+ *   refusal?: {
+ *     message: string,
+ *     code?: string,
+ *     sceneId?: string | null,
+ *     candidates?: PhraseCandidate[],
+ *   } | null,
+ * } | null | undefined} result
+ */
+export function renderAnimateTimeToNarrationResult(doc, root, result) {
+  if (!result) {
+    root.replaceChildren();
+    return;
+  }
+
+  /** @type {any[]} */
+  const nodes = [];
+
+  if (result.refusal) {
+    const refusal = doc.createElement('div');
+    refusal.className = 'animate-time-to-narration-refusal';
+    refusal.setAttribute('role', 'alert');
+    const heading = doc.createElement('h3');
+    heading.className = 'type-heading';
+    heading.id = 'animate-time-to-narration-refusal-heading';
+    heading.textContent = 'Timing refused';
+    const message = doc.createElement('p');
+    message.className = 'type-body';
+    message.textContent = result.refusal.message;
+    refusal.append(heading, message);
+
+    const positions = nearestPhrasePositions(result.refusal.candidates);
+    if (result.refusal.code === 'phrase.not-found' || positions.length > 0) {
+      const listHeading = doc.createElement('p');
+      listHeading.className = 'type-caption';
+      const sceneLabel = typeof result.refusal.sceneId === 'string' && result.refusal.sceneId.length > 0
+        ? ` for ${result.refusal.sceneId}`
+        : '';
+      listHeading.textContent = positions.length > 0
+        ? `Nearest positions${sceneLabel}:`
+        : `No nearby phrase positions were returned${sceneLabel}.`;
+      refusal.append(listHeading);
+      if (positions.length > 0) {
+        const list = doc.createElement('ol');
+        list.className = 'animate-time-to-narration-candidates';
+        list.setAttribute('aria-label', `Nearest phrase positions${sceneLabel}`);
+        for (const position of positions) {
+          const item = doc.createElement('li');
+          item.textContent = position;
+          list.append(item);
+        }
+        refusal.append(list);
+      }
+    }
+    nodes.push(refusal);
+    root.replaceChildren(...nodes);
+    return;
+  }
+
+  const proposalScenes = Array.isArray(result.proposal?.scenes) ? result.proposal.scenes : [];
+  if (proposalScenes.length > 0) {
+    const block = doc.createElement('div');
+    block.className = 'animate-time-to-narration-proposal';
+    const heading = doc.createElement('h3');
+    heading.className = 'type-heading';
+    heading.id = 'animate-time-to-narration-proposal-heading';
+    heading.textContent = 'Proposal';
+    block.append(heading);
+
+    const table = doc.createElement('table');
+    table.className = 'animate-time-to-narration-table';
+    table.setAttribute('aria-labelledby', 'animate-time-to-narration-proposal-heading');
+    const thead = doc.createElement('thead');
+    const headRow = doc.createElement('tr');
+    for (const label of ['Scene', 'Cue frame', 'Cue set by', 'Opening word', 'Object', 'Object word', 'Object set by']) {
+      const th = doc.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    table.append(thead);
+    const tbody = doc.createElement('tbody');
+    for (const scene of proposalScenes) {
+      const cue = formatProposalSceneCue(/** @type {Record<string, any>} */ (scene));
+      const objects = Array.isArray(scene.objects) ? scene.objects : [];
+      if (objects.length === 0) {
+        const row = doc.createElement('tr');
+        for (const value of [cue.id, String(cue.frame), cue.setBy, cue.openingText, '—', '—', '—']) {
+          const td = doc.createElement('td');
+          td.textContent = value;
+          row.append(td);
+        }
+        tbody.append(row);
+        continue;
+      }
+      objects.forEach((object, index) => {
+        const props = formatProposalObjectRow(/** @type {Record<string, any>} */ (object), cue.id);
+        const row = doc.createElement('tr');
+        const cells = index === 0
+          ? [cue.id, String(cue.frame), cue.setBy, cue.openingText, props.name, props.word, props.setBy]
+          : ['', '', '', '', props.name, props.word, props.setBy];
+        for (const value of cells) {
+          const td = doc.createElement('td');
+          td.textContent = value;
+          row.append(td);
+        }
+        tbody.append(row);
+      });
+    }
+    table.append(tbody);
+    block.append(table);
+    nodes.push(block);
+  }
+
+  const replaced = overwrittenHandSetNames(result.overwrittenHandSet);
+  if (replaced.length > 0) {
+    const block = doc.createElement('div');
+    block.className = 'animate-time-to-narration-replaced';
+    const heading = doc.createElement('h3');
+    heading.className = 'type-heading';
+    heading.id = 'animate-time-to-narration-replaced-heading';
+    heading.textContent = 'Hand-set values replaced';
+    const list = doc.createElement('ul');
+    list.className = 'animate-time-to-narration-replaced-list';
+    list.setAttribute('aria-labelledby', 'animate-time-to-narration-replaced-heading');
+    for (const name of replaced) {
+      const item = doc.createElement('li');
+      item.textContent = name;
+      list.append(item);
+    }
+    block.append(heading, list);
+    nodes.push(block);
+  }
+
+  root.replaceChildren(...nodes);
+}
