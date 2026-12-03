@@ -249,18 +249,57 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
       };
     }
 
-    // No drawable layer gained paths: name the wipe layers and leave the folder alone.
+    // No drawable layer gained paths: name the wipe layers. Approve once so
+    // Deliver can freeze (produce marks wipe-only scenes approved the same way).
     if (traced.plans.length === 0) {
+      const skipped = entry.scene.layers
+        .filter((layer) => layersWithPaths.has(layer.id))
+        .map((layer) => layer.name);
+      if (entry.approval.status === 'approved') {
+        return {
+          ok: true,
+          summary: studioProjectSummary(project, resolved.id),
+          regionsResolved: 0,
+          tracedLayers: [],
+          skippedLayers: skipped,
+          sceneWipeLayers: traced.sceneWipeLayers,
+          unchanged: true,
+        };
+      }
+      const wipeApproved = session.revise(
+        entry.scene.id,
+        entry.scene,
+        studioTraceApproval(entry.scene, 0, 1),
+      );
+      if (!wipeApproved.ok) {
+        return {
+          ok: false,
+          errors: wipeApproved.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)),
+        };
+      }
+      const wipeSaved = session.save(resolved.directory);
+      if (!wipeSaved.ok) {
+        return {
+          ok: false,
+          errors: wipeSaved.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)),
+        };
+      }
+      clearStudioProjectCache();
+      const wipeNext = session.project;
+      if (wipeNext === null) {
+        return {
+          ok: false,
+          errors: [studioError('project.not-found', '/project', 'Project not found.')],
+        };
+      }
       return {
         ok: true,
-        summary: studioProjectSummary(project, resolved.id),
+        summary: studioProjectSummary(wipeNext, resolved.id),
         regionsResolved: 0,
         tracedLayers: [],
-        skippedLayers: entry.scene.layers
-          .filter((layer) => layersWithPaths.has(layer.id))
-          .map((layer) => layer.name),
+        skippedLayers: skipped,
         sceneWipeLayers: traced.sceneWipeLayers,
-        unchanged: true,
+        unchanged: false,
       };
     }
 
