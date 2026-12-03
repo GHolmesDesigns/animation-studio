@@ -18,6 +18,7 @@ export const TICKS_PER_FRAME = 20;
  *   cueFrames: number,
  *   holdFrames: number,
  *   durationTicks: number | null,
+ *   phrase: string | null,
  *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
@@ -29,6 +30,7 @@ export const TICKS_PER_FRAME = 20;
  *   fromTimeline?: boolean,
  * }} SceneTimingSaveDetail
  * @typedef {{ sceneId: string, cueFrames: number }} SceneTimingJumpDetail
+ * @typedef {{ sceneId: string, phrase: string | null }} ScenePhraseChangeDetail
  */
 
 /**
@@ -95,6 +97,9 @@ function sceneRow(scene) {
   const cueTicks = typeof scene.cueTicks === 'number' ? scene.cueTicks : 0;
   const holdTicks = typeof scene.holdTicks === 'number' ? scene.holdTicks : 0;
   const name = typeof scene.name === 'string' && scene.name.length > 0 ? scene.name : String(scene.id);
+  const phrase = Object.prototype.hasOwnProperty.call(scene, 'phrase')
+    ? (scene.phrase === null ? null : (typeof scene.phrase === 'string' ? scene.phrase : null))
+    : null;
   return {
     id: String(scene.id),
     name,
@@ -104,6 +109,7 @@ function sceneRow(scene) {
     cueFrames: cueTicks / TICKS_PER_FRAME,
     holdFrames: holdTicks / TICKS_PER_FRAME,
     durationTicks: typeof scene.durationTicks === 'number' ? scene.durationTicks : null,
+    phrase,
     objectCues: Array.isArray(scene.objectCues)
       ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))
       : [],
@@ -252,16 +258,88 @@ function actionButton(document, text, accessibleName, action, sceneId) {
 
 /**
  * @param {Document} document
+ * @param {HTMLElement} parent
+ * @param {{
+ *   scene: SceneTimingRow,
+ *   isLast: boolean,
+ *   errorId: string,
+ *   onPhraseChange?: (detail: ScenePhraseChangeDetail) => void,
+ * }} spec
+ */
+function appendOpeningPhraseField(document, parent, spec) {
+  const { scene, isLast, errorId, onPhraseChange } = spec;
+  const phraseId = `scene-phrase-${scene.id}`;
+  const closingId = `scene-phrase-closing-${scene.id}`;
+  const wrap = document.createElement('div');
+  wrap.className = 'scene-phrase-field';
+
+  const label = document.createElement('label');
+  label.className = 'type-label frame-field';
+  label.htmlFor = phraseId;
+  label.textContent = `Opening phrase for ${scene.name}`;
+  const input = document.createElement('input');
+  input.id = phraseId;
+  input.type = 'text';
+  input.autocomplete = 'off';
+  input.spellcheck = true;
+  input.setAttribute('aria-describedby', errorId);
+  const closing = scene.phrase === null && isLast;
+  input.value = closing || scene.phrase === null ? '' : String(scene.phrase ?? '');
+  input.disabled = closing;
+  label.append(input);
+  wrap.append(label);
+
+  if (isLast) {
+    const closingLabel = document.createElement('label');
+    closingLabel.className = 'type-label scene-phrase-closing';
+    closingLabel.htmlFor = closingId;
+    const checkbox = document.createElement('input');
+    checkbox.id = closingId;
+    checkbox.type = 'checkbox';
+    checkbox.checked = closing;
+    checkbox.setAttribute('aria-describedby', errorId);
+    const closingText = document.createElement('span');
+    closingText.textContent = ' no words (closing scene)';
+    closingLabel.append(checkbox, closingText);
+    wrap.append(closingLabel);
+    checkbox.addEventListener('change', () => {
+      input.disabled = checkbox.checked === true;
+      if (checkbox.checked) input.value = '';
+      onPhraseChange?.({
+        sceneId: scene.id,
+        phrase: checkbox.checked ? null : input.value,
+      });
+    });
+  }
+
+  input.addEventListener('input', () => {
+    if (isLast) {
+      const box = /** @type {HTMLInputElement | null} */ (document.getElementById(closingId));
+      if (box?.checked) return;
+    }
+    onPhraseChange?.({ sceneId: scene.id, phrase: input.value });
+  });
+
+  parent.append(wrap);
+  return input;
+}
+
+/**
+ * @param {Document} document
  * @param {HTMLElement} list
  * @param {SceneTimingView} view
  * @param {{
  *   onSave: (detail: SceneTimingSaveDetail) => void,
  *   onJump: (detail: SceneTimingJumpDetail) => void,
+ *   onPhraseChange?: (detail: ScenePhraseChangeDetail) => void,
  * }} handlers
  */
 export function renderSceneTimingList(document, list, view, handlers) {
   list.replaceChildren();
-  for (const scene of view.scenes) {
+  const lastIndex = view.scenes.length - 1;
+  for (let index = 0; index < view.scenes.length; index += 1) {
+    const scene = view.scenes[index];
+    const isLast = index === lastIndex;
     const item = document.createElement('li');
     const fields = document.createElement('fieldset');
     fields.className = 'scene-timing-fields';
@@ -288,6 +366,13 @@ export function renderSceneTimingList(document, list, view, handlers) {
       describedBy: errorId,
     });
     fields.append(grid);
+
+    appendOpeningPhraseField(document, fields, {
+      scene,
+      isLast,
+      errorId,
+      onPhraseChange: handlers.onPhraseChange,
+    });
 
     const actions = document.createElement('div');
     actions.className = 'scene-timing-actions';
