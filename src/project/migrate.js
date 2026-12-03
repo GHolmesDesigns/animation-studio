@@ -111,6 +111,20 @@ export const MIGRATIONS = Object.freeze({
       })),
     })),
   }),
+  /**
+   * Schema 7 stores each scene's narration opening phrase so a later
+   * time-to-narration run can re-time without retyping (decision 0077 / C129).
+   * null means no phrase is saved yet (or the scene has no words of its own).
+   * @param {ProjectDocument} doc
+   */
+  7: (doc) => ({
+    ...doc,
+    schemaVersion: 7,
+    scenes: doc.scenes.map((scene) => ({
+      ...scene,
+      phrase: null,
+    })),
+  }),
 });
 
 /**

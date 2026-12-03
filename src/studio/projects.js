@@ -91,6 +91,7 @@ export function studioProjectSummary(project, folderId) {
         durationTicks: scene.durationTicks,
         cueTicks: scene.cueTicks,
         holdTicks: scene.holdTicks,
+        phrase: scene.phrase,
         canvas: {
           width: sceneCanvas.width,
           height: sceneCanvas.height,

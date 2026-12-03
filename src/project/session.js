@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import {
   delayScenePlayback, fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
-  setObjectVisibleFrom, setSceneCue, setSceneHold,
+  setObjectVisibleFrom, setSceneCue, setSceneHold, setScenePhrase,
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
@@ -164,6 +164,15 @@ export class ProjectSession {
    */
   setSceneCue(sceneId, cueTicks) {
     return this.#editProject((project) => setSceneCue(project, sceneId, cueTicks));
+  }
+
+  /**
+   * Save a scene's narration opening phrase, or null for a no-words closing scene.
+   * @param {string} sceneId
+   * @param {string | null} phrase
+   */
+  setScenePhrase(sceneId, phrase) {
+    return this.#editProject((project) => setScenePhrase(project, sceneId, phrase));
   }
 
   /**
@@ -469,6 +478,7 @@ export function summarizeProject(project) {
       revision: entry.approval.status === 'approved' ? entry.approval.revision : null,
       cueTicks: entry.cueTicks,
       holdTicks: entry.holdTicks,
+      phrase: entry.phrase,
       objectCues: entry.objectCues.map((c) => ({ ...c })),
       durationTicks: entry.timing.durationTicks,
       pathCount: entry.scene.paths.length,

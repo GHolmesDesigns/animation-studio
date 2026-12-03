@@ -110,6 +110,7 @@ export function addBlankScene(project, options = {}) {
     cueTicks: 0,
     holdTicks: 0,
     objectCues: [],
+    phrase: null,
   };
   return {
     ok: true,
@@ -149,6 +150,7 @@ export function duplicateScene(project, sceneId, options = {}) {
     cueTicks: entry.cueTicks,
     holdTicks: entry.holdTicks,
     objectCues,
+    phrase: entry.phrase,
   };
   const scenes = [...project.scenes];
   scenes.splice(index + 1, 0, copy);
