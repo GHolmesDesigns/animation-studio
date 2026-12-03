@@ -154,7 +154,7 @@ test('unsupported components and versions are rejected explicitly', () => {
     const result = importPreparedScene(dir);
     assert.deepEqual(codes(result), ['component.unsupported', 'component.unsupported']);
   } finally { cleanup(dir); }
-  dir = variant(({ manifest }) => { manifest.schemaVersion = 5; });
+  dir = variant(({ manifest }) => { manifest.schemaVersion = 6; });
   try {
     assert.deepEqual(codes(importPreparedScene(dir)), ['schema.unsupported-version']);
   } finally { cleanup(dir); }

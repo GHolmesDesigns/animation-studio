@@ -763,6 +763,13 @@ function sceneToManifest(scene) {
       ...(l.hidden === true ? { hidden: true } : {}),
       ...(l.locked === true ? { locked: true } : {}),
       ...(typeof l.drawNumber === 'number' ? { drawNumber: l.drawNumber } : {}),
+      ...(l.transform ? {
+        transform: {
+          opacity: l.transform.opacity,
+          flipX: l.transform.flipX === true,
+          flipY: l.transform.flipY === true,
+        },
+      } : {}),
     })),
     paths: scene.paths.map((p) => ({
       id: p.id,

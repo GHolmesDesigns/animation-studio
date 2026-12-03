@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   checkArtworkIntake, importPreparedScene, INTAKE_SSIM_MIN, loadLayerRasters, meanSsim, parseDrawNumber,
-  renderFrameToBitmap, resolveTimeline, validateManifest,
+  renderFrameToBitmap, resolveTimeline, SUPPORTED_SCHEMA_VERSION, validateManifest,
 } from './index.js';
 import { assembleScene } from './assemble-scene.js';
 import { prepareHandoff } from './prepare-handoff.js';
@@ -262,7 +262,7 @@ test('handoff-schema.js imports nothing from the project, because the sandboxed 
 
 test('drawNumber in a handoff must be a distinct whole number', () => {
   const base = JSON.parse(readFileSync(new URL('../../fixtures/prepared-scene/handoff.json', import.meta.url), 'utf8'));
-  base.schemaVersion = 4;
+  base.schemaVersion = SUPPORTED_SCHEMA_VERSION;
   const withNumbers = (...numbers) => ({ ...base, layers: base.layers.map((l, i) => (numbers[i] === undefined ? l : { ...l, drawNumber: numbers[i] })) });
   assert.deepEqual(validateManifest(withNumbers(2, 1, 10)), []);
   assert.deepEqual(validateManifest(withNumbers(0)), []);

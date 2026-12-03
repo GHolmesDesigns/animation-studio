@@ -15,6 +15,12 @@ import {
 } from '../project/reveal.js';
 import { contourRevealDiameterPx } from './contour-weight.js';
 import { FILL_SWEEP_BRUSH_DIAMETER_PX } from './fill-sweep.js';
+import {
+  flippedLocal,
+  isIdentityTransform,
+  normalizeLayerTransform,
+  transformOpacityCoverage,
+} from './layer-transform.js';
 import { compositePen, penPlacement } from './pen.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
 
@@ -206,6 +212,7 @@ function occlusionMapsFor(width, height, order, layerRasters) {
 function buildVisiblePairs(width, height, raster, topOpaque) {
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
   const { data: src, stackIndex } = raster;
+  const transform = normalizeLayerTransform(raster.transform);
   /** @type {number[]} */
   const pairs = [];
   for (let y = 0; y < bh; y += 1) {
@@ -216,7 +223,8 @@ function buildVisiblePairs(width, height, raster, topOpaque) {
       if (tx < 0 || tx >= width) continue;
       const cover = topOpaque[ty * width + tx];
       if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
-      const si = (y * bw + x) * 4;
+      const [sx, sy] = flippedLocal(x, y, bw, bh, transform);
+      const si = (sy * bw + sx) * 4;
       if (src[si + 3] === 0) continue;
       pairs.push(si, (ty * width + tx) * 4);
     }
@@ -352,6 +360,9 @@ function paintLayerReveal(target, raster, reveal, ticks, occlusion) {
  */
 function blitLayerRasterFaded(target, raster, pairs, coverage) {
   if (!pairs || pairs.length === 0 || coverage <= 0) return;
+  const opacity = transformOpacityCoverage(normalizeLayerTransform(raster.transform));
+  const combined = coverage * opacity;
+  if (combined <= 0) return;
   const { data: src } = raster;
   const { data: dst } = target;
   for (let i = 0; i < pairs.length; i += 2) {
@@ -359,7 +370,7 @@ function blitLayerRasterFaded(target, raster, pairs, coverage) {
     const di = pairs[i + 1];
     const srcA = src[si + 3];
     if (srcA === 0) continue;
-    const a = (srcA / 255) * coverage;
+    const a = (srcA / 255) * combined;
     if (a <= 0) continue;
     if (a >= 1) {
       dst[di] = src[si];
@@ -388,6 +399,9 @@ function blitLayerRasterWiped(target, raster, topOpaque, direction, elapsed, dur
   const { width, height, data: dst } = target;
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
   const { data: src, stackIndex } = raster;
+  const transform = normalizeLayerTransform(raster.transform);
+  const opacity = transformOpacityCoverage(transform);
+  if (opacity <= 0) return;
   for (let y = 0; y < bh; y += 1) {
     const ty = oy + y;
     if (ty < 0 || ty >= height) continue;
@@ -397,18 +411,20 @@ function blitLayerRasterWiped(target, raster, topOpaque, direction, elapsed, dur
       if (!wipePixelVisible(direction, tx, ty, width, height, elapsed, duration)) continue;
       const cover = topOpaque[ty * width + tx];
       if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
-      const si = (y * bw + x) * 4;
+      const [sx, sy] = flippedLocal(x, y, bw, bh, transform);
+      const si = (sy * bw + sx) * 4;
       const srcA = src[si + 3];
       if (srcA === 0) continue;
       const di = (ty * width + tx) * 4;
-      if (srcA === 255) {
+      const a = (srcA / 255) * opacity;
+      if (a <= 0) continue;
+      if (a >= 1) {
         dst[di] = src[si];
         dst[di + 1] = src[si + 1];
         dst[di + 2] = src[si + 2];
         dst[di + 3] = 255;
         continue;
       }
-      const a = srcA / 255;
       const inv = 1 - a;
       dst[di] = Math.round(src[si] * a + dst[di] * inv);
       dst[di + 1] = Math.round(src[si + 1] * a + dst[di + 1] * inv);
@@ -433,6 +449,9 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
   for (const layerId of order) {
     const raster = layerRasters.get(layerId);
     if (!raster) continue;
+    const transform = normalizeLayerTransform(raster.transform);
+    // Semi-transparent layers never fully occlude lower art.
+    if (transform.opacity < 100) continue;
     const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
     const { data: src, stackIndex } = raster;
     for (let y = 0; y < bh; y += 1) {
@@ -441,7 +460,8 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
       for (let x = 0; x < bw; x += 1) {
         const tx = ox + x;
         if (tx < 0 || tx >= width) continue;
-        if (src[(y * bw + x) * 4 + 3] !== 255) continue;
+        const [sx, sy] = flippedLocal(x, y, bw, bh, transform);
+        if (src[(sy * bw + sx) * 4 + 3] !== 255) continue;
         top[ty * width + tx] = stackIndex;
       }
     }
@@ -456,20 +476,33 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
  */
 function blitLayerRasterVisible(target, raster, pairs) {
   if (!pairs || pairs.length === 0) return;
+  const transform = normalizeLayerTransform(raster.transform);
+  const opacity = transformOpacityCoverage(transform);
+  if (opacity <= 0) return;
   const { data: src } = raster;
   const { data: dst } = target;
+  const identity = isIdentityTransform(transform);
   for (let i = 0; i < pairs.length; i += 2) {
     const si = pairs[i];
     const di = pairs[i + 1];
-    const a = src[si + 3];
-    if (a === 255) {
+    const srcA = src[si + 3];
+    if (srcA === 0) continue;
+    if (identity && srcA === 255) {
       dst[di] = src[si];
       dst[di + 1] = src[si + 1];
       dst[di + 2] = src[si + 2];
       dst[di + 3] = 255;
       continue;
     }
-    const alpha = a / 255;
+    const alpha = (srcA / 255) * opacity;
+    if (alpha <= 0) continue;
+    if (alpha >= 1) {
+      dst[di] = src[si];
+      dst[di + 1] = src[si + 1];
+      dst[di + 2] = src[si + 2];
+      dst[di + 3] = 255;
+      continue;
+    }
     const inv = 1 - alpha;
     dst[di] = Math.round(src[si] * alpha + dst[di] * inv);
     dst[di + 1] = Math.round(src[si + 1] * alpha + dst[di + 1] * inv);
@@ -552,6 +585,9 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
   const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
   const { data: src, stackIndex } = raster;
   const { data: dst } = target;
+  const transform = normalizeLayerTransform(raster.transform);
+  const opacity = transformOpacityCoverage(transform);
+  if (opacity <= 0) return;
   const ix0 = Math.max(x0, ox);
   const iy0 = Math.max(y0, oy);
   const ix1 = Math.min(x1, ox + bw - 1);
@@ -564,10 +600,11 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
       if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
       const lx = tx - ox;
       const ly = ty - oy;
-      const si = (ly * bw + lx) * 4;
+      const [sx, sy] = flippedLocal(lx, ly, bw, bh, transform);
+      const si = (sy * bw + sx) * 4;
       const srcA = src[si + 3];
       if (srcA === 0) continue;
-      const a = (srcA / 255) * c;
+      const a = (srcA / 255) * c * opacity;
       if (a <= 0) continue;
       const di = (ty * width + tx) * 4;
       if (a >= 1) {

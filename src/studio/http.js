@@ -238,6 +238,12 @@ function layerWriteLabel(request, summary) {
     const name = namedLayer(summary, request.body.sceneId, request.body.layerId);
     return request.body.locked ? `Lock layer ${name}` : `Unlock layer ${name}`;
   }
+  if (request.action === 'layer-opacity') {
+    return `Set opacity for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+  }
+  if (request.action === 'layer-flip') {
+    return `Flip layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+  }
   return `Move layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
 }
 
@@ -759,7 +765,7 @@ export function createStudioServer(options = {}) {
       }
 
       const layerMatch = pathname.match(
-        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock|layer-translate)$/,
+        /^\/api\/projects\/([^/]+)\/layers\/(stack-order|layer-hidden|layer-lock|layer-translate|layer-opacity|layer-flip)$/,
       );
       if (layerMatch) {
         if (method !== 'POST') {
@@ -796,6 +802,21 @@ export function createStudioServer(options = {}) {
           }
           if (request.action === 'layer-lock') {
             return session.setLayerLocked(request.body.sceneId, request.body.layerId, request.body.locked);
+          }
+          if (request.action === 'layer-opacity') {
+            return session.setLayerOpacity(
+              request.body.sceneId,
+              request.body.layerId,
+              request.body.opacity,
+            );
+          }
+          if (request.action === 'layer-flip') {
+            return session.setLayerFlip(
+              request.body.sceneId,
+              request.body.layerId,
+              request.body.flipX,
+              request.body.flipY,
+            );
           }
           return session.setLayerTranslate(
             request.body.sceneId,

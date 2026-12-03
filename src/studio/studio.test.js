@@ -1384,8 +1384,29 @@ test('studio layer edits persist across reopen and change preview when a layer i
           offsetX: 6,
           offsetY: 3,
           drawNumber: null,
+          transform: { opacity: 100, flipX: false, flipY: false },
           bounds: { x: 46, y: 43, width: 120, height: 60 },
         },
+      );
+
+      const faded = await postLayer(port, 'layers_write', 'layer-opacity', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        opacity: 50,
+      });
+      assert.equal(faded.response.status, 200, JSON.stringify(faded.body));
+      assert.equal(faded.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark').transform.opacity, 50);
+
+      const flipped = await postLayer(port, 'layers_write', 'layer-flip', {
+        sceneId: 'scn_layers',
+        layerId: 'lyr_mark',
+        flipX: true,
+        flipY: false,
+      });
+      assert.equal(flipped.response.status, 200, JSON.stringify(flipped.body));
+      assert.deepEqual(
+        flipped.body.project.scenes[0].layers.find((l) => l.id === 'lyr_mark').transform,
+        { opacity: 50, flipX: true, flipY: false },
       );
 
       const frame = await fetch(`http://127.0.0.1:${port}/api/projects/layers_write/preview?frame=0&format=rgba`);
@@ -1413,6 +1434,11 @@ test('studio layer edits persist across reopen and change preview when a layer i
     assert.notEqual(handoff.layers.find((l) => l.id === 'lyr_mark').locked, true);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').offsetX, 6);
     assert.equal(handoff.layers.find((l) => l.id === 'lyr_mark').offsetY, 3);
+    assert.deepEqual(handoff.layers.find((l) => l.id === 'lyr_mark').transform, {
+      opacity: 50,
+      flipX: true,
+      flipY: false,
+    });
   } finally {
     clearStudioProjectCache();
     cleanup(root);
@@ -1435,6 +1461,9 @@ test('invalid layer bodies and session refusals leave the project unchanged', as
         ['layer-hidden', { sceneId: 'scn_a', layerId: 'lyr_mark', hidden: true, extra: true }, 'body.invalid'],
         ['layer-translate', { sceneId: 'scn_a', layerId: 'lyr_mark', offsetX: 1.5, offsetY: 0 }, 'body.invalid'],
         ['layer-translate', { sceneId: 'scn_a', layerId: 'lyr_missing', offsetX: 1, offsetY: 0 }, 'layer.unknown'],
+        ['layer-opacity', { sceneId: 'scn_a', layerId: 'lyr_mark', opacity: 120 }, 'body.invalid'],
+        ['layer-flip', { sceneId: 'scn_a', layerId: 'lyr_mark', flipX: 'yes', flipY: false }, 'body.invalid'],
+        ['layer-opacity', { sceneId: 'scn_a', layerId: 'lyr_missing', opacity: 50 }, 'layer.unknown'],
       ];
       for (const [action, body, code] of cases) {
         const result = await postLayer(port, 'layer_refuse', action, body);

@@ -574,6 +574,39 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
           },
         },
         {
+          name: 'layer opacity',
+          label: 'Set opacity for 01-head',
+          added: 1,
+          run: async () => {
+            const dir = savePilot(projectsDir, 'layer_opacity');
+            await roundTrip(port, 'layer_opacity', dir, async () => {
+              const result = await postJson(port, '/api/projects/layer_opacity/layers/layer-opacity', {
+                sceneId: 'scn_a',
+                layerId: 'lyr_head',
+                opacity: 50,
+              });
+              assert.equal(result.response.status, 200, JSON.stringify(result.body));
+            }, { label: 'Set opacity for 01-head', added: 1 });
+          },
+        },
+        {
+          name: 'layer flip',
+          label: 'Flip layer 01-head',
+          added: 1,
+          run: async () => {
+            const dir = savePilot(projectsDir, 'layer_flip');
+            await roundTrip(port, 'layer_flip', dir, async () => {
+              const result = await postJson(port, '/api/projects/layer_flip/layers/layer-flip', {
+                sceneId: 'scn_a',
+                layerId: 'lyr_head',
+                flipX: true,
+                flipY: false,
+              });
+              assert.equal(result.response.status, 200, JSON.stringify(result.body));
+            }, { label: 'Flip layer 01-head', added: 1 });
+          },
+        },
+        {
           name: 'scene add',
           label: 'Add scene Scene 3',
           added: 1,

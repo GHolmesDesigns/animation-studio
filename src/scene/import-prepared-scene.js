@@ -4,11 +4,13 @@ import { closeSync, fstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import { join, relative, isAbsolute, sep } from 'node:path';
 import { LIMITS, MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION, validateManifest } from './handoff-schema.js';
 import { migrateHandoffManifest } from './handoff-migrate.js';
+import { isIdentityTransform, normalizeLayerTransform } from './layer-transform.js';
 import { readPngHeader } from './png.js';
 
 /**
  * @typedef {import('./handoff-schema.js').HandoffError} HandoffError
- * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, offsetX: number, offsetY: number, hidden?: boolean, locked?: boolean, revealBrushDiameterPx?: number, drawNumber?: number }} SceneLayer
+ * @typedef {import('./layer-transform.js').LayerTransform} LayerTransform
+ * @typedef {{ id: string, name: string, file: string, width: number, height: number, bounds: { x: number, y: number, width: number, height: number }, stackIndex: number, offsetX: number, offsetY: number, hidden?: boolean, locked?: boolean, revealBrushDiameterPx?: number, drawNumber?: number, transform?: LayerTransform }} SceneLayer
  * @typedef {{ id: string, layerId: string, type: 'polyline', pass: 'ink'|'fill'|'shading', colorRole: string, color: string, points: ReadonlyArray<readonly [number, number]>, drawIndex: number }} ScenePath
  * @typedef {{
  *   schemaVersion: number, id: string, name: string,
@@ -154,6 +156,10 @@ export function importPreparedScene(directory) {
       if (layer.drawNumber !== undefined) entry.drawNumber = layer.drawNumber;
       if (layer.hidden === true) entry.hidden = true;
       if (layer.locked === true) entry.locked = true;
+      if (layer.transform !== undefined) {
+        const transform = normalizeLayerTransform(layer.transform);
+        if (!isIdentityTransform(transform)) entry.transform = transform;
+      }
       layers.push(entry);
     }
   });
