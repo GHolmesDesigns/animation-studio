@@ -4,12 +4,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  composeSceneDeletePrompt,
   composeSceneHref,
   composeSceneIdAfterAdd,
   composeSceneIdAfterDuplicate,
   composeSceneIdsAfterMove,
   composeSceneMoveAllowed,
   composeScenesFromSummary,
+  focusComposeSceneRow,
   parseComposeScene,
   postComposeSceneWrite,
   renderComposeSceneList,
@@ -26,6 +28,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 function composeDocument() {
   /** @type {Map<string, any>} */
   const byId = new Map();
+  /** @type {any} */
+  let activeElement = null;
 
   /**
    * @param {string} tag
@@ -104,6 +108,28 @@ function composeDocument() {
       click(type = 'click') {
         for (const fn of el.listeners[type] ?? []) fn();
       },
+      focus() {
+        activeElement = el;
+      },
+      /**
+       * @param {any} event
+       */
+      dispatchKey(event) {
+        for (const fn of el.listeners.keydown ?? []) fn(event);
+      },
+      /**
+       * @param {string} selector
+       */
+      querySelector(selector) {
+        const idMatch = /data-scene-id="([^"]+)"/.exec(selector);
+        if (!idMatch) return null;
+        const wanted = idMatch[1];
+        const direct = (el.children ?? []).find((child) => (
+          child.className === 'compose-scene-item'
+          && child.getAttribute?.('data-scene-id') === wanted
+        ));
+        return direct ?? null;
+      },
     };
     return el;
   }
@@ -118,10 +144,41 @@ function composeDocument() {
     createElement,
     list,
     empty,
+    get activeElement() {
+      return activeElement;
+    },
     getElementById(id) {
       return byId.get(id) ?? null;
     },
   };
+}
+
+/**
+ * @param {any} el
+ * @param {string} key
+ * @param {boolean} [shiftKey]
+ */
+function pressKey(el, key, shiftKey = false) {
+  const event = {
+    key,
+    shiftKey,
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    },
+    stopPropagation() {},
+  };
+  el.dispatchKey(event);
+  return event;
+}
+
+/**
+ * @param {any} doc
+ */
+function sceneNames(doc) {
+  return walk(doc.list)
+    .filter((el) => el.className === 'compose-scene-button')
+    .map((button) => button.textContent);
 }
 
 /**
@@ -323,6 +380,8 @@ test('the scene list posts add, duplicate, delete, and reorder through the scene
   midActions[0].click();
   midActions[2].click();
   midActions[3].click();
+  assert.equal(writes.some((write) => write.action === 'scene-delete'), false);
+  doc.getElementById('compose-scene-delete-confirm').click();
   assert.deepEqual(writes, [
     { action: 'scene-reorder', body: { sceneIds: ['scn_b', 'scn_a', 'scn_c'] } },
     { action: 'scene-duplicate', body: { sceneId: 'scn_b' } },
@@ -406,5 +465,211 @@ test('the project page wires scene writes without reloading the whole project', 
   );
   assert.match(writeBody, /applyTimingView/);
   assert.match(writeBody, /applyComposeScenes/);
+  assert.match(writeBody, /focusComposeSceneRow/);
   assert.equal(/\bloadProject\b/.test(writeBody), false);
+});
+
+/**
+ * @returns {Record<string, any>}
+ */
+function anchoredSceneProject() {
+  return {
+    folderId: 'lesson',
+    scenes: [
+      {
+        id: 'scn_a',
+        name: 'Alpha',
+        layers: [{ id: 'lyr_mark' }, { id: 'lyr_wipe' }],
+        objectCues: [
+          { layerId: 'lyr_mark', anchor: { wordIndex: 0 } },
+          { layerId: 'lyr_wipe', anchor: null },
+        ],
+      },
+      {
+        id: 'scn_b',
+        name: 'Beta',
+        layers: [{ id: 'lyr_bg' }],
+        objectCues: [{ layerId: 'lyr_bg', anchor: null }],
+      },
+    ],
+  };
+}
+
+test('cancel or Escape leaves the scene list unchanged and sends no scene-delete request', () => {
+  const project = anchoredSceneProject();
+  const before = JSON.parse(JSON.stringify(project));
+  const doc = composeDocument();
+  /** @type {string[]} */
+  const deleted = [];
+  renderComposeSceneList(doc, doc.list, doc.empty, project, 'scn_a', {
+    onDelete(sceneId) {
+      deleted.push(sceneId);
+    },
+  });
+  const alpha = doc.list.children[0];
+  const deleteAlpha = walk(alpha).find((el) => el.textContent === 'Delete');
+  deleteAlpha.click();
+
+  const dialog = doc.getElementById('compose-scene-delete-dialog');
+  const title = doc.getElementById('compose-scene-delete-title');
+  const detail = doc.getElementById('compose-scene-delete-detail');
+  assert.equal(dialog.getAttribute('open'), '');
+  assert.equal(title.textContent, 'Delete Alpha?');
+  assert.equal(
+    detail.textContent,
+    'Alpha has 2 layers. An object in this scene holds a word anchor.',
+  );
+  assert.equal(doc.activeElement, doc.getElementById('compose-scene-delete-cancel'));
+  assert.deepEqual(deleted, []);
+
+  doc.getElementById('compose-scene-delete-cancel').click();
+  assert.equal(dialog.getAttribute('open'), null);
+  assert.equal(doc.activeElement, alpha);
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(sceneNames(doc), ['Alpha', 'Beta']);
+  assert.deepEqual(project, before);
+
+  const deleteBeta = walk(doc.list.children[1]).find((el) => el.textContent === 'Delete');
+  deleteBeta.click();
+  assert.equal(title.textContent, 'Delete Beta?');
+  assert.equal(
+    detail.textContent,
+    'Beta has 1 layer. No object in this scene holds a word anchor.',
+  );
+  const escape = pressKey(dialog, 'Escape');
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal(dialog.getAttribute('open'), null);
+  assert.equal(doc.activeElement, doc.list.children[1]);
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(sceneNames(doc), ['Alpha', 'Beta']);
+  assert.deepEqual(project, before);
+
+  const only = { folderId: 'one', scenes: [{ id: 'scn_only', name: 'Only', layers: [], objectCues: [] }] };
+  const onlyDoc = composeDocument();
+  /** @type {string[]} */
+  const onlyDeleted = [];
+  renderComposeSceneList(onlyDoc, onlyDoc.list, onlyDoc.empty, only, 'scn_only', {
+    onDelete(sceneId) {
+      onlyDeleted.push(sceneId);
+    },
+  });
+  const onlyDelete = walk(onlyDoc.list.children[0]).find((el) => el.textContent === 'Delete');
+  assert.equal(onlyDelete.disabled, true);
+  onlyDelete.click();
+  assert.equal(onlyDoc.getElementById('compose-scene-delete-dialog'), null);
+  assert.deepEqual(onlyDeleted, []);
+  assert.deepEqual(sceneNames(onlyDoc), ['Only']);
+});
+
+test('confirming scene delete sends one scene-delete request and the list refreshes from the saved project', async () => {
+  const project = anchoredSceneProject();
+  const before = JSON.parse(JSON.stringify(project));
+  const doc = composeDocument();
+  /** @type {Array<{ path: string, body: { sceneId: string } }>} */
+  const requests = [];
+  const saved = {
+    ...project,
+    scenes: project.scenes.filter((scene) => scene.id !== 'scn_b'),
+  };
+  /** @type {Promise<any> | null} */
+  let pending = null;
+  renderComposeSceneList(doc, doc.list, doc.empty, project, 'scn_b', {
+    onDelete(sceneId) {
+      pending = postComposeSceneWrite(async (path, init) => {
+        requests.push({ path, body: JSON.parse(init.body) });
+        return {
+          ok: true,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ ok: true, project: saved }),
+        };
+      }, project.folderId, 'scene-delete', { sceneId }, project);
+    },
+  });
+
+  const beta = doc.list.children[1];
+  walk(beta).find((el) => el.textContent === 'Delete').click();
+  assert.equal(requests.length, 0);
+  assert.equal(pending, null);
+  doc.getElementById('compose-scene-delete-confirm').click();
+  assert.equal(doc.getElementById('compose-scene-delete-dialog').getAttribute('open'), null);
+  assert.ok(pending);
+  const result = await pending;
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, '/api/projects/lesson/scenes/scene-delete');
+  assert.deepEqual(requests[0].body, { sceneId: 'scn_b' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.project.scenes.map((scene) => scene.id), ['scn_a']);
+  assert.deepEqual(project, before);
+
+  const selected = renderComposeSceneList(doc, doc.list, doc.empty, result.project, 'scn_b');
+  assert.equal(selected, 'scn_a');
+  assert.deepEqual(sceneNames(doc), ['Alpha']);
+  const focused = focusComposeSceneRow(doc.list, selected);
+  assert.equal(focused, doc.list.children[0]);
+  assert.equal(doc.activeElement, doc.list.children[0]);
+  assert.equal(doc.activeElement.getAttribute('data-scene-id'), 'scn_a');
+});
+
+test('the scene delete dialog is labelled, traps focus, and returns focus to the scene row', () => {
+  const project = anchoredSceneProject();
+  const doc = composeDocument();
+  renderComposeSceneList(doc, doc.list, doc.empty, project, 'scn_a');
+  const alpha = doc.list.children[0];
+  walk(alpha).find((el) => el.textContent === 'Delete').click();
+
+  const dialog = doc.getElementById('compose-scene-delete-dialog');
+  const title = doc.getElementById('compose-scene-delete-title');
+  const detail = doc.getElementById('compose-scene-delete-detail');
+  const cancel = doc.getElementById('compose-scene-delete-cancel');
+  const confirm = doc.getElementById('compose-scene-delete-confirm');
+  assert.equal(dialog.tag, 'dialog');
+  assert.equal(dialog.getAttribute('aria-labelledby'), 'compose-scene-delete-title');
+  assert.equal(dialog.getAttribute('aria-describedby'), 'compose-scene-delete-detail');
+  assert.equal(dialog.getAttribute('aria-modal'), 'true');
+  assert.equal(title.id, 'compose-scene-delete-title');
+  assert.equal(title.textContent, composeSceneDeletePrompt(project, project.scenes[0]).title);
+  assert.equal(detail.textContent, composeSceneDeletePrompt(project, project.scenes[0]).detail);
+  assert.equal(doc.activeElement, cancel);
+  assert.equal(cancel.textContent, 'Cancel');
+  assert.equal(confirm.textContent, 'Delete');
+
+  pressKey(dialog, 'Tab');
+  assert.equal(doc.activeElement, confirm);
+  pressKey(dialog, 'Tab');
+  assert.equal(doc.activeElement, cancel);
+  pressKey(dialog, 'Tab', true);
+  assert.equal(doc.activeElement, confirm);
+  pressKey(dialog, 'Tab', true);
+  assert.equal(doc.activeElement, cancel);
+
+  pressKey(dialog, 'Escape');
+  assert.equal(dialog.getAttribute('open'), null);
+  assert.equal(doc.activeElement, alpha);
+  assert.equal(alpha.className, 'compose-scene-item');
+  assert.equal(alpha.getAttribute('data-scene-id'), 'scn_a');
+
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
+  const moduleSource = readFileSync(join(ROOT, 'studio', 'compose-scenes.js'), 'utf8');
+  assert.match(html, /<dialog id="compose-scene-delete-dialog"/);
+  assert.match(html, /aria-labelledby="compose-scene-delete-title"/);
+  assert.match(html, /aria-describedby="compose-scene-delete-detail"/);
+  assert.equal(/window\.confirm/.test(html), false);
+  assert.equal(/window\.confirm/.test(js), false);
+  assert.equal(/window\.confirm/.test(moduleSource), false);
+  const composeStart = html.indexOf('id="mode-panel-compose"');
+  const composeEnd = html.indexOf('id="mode-panel-animate"');
+  assert.equal(html.slice(composeStart, composeEnd).includes('compose-scene-delete-dialog'), false);
+  const applyBody = js.slice(
+    js.indexOf('function applyComposeScenes'),
+    js.indexOf('function setComposeTraceProgress'),
+  );
+  assert.match(applyBody, /onComposeSceneWrite\('scene-delete'/);
+  const writeBody = js.slice(
+    js.indexOf('async function onComposeSceneWrite'),
+    js.indexOf('async function onComposeLayerWrite'),
+  );
+  assert.match(writeBody, /postComposeSceneWrite/);
+  assert.match(writeBody, /action === 'scene-delete'/);
+  assert.match(writeBody, /focusComposeSceneRow/);
 });

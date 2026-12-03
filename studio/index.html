@@ -132,7 +132,7 @@
             <button type="button" id="compose-trace-cancel" class="compose-scene-toolbar-button">Cancel</button>
           </div>
           <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
-          <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading"></ul>
+          <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading" tabindex="-1"></ul>
           <p id="compose-scene-status" class="type-body notice" aria-live="polite" hidden></p>
         </div>
         <section id="compose-preview" class="compose-preview" aria-labelledby="compose-preview-heading">
@@ -326,6 +326,15 @@
       </div>
     </section>
   </main>
+
+  <dialog id="compose-scene-delete-dialog" class="compose-scene-delete-dialog" aria-labelledby="compose-scene-delete-title" aria-describedby="compose-scene-delete-detail" aria-modal="true">
+    <h2 id="compose-scene-delete-title" class="type-heading">Delete scene?</h2>
+    <p id="compose-scene-delete-detail" class="type-body"></p>
+    <div class="compose-scene-delete-actions">
+      <button type="button" id="compose-scene-delete-cancel" class="control">Cancel</button>
+      <button type="button" id="compose-scene-delete-confirm" class="control">Delete</button>
+    </div>
+  </dialog>
 
   <script src="/studio.js" type="module"></script>
 </body>

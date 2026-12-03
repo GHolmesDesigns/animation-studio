@@ -6,9 +6,23 @@
  * @typedef {{ id: string, name: string, order?: number }} ComposeScene
  * @typedef {{
  *   createElement: (tag: string) => any,
+ *   getElementById?: (id: string) => any,
+ *   activeElement?: any,
+ *   body?: { append?: (...nodes: any[]) => void },
  * }} ComposeDom
  * @typedef {'scene-add' | 'scene-duplicate' | 'scene-delete' | 'scene-reorder'} ComposeSceneAction
+ * @typedef {{
+ *   sceneId: string,
+ *   name: string,
+ *   title: string,
+ *   detail: string,
+ *   layerCount: number,
+ *   hasWordAnchor: boolean,
+ * }} ComposeSceneDeletePrompt
  */
+
+/** @type {WeakMap<object, { onConfirm: () => void, returnFocus: any }>} */
+const pendingSceneDelete = new WeakMap();
 
 /**
  * Scene token from a path, search string, or bare id.
@@ -244,6 +258,234 @@ export function setComposeSceneStatus(status, text) {
 }
 
 /**
+ * Facts the delete dialog shows before anything is removed.
+ * Layer count comes from the scene summary. A word anchor is an object cue
+ * whose anchor stores a narration word index.
+ * @param {Record<string, any> | null | undefined} project
+ * @param {{ id: string, name: string }} scene
+ * @returns {ComposeSceneDeletePrompt}
+ */
+export function composeSceneDeletePrompt(project, scene) {
+  const rows = Array.isArray(project?.scenes) ? project.scenes : [];
+  const full = rows.find((row) => row && row.id === scene.id) ?? scene;
+  const layerCount = Array.isArray(full.layers)
+    ? full.layers.length
+    : (Array.isArray(full.layerIds) ? full.layerIds.length : 0);
+  const cues = Array.isArray(full.objectCues) ? full.objectCues : [];
+  const hasWordAnchor = cues.some((cue) => Number.isInteger(cue?.anchor?.wordIndex));
+  const name = typeof scene.name === 'string' && scene.name.trim() !== '' ? scene.name.trim() : scene.id;
+  const layerLabel = layerCount === 1 ? '1 layer' : `${layerCount} layers`;
+  const anchorLabel = hasWordAnchor
+    ? 'An object in this scene holds a word anchor.'
+    : 'No object in this scene holds a word anchor.';
+  return {
+    sceneId: scene.id,
+    name,
+    title: `Delete ${name}?`,
+    detail: `${name} has ${layerLabel}. ${anchorLabel}`,
+    layerCount,
+    hasWordAnchor,
+  };
+}
+
+/**
+ * @param {any} el
+ */
+function elementTag(el) {
+  if (!el || typeof el !== 'object') return '';
+  if (typeof el.tag === 'string') return el.tag.toLowerCase();
+  if (typeof el.tagName === 'string') return el.tagName.toLowerCase();
+  return '';
+}
+
+/**
+ * Buttons and fields inside a dialog, in tree order.
+ * @param {any} root
+ */
+function focusableControls(root) {
+  /** @type {any[]} */
+  const found = [];
+  /** @type {any[]} */
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.shift();
+    const children = node?.children;
+    if (children && typeof children.length === 'number') {
+      for (let index = 0; index < children.length; index += 1) stack.push(children[index]);
+    }
+    if (!node || node === root) continue;
+    if (node.disabled === true || node.hidden === true) continue;
+    const tag = elementTag(node);
+    if (tag === 'button' || tag === 'a' || tag === 'input' || tag === 'select' || tag === 'textarea') {
+      found.push(node);
+    }
+  }
+  return found;
+}
+
+/**
+ * @param {any} dialog
+ */
+function dialogIsOpen(dialog) {
+  if (!dialog) return false;
+  if (dialog.open === true) return true;
+  return typeof dialog.getAttribute === 'function' && dialog.getAttribute('open') !== null;
+}
+
+/**
+ * @param {any} dialog
+ */
+function closeSceneDeleteDialog(dialog) {
+  if (!dialogIsOpen(dialog)) return;
+  if (typeof dialog.close === 'function') {
+    dialog.close();
+    return;
+  }
+  if (typeof dialog.removeAttribute === 'function') dialog.removeAttribute('open');
+  dialog.open = false;
+}
+
+/**
+ * @param {ComposeDom} doc
+ * @param {boolean} confirmed
+ */
+function finishSceneDeleteDialog(doc, confirmed) {
+  const dialog = doc.getElementById?.('compose-scene-delete-dialog');
+  if (!dialog) return;
+  const pending = pendingSceneDelete.get(dialog);
+  if (!pending) return;
+  pendingSceneDelete.delete(dialog);
+  closeSceneDeleteDialog(dialog);
+  if (pending.returnFocus && typeof pending.returnFocus.focus === 'function') {
+    pending.returnFocus.focus();
+  }
+  if (confirmed) pending.onConfirm();
+}
+
+/**
+ * Build the confirm dialog once. The page copy in index.html is reused when present.
+ * @param {ComposeDom} doc
+ */
+function ensureSceneDeleteDialog(doc) {
+  let dialog = doc.getElementById?.('compose-scene-delete-dialog') ?? null;
+  if (!dialog) {
+    dialog = doc.createElement('dialog');
+    dialog.id = 'compose-scene-delete-dialog';
+    dialog.className = 'compose-scene-delete-dialog';
+    dialog.setAttribute('aria-labelledby', 'compose-scene-delete-title');
+    dialog.setAttribute('aria-describedby', 'compose-scene-delete-detail');
+    dialog.setAttribute('aria-modal', 'true');
+    const title = doc.createElement('h2');
+    title.id = 'compose-scene-delete-title';
+    title.className = 'type-heading';
+    title.textContent = 'Delete scene?';
+    const detail = doc.createElement('p');
+    detail.id = 'compose-scene-delete-detail';
+    detail.className = 'type-body';
+    const actions = doc.createElement('div');
+    actions.className = 'compose-scene-delete-actions';
+    const cancel = doc.createElement('button');
+    cancel.type = 'button';
+    cancel.id = 'compose-scene-delete-cancel';
+    cancel.className = 'control';
+    cancel.textContent = 'Cancel';
+    const confirm = doc.createElement('button');
+    confirm.type = 'button';
+    confirm.id = 'compose-scene-delete-confirm';
+    confirm.className = 'control';
+    confirm.textContent = 'Delete';
+    actions.append(cancel, confirm);
+    dialog.append(title, detail, actions);
+    if (typeof doc.body?.append === 'function') doc.body.append(dialog);
+  }
+  if (dialog.getAttribute('data-scene-delete-bound') === 'true') return dialog;
+  const cancelBtn = doc.getElementById?.('compose-scene-delete-cancel');
+  const confirmBtn = doc.getElementById?.('compose-scene-delete-confirm');
+  cancelBtn?.addEventListener('click', () => {
+    finishSceneDeleteDialog(doc, false);
+  });
+  confirmBtn?.addEventListener('click', () => {
+    finishSceneDeleteDialog(doc, true);
+  });
+  dialog.addEventListener('keydown', (event) => {
+    if (!pendingSceneDelete.has(dialog)) return;
+    const key = event?.key;
+    if (key === 'Escape') {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      finishSceneDeleteDialog(doc, false);
+      return;
+    }
+    if (key !== 'Tab') return;
+    const controls = focusableControls(dialog);
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    if (controls.length === 0) return;
+    const current = doc.activeElement ?? null;
+    let index = controls.indexOf(current);
+    if (event.shiftKey === true) {
+      index = index <= 0 ? controls.length - 1 : index - 1;
+    } else if (index < 0 || index >= controls.length - 1) {
+      index = 0;
+    } else {
+      index += 1;
+    }
+    controls[index]?.focus?.();
+  });
+  dialog.addEventListener('cancel', (event) => {
+    event?.preventDefault?.();
+    finishSceneDeleteDialog(doc, false);
+  });
+  dialog.setAttribute('data-scene-delete-bound', 'true');
+  return dialog;
+}
+
+/**
+ * Ask before deleting. Cancel, Escape, and dismissing the dialog do not call onConfirm.
+ * Focus starts on Cancel and returns to the scene row when the dialog closes.
+ * @param {ComposeDom} doc
+ * @param {ComposeSceneDeletePrompt} prompt
+ * @param {any} returnFocus
+ * @param {() => void} onConfirm
+ */
+export function openComposeSceneDeleteDialog(doc, prompt, returnFocus, onConfirm) {
+  const dialog = ensureSceneDeleteDialog(doc);
+  const title = doc.getElementById?.('compose-scene-delete-title');
+  const detail = doc.getElementById?.('compose-scene-delete-detail');
+  const cancelBtn = doc.getElementById?.('compose-scene-delete-cancel');
+  if (title) title.textContent = prompt.title;
+  if (detail) detail.textContent = prompt.detail;
+  pendingSceneDelete.set(dialog, {
+    onConfirm: typeof onConfirm === 'function' ? onConfirm : () => {},
+    returnFocus,
+  });
+  if (typeof dialog.showModal === 'function' && dialog.open !== true) dialog.showModal();
+  else if (typeof dialog.setAttribute === 'function') {
+    dialog.setAttribute('open', '');
+    dialog.open = true;
+  }
+  if (cancelBtn && typeof cancelBtn.focus === 'function') cancelBtn.focus();
+  return dialog;
+}
+
+/**
+ * Move focus to a scene row, or to the list when that row is gone.
+ * @param {{ querySelector?: (selector: string) => any, focus?: () => void } | null | undefined} list
+ * @param {string | null | undefined} sceneId
+ */
+export function focusComposeSceneRow(list, sceneId) {
+  if (!list) return null;
+  const id = typeof sceneId === 'string' ? sceneId.trim() : '';
+  let row = null;
+  if (id !== '' && typeof list.querySelector === 'function' && /^[A-Za-z0-9_-]+$/.test(id)) {
+    row = list.querySelector(`:scope > .compose-scene-item[data-scene-id="${id}"]`);
+  }
+  const target = row ?? list;
+  if (typeof target.focus === 'function') target.focus();
+  return target;
+}
+
+/**
  * @param {ComposeDom} doc
  * @param {string} label
  * @param {string} className
@@ -265,8 +507,9 @@ function sceneActionButton(doc, label, className, onClick, options = {}) {
 
 /**
  * Render the Compose scene list from the open project summary.
- * Choosing a scene calls onSelect only. Add, duplicate, delete, and reorder
- * call the matching write handlers when present.
+ * Choosing a scene calls onSelect only. Add, duplicate, and reorder call the
+ * matching write handlers when present. Delete opens a confirm dialog first;
+ * onDelete runs only after the animator confirms.
  * @param {ComposeDom} doc
  * @param {{ replaceChildren: (...nodes: any[]) => void }} list
  * @param {{ hidden?: boolean, textContent?: string } | null | undefined} empty
@@ -303,6 +546,8 @@ export function renderComposeSceneList(doc, list, empty, project, selectedSceneI
   const items = scenes.map((scene) => {
     const li = doc.createElement('li');
     li.className = 'compose-scene-item';
+    li.tabIndex = -1;
+    li.setAttribute('data-scene-id', scene.id);
     const row = doc.createElement('div');
     row.className = 'compose-scene-row';
 
@@ -321,6 +566,23 @@ export function renderComposeSceneList(doc, list, empty, project, selectedSceneI
     actions.className = 'compose-scene-actions';
     const moveUpAllowed = composeSceneMoveAllowed(scenes, scene.id, 'up');
     const moveDownAllowed = composeSceneMoveAllowed(scenes, scene.id, 'down');
+    const deleteButton = sceneActionButton(
+      doc,
+      'Delete',
+      'compose-scene-action',
+      () => {
+        if (deleteButton.disabled) return;
+        openComposeSceneDeleteDialog(
+          doc,
+          composeSceneDeletePrompt(project, scene),
+          li,
+          () => {
+            handlers.onDelete?.(scene.id);
+          },
+        );
+      },
+      { disabled: !canDelete },
+    );
     actions.append(
       sceneActionButton(
         doc,
@@ -348,13 +610,7 @@ export function renderComposeSceneList(doc, list, empty, project, selectedSceneI
         'compose-scene-action',
         () => handlers.onDuplicate?.(scene.id),
       ),
-      sceneActionButton(
-        doc,
-        'Delete',
-        'compose-scene-action',
-        () => handlers.onDelete?.(scene.id),
-        { disabled: !canDelete },
-      ),
+      deleteButton,
     );
 
     row.append(select, actions);
