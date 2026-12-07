@@ -131,6 +131,16 @@ test('a folder with no still for the scene keeps still.missing', (t) => {
   }]);
 });
 
+test('an empty stills folder keeps still.missing', (t) => {
+  const folder = writeStills(temp(t), []);
+  const found = resolveStill(folder, '003');
+  assert.equal(found.ok, false);
+  assert.deepEqual(found.ok ? null : found.errors, [{
+    code: 'still.missing',
+    message: `No approved still found for scene "003" in ${folder}.`,
+  }]);
+});
+
 test('an explicit still file wins over every other name in the folder', (t) => {
   const folder = writeStills(temp(t), ['003.png', 'x-003.png', 'y-003.png', 'chosen.png']);
   const found = resolveStill(folder, '003', 'chosen.png');
