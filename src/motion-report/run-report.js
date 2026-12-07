@@ -1,7 +1,7 @@
 // @ts-check
 import { createHash } from 'node:crypto';
 import {
-  existsSync, mkdirSync, readFileSync, statSync, writeFileSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { decodePng } from '../scene/png-decode.js';
@@ -104,22 +104,54 @@ export function validateMotionReportInput(input) {
 
 /**
  * Resolve a still PNG for a scene id from an optional stills folder.
+ * An explicit still file wins. Otherwise `NNN.png` wins. Otherwise the one
+ * PNG whose name ends in `-NNN.png` or `_NNN.png`. Two or more of those is
+ * `still.ambiguous`; none keeps `still.missing`.
  * @param {string | undefined} stillsDir
  * @param {string} sceneId
  * @param {string | undefined} stillFile
  * @returns {{ ok: true, path: string } | { ok: false, errors: MotionError[] } | { ok: true, path: null }}
  */
-function resolveStill(stillsDir, sceneId, stillFile) {
+export function resolveStill(stillsDir, sceneId, stillFile) {
   if (!stillsDir) return { ok: true, path: null };
-  const candidates = stillFile
-    ? [join(stillsDir, stillFile)]
-    : [
-      join(stillsDir, `${sceneId}.png`),
-      join(stillsDir, `1920x1080_The_Spine_Week_01-${sceneId}.png`),
-    ];
-  for (const c of candidates) {
-    if (existsSync(c)) return { ok: true, path: c };
+  if (stillFile) {
+    const explicit = join(stillsDir, stillFile);
+    if (existsSync(explicit)) return { ok: true, path: explicit };
+    return missingStill(stillsDir, sceneId);
   }
+  const exact = join(stillsDir, `${sceneId}.png`);
+  if (existsSync(exact)) return { ok: true, path: exact };
+
+  const dashSuffix = `-${sceneId}.png`;
+  const underscoreSuffix = `_${sceneId}.png`;
+  /** @type {string[]} */
+  const matches = [];
+  for (const entry of readdirSync(stillsDir, { withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    if (entry.name.endsWith(dashSuffix) || entry.name.endsWith(underscoreSuffix)) {
+      matches.push(entry.name);
+    }
+  }
+  matches.sort();
+  if (matches.length === 1) return { ok: true, path: join(stillsDir, matches[0]) };
+  if (matches.length > 1) {
+    return {
+      ok: false,
+      errors: [{
+        code: 'still.ambiguous',
+        message: `More than one approved still matches scene "${sceneId}" in ${stillsDir}: ${matches.join(', ')}.`,
+      }],
+    };
+  }
+  return missingStill(stillsDir, sceneId);
+}
+
+/**
+ * @param {string} stillsDir
+ * @param {string} sceneId
+ * @returns {{ ok: false, errors: MotionError[] }}
+ */
+function missingStill(stillsDir, sceneId) {
   return {
     ok: false,
     errors: [{
