@@ -56,7 +56,8 @@ const FIXTURE_WORDS = [
  */
 function setUp(dir, seconds, scene, extra = {}, words = FIXTURE_WORDS) {
   cpSync(FIXTURE, join(dir, 'src'), { recursive: true });
-  // The motion report finds a scene's still as <stills>/<scene>.png.
+  // The motion report finds a scene's still as <stills>/<scene>.png, or the one
+  // PNG in that folder whose name ends in -<scene>.png or _<scene>.png.
   cpSync(join(dir, 'src', 'cells', 'numbered-001.png'), join(dir, 'src', 'cells', '001.png'));
   const wav = buildPcmWav({ durationTicks: Math.round(seconds * 600), sampleRate: 44100, channels: 1 });
   writeFileSync(join(dir, 'vo.wav'), wav);
