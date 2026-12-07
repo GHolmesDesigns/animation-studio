@@ -39,7 +39,7 @@ The approved closing scene starts at reference frame 1163. C099 scene 008 is fra
 
 In the C100 report the only failing gate is scene 008 median hand height. Scenes 001–007 pass that row at 46.7%, 51.8%, 45.6%, 51.9%, 62.1%, 48.3% and 62.2%. The whole-video checks pass. The report's note on the Fail is `82-cta holds the hand high (66.3%, 38 frames)`. The same scene's `81-logo` is 89.3% over 34 frames. The scene median is 69.4%.
 
-The unrounded shares differ by 0.113888: 0.694444 is that far above the approved closing scene's 0.580556. Printed to one decimal, that is 69.4% against 58.1%.
+The unrounded shares differ by 0.113888. The report prints them as 69.4% and 58.1%.
 
 ## Options
 
