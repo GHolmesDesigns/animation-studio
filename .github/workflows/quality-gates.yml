@@ -30,8 +30,8 @@ jobs:
         timeout-minutes: 3
         run: |
           set -euo pipefail
-          ver='autobuild-2026-11-22-12-36'
-          archive='ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0.tar.xz'
+          ver='autobuild-2026-12-07-13-42'
+          archive='ffmpeg-n9.1-12-g79619c55e3-linux64-gpl-9.1.tar.xz'
           curl -fsSL --retry 3 --retry-delay 2 \
             -o /tmp/ffmpeg.tar.xz \
             "https://github.com/BtbN/FFmpeg-Builds/releases/download/${ver}/${archive}"
