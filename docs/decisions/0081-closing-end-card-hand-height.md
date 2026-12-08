@@ -1,8 +1,8 @@
 # 0081. How a closing end card's hand height is graded
 
-Status: proposed
+Status: accepted (the owner chose option (c) and a ±12 percentage-point margin on 2026-12-08)
 
-Date: 2026-12-07
+Date: 2026-12-08
 
 PRD sections affected: 16.3, AN-04
 
@@ -12,7 +12,7 @@ Cites decisions [0053](0053-whole-video-hand-height-band.md), [0056](0056-c081-w
 
 Decision 0053 grades median hand height on a whole-video report from 43% to 66% of the frame. Decision 0071 measured C099's Brightwell cut with the report that ignores an incoming scene wipe. Scene 008, the closing end card, reads 69.4%, outside that band, so the graded result is Fail. Decision 0072 accepts that cut for this stage. The Fail stays.
 
-C144 ([#281](https://github.com/GHolmesDesigns/animation-studio/issues/281)) measures the closing scene of three cuts and asks the owner which rule to use. This record lists the readings and the three options. The choice is open.
+C144 ([#281](https://github.com/GHolmesDesigns/animation-studio/issues/281)) measured the closing scene of three cuts and asked the owner which rule to use. The owner chose option (c), with a ±12 percentage-point margin. The implementation is tracked in [C149 (#315)](https://github.com/GHolmesDesigns/animation-studio/issues/315).
 
 ## Readings
 
@@ -43,23 +43,26 @@ The unrounded shares differ by 0.113888. The report prints them as 69.4% and 58.
 
 ## Options
 
-**WAITING.** The owner has not picked. The three options below are the question. None of them is the decision.
+The owner chose option (c). The other two options remain documented below as alternatives and were not selected.
 
 **(a) Keep the band, so 008 stays Fail.** Scene 008 stays 69.4% against 43–66%, and C099's graded result stays Fail. That is the result decision 0071 already records. No code change follows from (a).
 
 **(b) Grade a closing scene with no narration words, or the last scene, as report-only for hand height.** Scene 008 is the last scene, so its hand height would be report-only. The 69.4% would not fail the cut. No other graded row fails in the C100 report, so the graded result would be Pass. Scene 008 does have narration words ("Visit"), so the "no narration words" clause alone would leave it graded. The "last scene" clause is what would cover it. Week 1 scene 007 would be covered by both clauses. Its recorded 59.2% already passes, so that Pass would not move. (b) needs a report change. The follow-up card is filed after the owner picks (b). It is not built here.
 
-**(c) Give closing scenes a band from the approved cut's value ± a margin.** The approved closing scene is 58.1% (0.580556). C099 scene 008 is 69.4% (0.694444), 0.113888 above it. The margin is not chosen, so (c) does not yet Pass or Fail scene 008. A high-side margin below 0.113888 leaves 008 outside the band, and the cut stays Fail on this row. A high-side margin of at least 0.113888 includes 0.694444, and this row would then pass. (c) needs a report change once the margin is named. The follow-up card is filed after the owner picks (c) and names the margin. It is not built here.
+**(c) Give closing scenes a band from the approved cut's value ± a margin.** The owner chose **±12 percentage points (recommended; includes 69.4%)**. The approved closing scene is 58.0556%, so the inclusive band is 46.0556%–70.0556%. C099 scene 008 at 69.4444% is inside the band and passes this hand-height row. The code change is tracked in [C149 (#315)](https://github.com/GHolmesDesigns/animation-studio/issues/315).
 
 ## Decision
 
-1. **The choice is waiting.** The owner has not said (a), (b), or (c). This record does not choose. When the owner picks, the words they use are copied here word for word.
-2. **No follow-up card is filed while the choice is open.** No code change follows from this card. (a) would still need none. (b) and (c) would each need a follow-up card, named in this record after the pick, and not built in this card.
-3. **Earlier grades stay as written.** Decision 0070's Pass, decision 0071's Fail, and decision 0072's acceptance are unchanged. This record does not rescore them.
+1. **The owner chose option (c).** Their exact words were: “Implement C”. The margin they chose was: “±12 percentage points (recommended; includes 69.4%)”.
 
+2. **The production's closing-scene band uses its approved match.** It is the uniquely matched approved closing scene's median hand-height value ±12 percentage points, inclusive and bounded to 0–100%. If the reference, unique match, or finite reference value is unavailable, the existing whole-video band remains in force. The hand-height band and approved reference value are reported.
+
+3. **The follow-up is filed.** C149 ([#315](https://github.com/GHolmesDesigns/animation-studio/issues/315)) implements this rule.
+
+4. **Earlier grades stay as written.** Decision 0070's Pass, decision 0071's Fail, and decision 0072's acceptance are unchanged. This record does not rescore them.
 ## Consequences
 
-- Week 2's grade (C146) still waits on this choice (decision 0080).
+- The code implementation is C149 (#315). Decision 0082 replaced the Wave 16 production target, but does not alter this hand-height choice.
 - The probe stays outside the repository, at `Documents/Animation Studio/pilot-eval-c144/probe/read-closing-hand-height.mjs`.
 
 ## Not verified
