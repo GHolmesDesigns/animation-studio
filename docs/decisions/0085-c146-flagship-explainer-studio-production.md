@@ -32,6 +32,16 @@ Reference measures are for its matched, read-only segments. Start delta is produ
 | 004 | 600 / 612 | -12 | 28.6% / 59.1% | 15.27 / 8.03 | 0.20 / 2.87 | 0.0% / 50.0% | — / 59.4% |
 | 005 | 1275 / 1284 | -9 | 37.5% / 82.8% | 4.47 / 1.20 | 0.20 / 0.57 | 0.0% / 63.1% | — / 33.6% |
 | 006 | 1526 / 1499 | +27 | 43.9% / 71.4% | 2.97 / 1.37 | 0.13 / 1.10 | 0.0% / 72.3% | — / 55.6% |
+The report's speed measures use different sources: production gates measure pen-tip speed, while the reference block measures hand-centroid speed. The production p50 and p90 gates pass in all six scenes; the values are shown beside the reference for context, not as a like-for-like comparison.
+
+| Scene | Production pen-tip speed p50 / p90 | Reference hand-centroid speed p50 / p90 |
+| --- | ---: | ---: |
+| 001 | 1549 / 1631 | 1574 / 3159 |
+| 002 | 4813 / 5694 | 2183 / 4916 |
+| 003 | 3970 / 5499 | 1909 / 5105 |
+| 004 | 2243 / 5351 | 1663 / 4240 |
+| 005 | 4999 / 5690 | 2095 / 3793 |
+| 006 | 2376 / 4905 | 1888 / 4746 |
 
 The reference start differences and motion measures are reported beside production results, not used as acceptance thresholds. Scene 005's reference hand height is outside the selected 43–66% band; that read-only value cannot fail this production.
 
