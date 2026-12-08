@@ -2918,3 +2918,23 @@ Decision record: [`0072-c099-cut-accepted-timing-controls-later.md`](../decision
 **The owner accepts C099's cut for this stage.** Path: `pilot-eval-c099/run1/brightwell_full.mp4`. C100's Fail (scene 008 median hand height 69.4%) does not block that acceptance. No row, threshold or export is changed.
 
 **Timing controls** are deferred to a later phase of the project. They are not opened as a Wave 8 card from this record.
+
+## Wave 16 Flagship Explainer studio production (C146) — **Fail (2026-12-08)**
+
+Card: [C146 - Produce the Flagship Explainer in the studio and record its result and time](https://github.com/GHolmesDesigns/animation-studio/issues/283). Decision record: [0085](../decisions/0085-c146-flagship-explainer-studio-production.md). It records the scope approved by [0082](../decisions/0082-wave16-flagship-explainer.md) and does not change the product, rubric, thresholds or reference rules.
+
+**Result: Fail.** The studio export is 1,724 frames (57.467 s) at 30 fps. All six whole-video checks pass, including the duration match and final-frame SSIM. Scene 004 has one graded failure: 45-check targets "Choose" at frame 621 but has no video start (Fail); its timeline starts at frame 824. The report found no hand on screen in any production scene, so hand height is N/A in all six; the 43–66% band is unmeasured. Reference measures are shown for context only and cannot set the result.
+
+### Studio run
+
+All six PSD groups were imported and traced in the Studio UI. The six C145 phrases were entered in Animate and timed with the Studio's **Time to narration** action. Deliver produced projects/c146-flagship-production/renders/studio_mxf57pmr_ckk9/export.mp4 in the external run folder Documents/Animation Studio/pilot-eval-c146/run1/. The MP4 SHA-256 is 38508c6ee49d2a8423a76b6ba01f3c0a6b0f8626ea787cd00fdec46a660cb381; the project hash is 36085375efdd430a56a3a92cd0ca7c5c4be90a6914d94e43a370f61aa0202c1a.
+
+The scene-by-scene production/reference starts and motion measures are in decision 0085. The report matched six reference segments to scenes 001–006; one final blank outro segment remained unmatched. No video or source art was committed.
+
+### Repeatability
+
+scripts/motion-report.mjs ran twice with the same export, project, scene starts, stills, and approved reference using --whole-video --reference. motion-report.json, motion-report.md, contact-sheet.png, flagged-frames.png, and flagged-frames.json are byte-identical; run-stats.json differs as expected. Both report folders and all hash evidence are under Documents/Animation Studio/pilot-eval-c146/run1/reports/.
+
+### Time record
+
+C145 did not record owner artwork-preparation minutes. C146 owner cue-timing, motion-cleanup, and revision minutes are also not recorded. The hands-on comparison with Week 1's 20 minutes is therefore unscored. Studio render wait was 3.92 minutes, measured from the render snapshot at 15:19:37 to the exported MP4 at 15:23:32 local. Motion-report computation (286.4 and 294.4 seconds) is separate.
