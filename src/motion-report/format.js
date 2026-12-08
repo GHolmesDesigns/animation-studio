@@ -286,8 +286,11 @@ function referenceLines(reference, scenes) {
     + `That is a match-grid column lightening by ${reference.rule.departureColumnLuma} luma, or a fade of ${reference.rule.fadeLuma} luma across ${(reference.rule.globalDarkenShare * 100).toFixed(0)}% of the grid. `
     + `A hold that only adds ink is not a break. The segment begins as \`video-start\`, \`blank-run\` or \`picture-change\`. `
     + `Its finished picture is the last frame before the break that held steady for ${reference.rule.steadyFrames} frames `
-    + `(dark count within ${(reference.rule.steadyTolerance * 100).toFixed(1)}%). It matches the still whose gain beats every other still's by ${reference.rule.matchMargin} or more. `
-    + `The gain is the SSIM against the still on a ${reference.rule.matchWidth}×${reference.rule.matchHeight} grid of averaged cells, minus what a blank page scores against it. `
+    + `(dark count within ${(reference.rule.steadyTolerance * 100).toFixed(1)}%). `
+    + `The video and still first have their paper mapped to white, then the still is checked at scales ${reference.rule.matchScaleMin}–${reference.rule.matchScaleMax} and offsets up to ${(reference.rule.matchOffsetMax * 100).toFixed(0)}% of the frame. `
+    + `A match needs at least ${(reference.rule.matchMinOverlap * 100).toFixed(0)}% ink overlap, and its overlap must beat the runner-up by ${reference.rule.matchOverlapMargin}. Gain is listed for context. Ink is counted ${reference.rule.paperInkMarginLuma} luma below the reference paper. `
+    + `For a picture-change segment, its baseline skips the incoming wipe. The incoming picture still has to meet the ${reference.rule.steadyFrames}-frame steady check. `
+    + `The gain is the SSIM on a ${reference.rule.matchWidth}×${reference.rule.matchHeight} grid of averaged cells, minus what a blank page scores against the still. `
     + 'A segment with no clear match, or one of two segments that match the same still, is listed and not used.',
   );
   lines.push('');

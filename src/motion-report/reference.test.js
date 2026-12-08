@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   decideMatch, isSteadyFrame, measureWindowsFromBlanks, referenceSegments, runMotionReport,
-  BLANK_SCENE_MAX_DISTANCE_FRAMES, REFERENCE_MATCH_MARGIN,
+  BLANK_SCENE_MAX_DISTANCE_FRAMES, REFERENCE_MATCH_MARGIN, REFERENCE_MATCH_OVERLAP_MARGIN,
 } from './index.js';
 import {
-  BOXES, buildSceneCut, drawFrames, encodeCut, encodeFrames, holdFrames, HOLD_FRAMES, pictureRgb,
+  BOXES, buildSceneCut, drawFrames, encodeCut, encodeFrames, holdFrames, H, HOLD_FRAMES, pictureRgb,
   solidRgb, W, WIPE_FRAMES, wipeFrames, DRAW_FRAMES, SEGMENT_FRAMES,
 } from './testing/whole-video-fixture.js';
 
@@ -161,6 +161,109 @@ function marked(boxes, y0) {
   }
   return rgb;
 }
+
+/** Reference-only gray paper, uniform resize and translation, plus a stationary corner logo. */
+function movedOnGrayPaper(rgb, { scale = 1.15, dx = 0.08, dy = -0.05 } = {}) {
+  const out = Buffer.alloc(W * H * 3, 220);
+  for (let y = 0; y < H; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      const sx = Math.round(((x - W / 2 - dx * W) / scale) + W / 2);
+      const sy = Math.round(((y - H / 2 - dy * H) / scale) + H / 2);
+      if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
+      const si = (sy * W + sx) * 3;
+      const di = (y * W + x) * 3;
+      if (rgb[si] < 240) out.set(rgb.subarray(si, si + 3), di);
+    }
+  }
+  // Small logo remains at the same screen location while the drawing moves.
+  for (let y = 4; y < 18; y += 1) {
+    for (let x = W - 25; x < W - 5; x += 1) {
+      const i = (y * W + x) * 3;
+      out[i] = 25;
+      out[i + 1] = 25;
+      out[i + 2] = 25;
+    }
+  }
+  return out;
+}
+
+function onGrayPaper(rgb) {
+  const out = Buffer.from(rgb);
+  for (let p = 0; p < out.length; p += 3) {
+    if (out[p] === 255 && out[p + 1] === 255 && out[p + 2] === 255) {
+      out[p] = 220;
+      out[p + 1] = 220;
+      out[p + 2] = 220;
+    }
+  }
+  return out;
+}
+
+function unrelatedPicture() {
+  const out = solidRgb();
+  for (let i = 0; i < 120; i += 1) {
+    for (const [x, y] of [[80 + i, 40 + Math.floor(i / 2)], [80 + i, 130 - Math.floor(i / 2)]]) {
+      const p = (y * W + x) * 3;
+      out[p] = 10; out[p + 1] = 10; out[p + 2] = 10;
+    }
+  }
+  return out;
+}
+
+test('the reference matches a moved, resized drawing on gray paper with a fixed corner logo', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const finished = movedOnGrayPaper(pictureRgb([BOXES.b], 1));
+  const referencePath = join(dir, 'moved-gray.mp4');
+  encodeFrames(referencePath, [
+    ...holdFrames(solidRgb(220), 6),
+    ...drawFrames([BOXES.b]).map(onGrayPaper),
+    ...holdFrames(finished, HOLD_FRAMES),
+  ]);
+  const r = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir,
+    outDir: join(dir, 'out'), referencePath,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.deepEqual(reference.segments.map((/** @type {any} */ s) => s.match), ['002'], JSON.stringify(reference.segments[0]));
+  assert.ok(reference.segments[0].candidates[0].overlap >= 0.12);
+  assert.ok(reference.segments[0].measures.drawingShare > 0);
+  assert.equal(reference.rule.paperInkMarginLuma, 12);
+  assert.equal(reference.rule.matchMinOverlap, 0.12);
+});
+
+test('registered overlap selects the moved still when raw gain favors a similar picture', () => {
+  const result = decideMatch([
+    { scene: '001', gain: 0.8, ssim: 0.9, overlap: 0.18 },
+    { scene: '002', gain: 0.75, ssim: 0.85, overlap: 0.5 },
+    { scene: '003', gain: 0.2, ssim: 0.3, overlap: 0.3 },
+  ]);
+  assert.equal(result.match, '002');
+  assert.equal(result.reason, 'matched');
+  assert.ok((result.margin ?? 0) >= REFERENCE_MATCH_OVERLAP_MARGIN);
+});
+
+test('an unrelated picture stays listed and unmatched after reference registration', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const referencePath = join(dir, 'unrelated.mp4');
+  encodeFrames(referencePath, [
+    ...holdFrames(solidRgb(), 6),
+    ...holdFrames(unrelatedPicture(), HOLD_FRAMES),
+  ]);
+  const r = await runMotionReport({
+    videoPath: cut.videoPath, scenesPath: cut.scenesPath, stillsDir: cut.stillsDir,
+    outDir: join(dir, 'out'), referencePath,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.ok ? null : r.errors));
+  if (!r.ok) return;
+  const reference = /** @type {any} */ (r.json).reference;
+  assert.equal(reference.segments[0].match, null);
+  assert.equal(reference.segments[0].reason, 'no-clear-match');
+  assert.deepEqual(reference.unmatchedSegments, [0]);
+});
 
 test('a wipe between scenes, with no blank page, starts the next scene at the wipe\'s first frame (C092)', async (t) => {
   const dir = temp(t);
