@@ -20,12 +20,12 @@ import { FPS, HAND_MASK_MARGIN_PX } from './targets.js';
  * @param {number} height
  * @param {number} [marginPx]
  */
-export function analyzeFrame(rgb, width, height, marginPx = HAND_MASK_MARGIN_PX) {
+export function analyzeFrame(rgb, width, height, marginPx = HAND_MASK_MARGIN_PX, inkLumaMax) {
   // Dilated mask hides the hand from ink coverage; geometry uses the core skin
   // mask so height is the hand itself, not the margin halo.
   const mask = buildHandMask(rgb, width, height, marginPx);
   const core = buildHandMask(rgb, width, height, 0);
-  const ink = countInkPixels(rgb, mask, width, height);
+  const ink = countInkPixels(rgb, mask, width, height, inkLumaMax);
   const geo = handGeometry(core, width, height);
   /** @type {HandFrame} */
   const hand = geo === null

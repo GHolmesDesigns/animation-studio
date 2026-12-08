@@ -115,6 +115,25 @@ export const REFERENCE_MATCH_HEIGHT = BLANK_ANALYSIS_HEIGHT;
  * still's by at least this much. Below it the segment is listed as unmatched.
  */
 export const REFERENCE_MATCH_MARGIN = 0.05;
+/** Registered ink overlap must beat the runner-up by at least this much. */
+export const REFERENCE_MATCH_OVERLAP_MARGIN = 0.05;
+
+/** Reference drawings match after a bounded, uniform scale and translation. */
+export const REFERENCE_MATCH_SCALE_MIN = 0.5;
+export const REFERENCE_MATCH_SCALE_MAX = 1.75;
+export const REFERENCE_MATCH_SCALE_STEP = 0.05;
+export const REFERENCE_MATCH_OFFSET_MAX = 0.15;
+export const REFERENCE_MATCH_OFFSET_STEP = 0.05;
+/** Minimum ink-mask overlap after registration; prevents an unrelated picture winning by search. */
+export const REFERENCE_MATCH_MIN_OVERLAP = 0.12;
+export const REFERENCE_MATCH_COARSE_WIDTH = 60;
+export const REFERENCE_MATCH_COARSE_HEIGHT = 34;
+export const REFERENCE_MATCH_INK_LUMA = 238;
+
+/** Reference-only ink threshold below the estimated paper luma. */
+export const REFERENCE_PAPER_INK_MARGIN_LUMA = 12;
+export const REFERENCE_PAPER_EDGE_X = 8;
+export const REFERENCE_PAPER_EDGE_Y = 5;
 
 /**
  * Approved-cut reference (C092). On the match grid, a cell has moved when its

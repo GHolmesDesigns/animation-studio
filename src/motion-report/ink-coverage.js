@@ -10,13 +10,13 @@ import {
  * @param {number} width
  * @param {number} height
  */
-export function countInkPixels(rgb, handMask, width, height) {
+export function countInkPixels(rgb, handMask, width, height, inkLumaMax = INK_LUMA_MAX) {
   const n = width * height;
   let ink = 0;
   for (let i = 0, p = 0; i < n; i += 1, p += 3) {
     if (handMask[i]) continue;
     const y = (77 * rgb[p] + 150 * rgb[p + 1] + 29 * rgb[p + 2]) >> 8;
-    if (y < INK_LUMA_MAX) ink += 1;
+    if (y < inkLumaMax) ink += 1;
   }
   return ink;
 }

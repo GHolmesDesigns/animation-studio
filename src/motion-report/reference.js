@@ -6,12 +6,12 @@
 // picture replaces it (C092): a wipe, a cut, or a fade. The first segment starts
 // at frame 0 when the video does not open on a blank page. A hold that only adds
 // ink does not split a scene. A segment's finished picture is the last steady
-// frame before its break, matched to the scene stills by gain: the SSIM against
-// a still minus the SSIM a blank page scores against that still, both on the
-// 240×135 grid with each cell averaged. The best gain must beat the runner-up
-// by REFERENCE_MATCH_MARGIN; otherwise, and when two segments match one still,
-// the segment is listed and not used. Each segment also gets the Wave 3 motion
-// measures, as a baseline beside the production's.
+// frame before its break. Paper is normalized, then the still is registered to
+// the reference by ink overlap on a coarse grid; its gain (the SSIM against a
+// still minus the blank-page SSIM) remains in the report for context. A match
+// must clear the minimum and lead the overlap runner-up by its margin; otherwise,
+// and when two segments match one still, it is listed and not used. Each segment
+// also gets the Wave 3 motion measures as a baseline beside the production's.
 
 import { countDarkPixels, detectBlankRuns } from './blank-runs.js';
 import { meanSsim, scaleRgbNearest } from './ssim.js';
@@ -20,6 +20,7 @@ import {
   BLANK_ANALYSIS_WIDTH,
   BLANK_MAX_INK_PIXELS,
   BLANK_MIN_RUN_FRAMES,
+  INK_LUMA_MAX,
   REFERENCE_CONTENT_STEADY_SSIM,
   REFERENCE_DEPARTURE_COLUMN_LUMA,
   REFERENCE_FADE_LUMA,
@@ -27,7 +28,20 @@ import {
   REFERENCE_LIGHTER_SHARE_MAX,
   REFERENCE_MATCH_HEIGHT,
   REFERENCE_MATCH_MARGIN,
+  REFERENCE_MATCH_OVERLAP_MARGIN,
+  REFERENCE_MATCH_COARSE_HEIGHT,
+  REFERENCE_MATCH_COARSE_WIDTH,
+  REFERENCE_MATCH_INK_LUMA,
   REFERENCE_MATCH_WIDTH,
+  REFERENCE_MATCH_MIN_OVERLAP,
+  REFERENCE_MATCH_OFFSET_MAX,
+  REFERENCE_MATCH_OFFSET_STEP,
+  REFERENCE_MATCH_SCALE_MAX,
+  REFERENCE_MATCH_SCALE_MIN,
+  REFERENCE_MATCH_SCALE_STEP,
+  REFERENCE_PAPER_INK_MARGIN_LUMA,
+  REFERENCE_PAPER_EDGE_X,
+  REFERENCE_PAPER_EDGE_Y,
   REFERENCE_PICTURE_NOISE_LUMA,
   REFERENCE_SAME_PICTURE_SSIM,
   REFERENCE_STEADY_FRAMES,
@@ -62,7 +76,7 @@ import { analyzeFrame, summarizeSceneVideo } from './video-metrics.js';
  *   match: string | null,
  *   reason: SegmentReason,
  *   margin: number | null,
- *   candidates: Array<{ scene: string, ssim: number, gain: number }>,
+ *   candidates: Array<{ scene: string, ssim: number, gain: number, overlap?: number }>,
  *   measures: BaselineMeasures,
  * }} ReferenceSegment
  * @typedef {{
@@ -115,6 +129,117 @@ export function matchGridLuma(rgb, width, height) {
 
 /** @param {Float64Array} a @param {Float64Array} b */
 const gridSsim = (a, b) => meanSsim(a, b, REFERENCE_MATCH_WIDTH, REFERENCE_MATCH_HEIGHT);
+
+/** Estimate the paper from the outer grid; a small fixed corner mark cannot dominate its median. */
+function estimatePaperLuma(grid) {
+  const edge = [];
+  for (let y = 0; y < REFERENCE_MATCH_HEIGHT; y += 1) {
+    for (let x = 0; x < REFERENCE_MATCH_WIDTH; x += 1) {
+      if (x < REFERENCE_PAPER_EDGE_X || x >= REFERENCE_MATCH_WIDTH - REFERENCE_PAPER_EDGE_X
+        || y < REFERENCE_PAPER_EDGE_Y || y >= REFERENCE_MATCH_HEIGHT - REFERENCE_PAPER_EDGE_Y) {
+        edge.push(grid[y * REFERENCE_MATCH_WIDTH + x]);
+      }
+    }
+  }
+  edge.sort((a, b) => a - b);
+  return edge[Math.floor(edge.length / 2)] ?? 255;
+}
+
+/** Map paper to white and preserve each mark's contrast against that paper. */
+function normalizePaper(grid) {
+  const paper = Math.max(1, estimatePaperLuma(grid));
+  return Float64Array.from(grid, (luma) => Math.max(0, Math.min(255, (luma * 255) / paper)));
+}
+
+/** @param {Float64Array} grid */
+function coarseInk(grid) {
+  const width = REFERENCE_MATCH_COARSE_WIDTH;
+  const height = REFERENCE_MATCH_COARSE_HEIGHT;
+  const mask = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const sy = Math.floor(((y + 0.5) * REFERENCE_MATCH_HEIGHT) / height);
+    for (let x = 0; x < width; x += 1) {
+      const sx = Math.floor(((x + 0.5) * REFERENCE_MATCH_WIDTH) / width);
+      mask[y * width + x] = grid[sy * REFERENCE_MATCH_WIDTH + sx] < REFERENCE_MATCH_INK_LUMA ? 1 : 0;
+    }
+  }
+  return { mask, width, height };
+}
+
+/** IoU of the still's ink after a uniform scale and normalized x/y translation. */
+function inkOverlap(video, still, scale, offsetX, offsetY) {
+  let intersection = 0;
+  let union = 0;
+  for (let y = 0; y < video.height; y += 1) {
+    const sy = Math.round(((y + 0.5 - video.height / 2 - offsetY * video.height) / scale) + video.height / 2 - 0.5);
+    for (let x = 0; x < video.width; x += 1) {
+      const targetInk = video.mask[y * video.width + x] === 1;
+      const sx = Math.round(((x + 0.5 - video.width / 2 - offsetX * video.width) / scale) + video.width / 2 - 0.5);
+      const stillInk = sx >= 0 && sx < still.width && sy >= 0 && sy < still.height
+        && still.mask[sy * still.width + sx] === 1;
+      if (targetInk || stillInk) union += 1;
+      if (targetInk && stillInk) intersection += 1;
+    }
+  }
+  return union === 0 ? 0 : intersection / union;
+}
+
+/** Search coarse alignments, then refine around the best registration. */
+function alignInk(video, still) {
+  let best = { overlap: -1, scale: 1, x: 0, y: 0 };
+  const evaluate = (scales, offsets) => {
+    for (const scale of scales) {
+      for (const x of offsets) {
+        for (const y of offsets) {
+          const overlap = inkOverlap(video, still, scale, x, y);
+          if (overlap > best.overlap) best = { overlap, scale, x, y };
+        }
+      }
+    }
+  };
+  const coarseScaleStep = REFERENCE_MATCH_SCALE_STEP * 2;
+  const coarseScales = Array.from({ length: Math.round((REFERENCE_MATCH_SCALE_MAX - REFERENCE_MATCH_SCALE_MIN) / coarseScaleStep) + 1 },
+    (_, i) => REFERENCE_MATCH_SCALE_MIN + i * coarseScaleStep);
+  const coarseOffsets = Array.from({ length: Math.round((2 * REFERENCE_MATCH_OFFSET_MAX) / REFERENCE_MATCH_OFFSET_STEP) + 1 },
+    (_, i) => -REFERENCE_MATCH_OFFSET_MAX + i * REFERENCE_MATCH_OFFSET_STEP);
+  evaluate(coarseScales, coarseOffsets);
+  const refineScaleRadius = REFERENCE_MATCH_SCALE_STEP * 2;
+  const refineOffsetRadius = REFERENCE_MATCH_OFFSET_STEP * 2;
+  const scales = Array.from({ length: 9 }, (_, i) => Math.max(REFERENCE_MATCH_SCALE_MIN,
+    Math.min(REFERENCE_MATCH_SCALE_MAX, best.scale - refineScaleRadius + i * REFERENCE_MATCH_SCALE_STEP)));
+  const offsetsX = Array.from({ length: 9 }, (_, i) => Math.max(-REFERENCE_MATCH_OFFSET_MAX,
+    Math.min(REFERENCE_MATCH_OFFSET_MAX, best.x - refineOffsetRadius + i * REFERENCE_MATCH_OFFSET_STEP)));
+  const offsetsY = Array.from({ length: 9 }, (_, i) => Math.max(-REFERENCE_MATCH_OFFSET_MAX,
+    Math.min(REFERENCE_MATCH_OFFSET_MAX, best.y - refineOffsetRadius + i * REFERENCE_MATCH_OFFSET_STEP)));
+  for (const scale of scales) {
+    for (const x of offsetsX) {
+      for (const y of offsetsY) {
+        const overlap = inkOverlap(video, still, scale, x, y);
+        if (overlap > best.overlap) best = { overlap, scale, x, y };
+      }
+    }
+  }
+  return best;
+}
+
+/** Warp a paper-normalized still into the reference's grid for final SSIM scoring. */
+function warpGrid(still, transform) {
+  const out = new Float64Array(REFERENCE_MATCH_WIDTH * REFERENCE_MATCH_HEIGHT).fill(255);
+  for (let y = 0; y < REFERENCE_MATCH_HEIGHT; y += 1) {
+    const sy = Math.round(((y + 0.5 - REFERENCE_MATCH_HEIGHT / 2 - transform.y * REFERENCE_MATCH_HEIGHT) / transform.scale) + REFERENCE_MATCH_HEIGHT / 2 - 0.5);
+    if (sy < 0 || sy >= REFERENCE_MATCH_HEIGHT) continue;
+    for (let x = 0; x < REFERENCE_MATCH_WIDTH; x += 1) {
+      const sx = Math.round(((x + 0.5 - REFERENCE_MATCH_WIDTH / 2 - transform.x * REFERENCE_MATCH_WIDTH) / transform.scale) + REFERENCE_MATCH_WIDTH / 2 - 0.5);
+      if (sx >= 0 && sx < REFERENCE_MATCH_WIDTH) out[y * REFERENCE_MATCH_WIDTH + x] = still[sy * REFERENCE_MATCH_WIDTH + sx];
+    }
+  }
+  return out;
+}
+
+/** Reference-specific ink threshold uses the current frame's estimated paper. */
+function referenceInkThreshold(grid) {
+  return Math.min(INK_LUMA_MAX, Math.floor(estimatePaperLuma(grid) - REFERENCE_PAPER_INK_MARGIN_LUMA));
+}
 
 /**
  * True when frame `f` is a steady, non-blank picture: its dark count is at
@@ -251,7 +376,7 @@ export function createReferenceTracker(size) {
   let departureFrame = /** @type {number | null} */ (null);
   /** A blank run has cleared the anchor, so the next picture is the next blank segment, not a picture-change. */
   let blankSinceAnchor = false;
-  /** Confirmed picture-change starts. @type {Array<{ frame: number, finalFrame: number, finalRgb: Buffer }>} */
+  /** Confirmed picture-change starts and the frame where the incoming picture steadies. @type {Array<{ frame: number, finalFrame: number, finalRgb: Buffer, settledFrame: number }>} */
   const pictureChanges = [];
   return {
     /** @param {number} frameIndex @param {Buffer} rgb */
@@ -260,7 +385,8 @@ export function createReferenceTracker(size) {
       const d = countDarkPixels(blankSmall, BLANK_ANALYSIS_WIDTH, BLANK_ANALYSIS_HEIGHT, 'rgb');
       dark.push(d);
       const small = scaleRgbNearest(rgb, size.width, size.height, size.analysisWidth, size.analysisHeight);
-      const local = analyzeFrame(small, size.analysisWidth, size.analysisHeight, size.analysisMargin);
+      const paperGrid = matchGridLuma(small, size.analysisWidth, size.analysisHeight);
+      const local = analyzeFrame(small, size.analysisWidth, size.analysisHeight, size.analysisMargin, referenceInkThreshold(paperGrid));
       ink.push(local.ink);
       hands.push(local.hand);
       const grid = matchGridLuma(rgb, size.width, size.height);
@@ -300,7 +426,7 @@ export function createReferenceTracker(size) {
         return;
       }
       if (departureFrame !== null && !sameFinishedPicture(delta)) {
-        pictureChanges.push({ frame: departureFrame, finalFrame: anchor.frame, finalRgb: anchor.rgb });
+        pictureChanges.push({ frame: departureFrame, finalFrame: anchor.frame, finalRgb: anchor.rgb, settledFrame: frameIndex });
         anchor = { frame: frameIndex, rgb: Buffer.from(rgb), grid };
         departureFrame = null;
       }
@@ -313,17 +439,30 @@ export function createReferenceTracker(size) {
 
 /**
  * Rank the candidate stills for one finished picture and decide the match.
- * @param {ReadonlyArray<{ scene: string, ssim: number, gain: number }>} scored in scene order
- * @returns {{ match: string | null, reason: SegmentReason, margin: number | null, candidates: Array<{ scene: string, ssim: number, gain: number }> }}
+ * @param {ReadonlyArray<{ scene: string, ssim: number, gain: number, overlap?: number }>} scored in scene order
+ * @returns {{ match: string | null, reason: SegmentReason, margin: number | null, candidates: Array<{ scene: string, ssim: number, gain: number, overlap?: number }> }}
  */
 export function decideMatch(scored) {
   const ranked = [...scored].sort((a, b) => b.gain - a.gain);
   const candidates = ranked.slice(0, CANDIDATES_LISTED);
   if (ranked.length < 2) return { match: null, reason: 'too-few-stills', margin: null, candidates };
-  const margin = ranked[0].gain - ranked[1].gain;
-  return margin >= REFERENCE_MATCH_MARGIN
-    ? { match: ranked[0].scene, reason: 'matched', margin, candidates }
-    : { match: null, reason: 'no-clear-match', margin, candidates };
+  const overlapRanked = ranked[0].overlap === undefined
+    ? null
+    : [...ranked].sort((a, b) => /** @type {number} */ (b.overlap) - /** @type {number} */ (a.overlap));
+  if (overlapRanked) {
+    const winner = overlapRanked[0];
+    if (/** @type {number} */ (winner.overlap) < REFERENCE_MATCH_MIN_OVERLAP) {
+      return { match: null, reason: 'no-clear-match', margin: null, candidates };
+    }
+    const margin = /** @type {number} */ (winner.overlap) - /** @type {number} */ (overlapRanked[1].overlap);
+    return margin >= REFERENCE_MATCH_OVERLAP_MARGIN
+      ? { match: winner.scene, reason: 'matched', margin, candidates }
+      : { match: null, reason: 'no-clear-match', margin, candidates };
+  }
+  const gainMargin = ranked[0].gain - ranked[1].gain;
+  return gainMargin >= REFERENCE_MATCH_MARGIN
+    ? { match: ranked[0].scene, reason: 'matched', margin: gainMargin, candidates }
+    : { match: null, reason: 'no-clear-match', margin: gainMargin, candidates };
 }
 
 /**
@@ -342,12 +481,13 @@ export function summarizeReference(args) {
   const { tracked } = args;
   const frameCount = tracked.dark.length;
   const blankRuns = detectBlankRuns(tracked.dark);
-  const white = matchGridLuma(Buffer.alloc(args.width * args.height * 3, 255), args.width, args.height);
-  const stillGrids = new Map(args.stills.map((s) => [s.sceneId, matchGridLuma(s.rgb, s.width, s.height)]));
+  const white = new Float64Array(REFERENCE_MATCH_WIDTH * REFERENCE_MATCH_HEIGHT).fill(255);
+  const stillGrids = new Map(args.stills.map((s) => [s.sceneId, normalizePaper(matchGridLuma(s.rgb, s.width, s.height))]));
+  const stillMasks = new Map([...stillGrids.entries()].map(([id, grid]) => [id, coarseInk(grid)]));
   // What an empty page already scores against each still.
   const blankScore = new Map(args.stills.map((s) => [s.sceneId, gridSsim(white, /** @type {Float64Array} */ (stillGrids.get(s.sceneId)))]));
 
-  /** @type {Array<{ startFrame: number, endFrame: number, blank: BlankRun | null, closedBy: { frame: number, finalFrame: number, finalRgb: Buffer } | null }>} */
+  /** @type {Array<{ startFrame: number, endFrame: number, blank: BlankRun | null, closedBy: { frame: number, finalFrame: number, finalRgb: Buffer, settledFrame: number } | null, incomingWipeFrames: number }>} */
   const pieces = [];
   for (const seg of referenceSegments(blankRuns, frameCount)) {
     const cuts = tracked.pictureChanges.filter((c) => c.frame > seg.startFrame && c.frame < seg.endFrame);
@@ -358,6 +498,10 @@ export function summarizeReference(args) {
         endFrame: bounds[i + 1],
         blank: i === 0 ? seg.blank : null,
         closedBy: i < cuts.length ? cuts[i] : null,
+        incomingWipeFrames: i === 0 ? 0 : Math.max(
+          0,
+          cuts[i - 1].settledFrame - cuts[i - 1].frame - (REFERENCE_STEADY_FRAMES - 1),
+        ),
       });
     }
   }
@@ -373,6 +517,7 @@ export function summarizeReference(args) {
       tracked.hands.slice(seg.startFrame, seg.endFrame),
       args.analysisWidth,
       args.analysisHeight,
+      { incomingWipeFrames: seg.incomingWipeFrames },
     );
     /** @type {BaselineMeasures} */
     const measures = {
@@ -395,10 +540,18 @@ export function summarizeReference(args) {
       measures,
     };
     if (!final) return { ...base, match: null, reason: /** @type {SegmentReason} */ ('no-steady-picture'), margin: null, candidates: [] };
-    const grid = matchGridLuma(final.rgb, args.width, args.height);
+    const grid = normalizePaper(matchGridLuma(final.rgb, args.width, args.height));
+    const videoMask = coarseInk(grid);
     const scored = args.stills.map((s) => {
-      const ssim = gridSsim(grid, /** @type {Float64Array} */ (stillGrids.get(s.sceneId)));
-      return { scene: s.sceneId, ssim, gain: ssim - /** @type {number} */ (blankScore.get(s.sceneId)) };
+      const stillGrid = /** @type {Float64Array} */ (stillGrids.get(s.sceneId));
+      const transform = alignInk(videoMask, /** @type {ReturnType<typeof coarseInk>} */ (stillMasks.get(s.sceneId)));
+      const ssim = gridSsim(grid, warpGrid(stillGrid, transform));
+      return {
+        scene: s.sceneId,
+        ssim,
+        gain: ssim - /** @type {number} */ (blankScore.get(s.sceneId)),
+        overlap: transform.overlap,
+      };
     });
     return { ...base, ...decideMatch(scored) };
   });
@@ -455,6 +608,19 @@ export function summarizeReference(args) {
       matchWidth: REFERENCE_MATCH_WIDTH,
       matchHeight: REFERENCE_MATCH_HEIGHT,
       matchMargin: REFERENCE_MATCH_MARGIN,
+      matchOverlapMargin: REFERENCE_MATCH_OVERLAP_MARGIN,
+      matchCoarseWidth: REFERENCE_MATCH_COARSE_WIDTH,
+      matchCoarseHeight: REFERENCE_MATCH_COARSE_HEIGHT,
+      matchInkLuma: REFERENCE_MATCH_INK_LUMA,
+      matchScaleMin: REFERENCE_MATCH_SCALE_MIN,
+      matchScaleMax: REFERENCE_MATCH_SCALE_MAX,
+      matchScaleStep: REFERENCE_MATCH_SCALE_STEP,
+      matchOffsetMax: REFERENCE_MATCH_OFFSET_MAX,
+      matchOffsetStep: REFERENCE_MATCH_OFFSET_STEP,
+      matchMinOverlap: REFERENCE_MATCH_MIN_OVERLAP,
+      paperInkMarginLuma: REFERENCE_PAPER_INK_MARGIN_LUMA,
+      paperEdgeX: REFERENCE_PAPER_EDGE_X,
+      paperEdgeY: REFERENCE_PAPER_EDGE_Y,
       pictureNoiseLuma: REFERENCE_PICTURE_NOISE_LUMA,
       departureColumnLuma: REFERENCE_DEPARTURE_COLUMN_LUMA,
       lighterShareMax: REFERENCE_LIGHTER_SHARE_MAX,
