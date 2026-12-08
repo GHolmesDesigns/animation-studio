@@ -104,6 +104,7 @@ export function whisperFilterGraph(input) {
 /**
  * Turn recorded `format=json` filter output into word timings.
  * One JSON object per line: `{ "start", "end", "text" }` with milliseconds.
+ * Zero-length words are spread over the next word with a length (decision 0088).
  * @param {string} output
  * @returns {{ ok: true, words: TimedWord[] } | { ok: false, errors: SpeechError[] }}
  */
@@ -111,8 +112,8 @@ export function parseWhisperFilterOutput(output) {
   if (typeof output !== 'string' || output.trim() === '') {
     return failure('transcription.malformed', '', 'Whisper returned no word segments.');
   }
-  /** @type {TimedWord[]} */
-  const words = [];
+  /** @type {Array<{ text: string, start: number, end: number, index: number }>} */
+  const segments = [];
   /** @type {number | null} */
   let previousEndMs = null;
   const lines = output.split(/\r?\n/);
@@ -158,7 +159,7 @@ export function parseWhisperFilterOutput(output) {
         `Word ${index} start and end must be millisecond numbers.`,
       );
     }
-    if (parsed.start < 0 || parsed.end <= parsed.start) {
+    if (parsed.start < 0 || parsed.end < parsed.start) {
       return failure(
         'transcription.malformed',
         `/words/${index}`,
@@ -172,16 +173,51 @@ export function parseWhisperFilterOutput(output) {
         `Word ${index} overlaps the previous word.`,
       );
     }
-    words.push({
-      text: parsed.text.trim(),
-      startSeconds: parsed.start / 1000,
-      endSeconds: parsed.end / 1000,
-    });
+    segments.push({ text: parsed.text.trim(), start: parsed.start, end: parsed.end, index });
     previousEndMs = parsed.end;
     index += 1;
   }
-  if (words.length === 0) {
+  if (segments.length === 0) {
     return failure('transcription.malformed', '', 'Whisper returned no word segments.');
+  }
+  /** @type {TimedWord[]} */
+  const words = [];
+  let i = 0;
+  while (i < segments.length) {
+    const first = segments[i];
+    if (first.end > first.start) {
+      words.push({ text: first.text, startSeconds: first.start / 1000, endSeconds: first.end / 1000 });
+      i += 1;
+      continue;
+    }
+    // Decision 0088: a run of zero-length words shares the span of the next
+    // word that has a length, split evenly and in order.
+    let j = i;
+    while (j < segments.length && segments[j].end === segments[j].start) j += 1;
+    if (j === segments.length) {
+      return failure(
+        'transcription.malformed',
+        `/words/${first.index}`,
+        `Word ${first.index} has no length and no later word to share a span with.`,
+      );
+    }
+    const group = segments.slice(i, j + 1);
+    const spanMs = segments[j].end - first.start;
+    const partMs = spanMs / group.length;
+    // One tick is 1/600 s; each word in the group needs at least one.
+    if (partMs * 0.6 < 1) {
+      return failure(
+        'transcription.malformed',
+        `/words/${first.index}`,
+        `Word ${first.index} and the ${group.length - 1} after it share a span too short for one tick each.`,
+      );
+    }
+    group.forEach((member, k) => {
+      const startMs = k === 0 ? first.start : first.start + partMs * k;
+      const endMs = k === group.length - 1 ? segments[j].end : first.start + partMs * (k + 1);
+      words.push({ text: member.text, startSeconds: startMs / 1000, endSeconds: endMs / 1000 });
+    });
+    i = j + 1;
   }
   return { ok: true, words };
 }
