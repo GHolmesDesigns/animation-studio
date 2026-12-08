@@ -14,3 +14,6 @@ coverage/
 tmp/
 projects/
 proposals/
+
+# Studio hand (decision 0086); never commit production artwork
+/hand/

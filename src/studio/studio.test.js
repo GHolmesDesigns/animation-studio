@@ -5,7 +5,7 @@ import {
   createServer,
 } from 'node:http';
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -30,7 +30,12 @@ import {
 } from '../../studio/scene-timing.js';
 import { saveObjectTiming } from '../../studio/object-timing.js';
 import { clearStudioProposalCache } from './proposals.js';
-import { DEFAULT_PORT } from './config.js';
+import { DEFAULT_PORT, resolveStudioConfig } from './config.js';
+import { fitToExportSize } from '../project/export-compose.js';
+import { exportStudioProject } from './export.js';
+import { createHandStore } from './hand.js';
+import { loadPenAsset } from '../scene/pen.js';
+import { writeSyntheticHand } from '../scene/testing/hand-fixture.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LOGO = join(ROOT, 'studio', 'logo.svg');
@@ -149,6 +154,7 @@ async function fetchJson(port, path, init) {
  * @param {{
  *   projectsDir: string,
  *   proposalsDir?: string,
+ *   handDir?: string,
  *   exportOptions?: import('../project/export-mp4.js').ExportOptions,
  * }} options
  */
@@ -158,6 +164,7 @@ async function withStudio(options, run) {
     port: 0,
     projectsDir: options.projectsDir,
     proposalsDir: options.proposalsDir,
+    handDir: options.handDir ?? join(options.projectsDir, '..', 'no-studio-hand-folder'),
     exportOptions: options.exportOptions,
   });
   const { port } = await studio.listen({ port: 0 });
@@ -2044,5 +2051,286 @@ test('a scene request for another project folder does not change this project', 
     clearStudioProjectCache();
     cleanup(projectsDir);
     cleanup(outside);
+  }
+});
+
+// Decision 0086: the studio draws with one hand.
+
+/** Hash every file under a folder so "byte-identical" is checked on content and names. */
+function folderDigest(dir) {
+  const hash = createHash('sha256');
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const full = join(current, entry.name);
+      hash.update(full.slice(dir.length));
+      if (entry.isDirectory()) walk(full);
+      else hash.update(readFileSync(full));
+    }
+  };
+  walk(dir);
+  return hash.digest('hex');
+}
+
+/** Encoder stand-in that keeps chosen export frames so they can be compared with preview frames. */
+function frameCapture(wanted) {
+  /** @type {Map<number, Uint8Array>} */
+  const frames = new Map();
+  return {
+    frames,
+    options: {
+      ffmpegPath: process.execPath,
+      ffprobePath: process.execPath,
+      runEncoder: async ({ frames: iterator }) => {
+        let index = 0;
+        for (const frame of iterator) {
+          if (wanted.includes(index)) frames.set(index, Uint8Array.from(frame));
+          index += 1;
+        }
+        // The frames are all this test needs. Stopping here leaves the frozen snapshot to inspect.
+        return { ok: false, errors: [{ code: 'test.captured', path: '/export', message: 'Frames captured.' }] };
+      },
+    },
+  };
+}
+
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const WANTED_FRAMES = [0, 1, 2, 3, 4, 6, 8, 10];
+
+function handFolder() {
+  const root = mkdtempSync(join(tmpdir(), 'studio-hand-'));
+  const handDir = join(root, 'hand');
+  mkdirSync(handDir);
+  const hand = writeSyntheticHand(handDir);
+  return { root, handDir, hand };
+}
+
+async function exportWith(projectsDir, projectId, hand) {
+  const capture = frameCapture(WANTED_FRAMES);
+  const result = await exportStudioProject(projectsDir, projectId, {
+    snapshotId: 'studio_hand_cut',
+    exportOptions: capture.options,
+    hand,
+  });
+  return { result, frames: capture.frames };
+}
+
+test('a hand set in the studio hand folder is pinned in the export snapshot and drawn in it', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-set-'));
+  const { root, handDir, hand } = handFolder();
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'hand_cut');
+    const none = await exportWith(projectsDir, 'hand_cut', createHandStore({ handDir: join(root, 'absent') }));
+    assert.equal(none.frames.size, WANTED_FRAMES.length);
+    rmSync(join(projectDir, 'renders'), { recursive: true, force: true });
+    const before = sha256File(join(projectDir, 'project.json'));
+
+    const drawn = await exportWith(projectsDir, 'hand_cut', createHandStore({ handDir }));
+    assert.equal(drawn.frames.size, WANTED_FRAMES.length);
+    const snapshot = JSON.parse(readFileSync(join(projectDir, 'renders', 'studio_hand_cut', 'snapshot.json'), 'utf8'));
+    assert.equal(snapshot.pen.id, hand.id);
+    assert.equal(snapshot.pen.scale, 0.5);
+    assert.equal(typeof snapshot.pen.shadowFile, 'string');
+    assert.match(snapshot.pen.shadowSha256, /^[0-9a-f]{64}$/);
+    assert.equal(sha256File(join(projectDir, 'project.json')), before, 'a hand never changes project.json');
+
+    const differing = WANTED_FRAMES.filter((f) => sha(drawn.frames.get(f)) !== sha(none.frames.get(f)));
+    assert.ok(differing.length > 0, 'the hand must change at least one drawing frame');
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(root);
+  }
+});
+
+test('a preview frame shows the hand in the same place as that frame of the export', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-same-'));
+  const { root, handDir } = handFolder();
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'hand_same');
+    const store = createHandStore({ handDir });
+    const project = loadProject(projectDir);
+    assert.equal(project.ok, true);
+    const exported = await exportWith(projectsDir, 'hand_same', store);
+    assert.equal(exported.frames.size, WANTED_FRAMES.length);
+    let withHand = 0;
+    for (const frame of WANTED_FRAMES) {
+      const preview = renderStudioPreviewFrame(/** @type {any} */ (project).project, frame, { hand: store });
+      assert.equal(preview.ok, true);
+      const full = exported.frames.get(frame);
+      const shown = /** @type {any} */ (preview);
+      const scaled = fitToExportSize({ width: shown.width, height: shown.height, data: shown.data }, 1920, 1080);
+      assert.equal(sha(scaled.data), sha(full), `frame ${frame}`);
+      const placeholder = renderStudioPreviewFrame(/** @type {any} */ (project).project, frame);
+      if (/** @type {any} */ (preview).sha256 !== /** @type {any} */ (placeholder).sha256) withHand += 1;
+    }
+    assert.ok(withHand > 0, 'at least one previewed frame must differ from the placeholder marker');
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(root);
+  }
+});
+
+test('with no hand set, preview and export frames match the placeholder output', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-none-'));
+  const empty = mkdtempSync(join(tmpdir(), 'studio-hand-empty-'));
+  clearStudioProjectCache();
+  try {
+    const projectDir = savePilotProject(projectsDir, 'hand_none');
+    const project = /** @type {any} */ (loadProject(projectDir)).project;
+    const store = createHandStore({ handDir: empty });
+    assert.deepEqual(store.describe().status, 'none');
+    assert.match(store.describe().message, /No hand is set.*placeholder marker/);
+    for (const frame of WANTED_FRAMES) {
+      assert.equal(
+        /** @type {any} */ (renderStudioPreviewFrame(project, frame, { hand: store })).sha256,
+        /** @type {any} */ (renderStudioPreviewFrame(project, frame)).sha256,
+      );
+    }
+    const viaStore = await exportWith(projectsDir, 'hand_none', store);
+    rmSync(join(projectDir, 'renders'), { recursive: true, force: true });
+    const plain = await exportWith(projectsDir, 'hand_none', null);
+    for (const frame of WANTED_FRAMES) {
+      assert.equal(sha(viaStore.frames.get(frame)), sha(plain.frames.get(frame)));
+    }
+    const snapshot = JSON.parse(readFileSync(join(projectDir, 'renders', 'studio_hand_cut', 'snapshot.json'), 'utf8'));
+    assert.equal(snapshot.pen.id, 'placeholder-marker');
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(empty);
+  }
+});
+
+test('a refused hand stops the export before it starts, shows the reason and changes nothing', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-refused-'));
+  const { root, handDir, hand } = handFolder();
+  clearStudioProjectCache();
+  try {
+    // A tip layer with no red dot fails decision 0034's intake.
+    writeFileSync(join(handDir, `${hand.id}-tip.png`), encodePng(new Uint8Array(hand.width * hand.height * 4), hand.width, hand.height));
+    const projectDir = savePilotProject(projectsDir, 'hand_refused');
+    const before = folderDigest(projectDir);
+    const store = createHandStore({ handDir });
+    assert.equal(store.describe().status, 'refused');
+
+    const exported = await exportWith(projectsDir, 'hand_refused', store);
+    assert.equal(exported.result.ok, false);
+    assert.match(exported.result.errors[0].message, /synthetic-hand.*refused/);
+    assert.match(exported.result.errors[0].message, /tip/i);
+    assert.equal(existsSync(join(projectDir, 'renders')), false);
+    assert.equal(folderDigest(projectDir), before);
+
+    const preview = renderStudioPreviewFrame(/** @type {any} */ (loadProject(projectDir)).project, 2, { hand: store });
+    assert.equal(preview.ok, false);
+
+    await withStudio({ projectsDir, handDir }, async (port) => {
+      const opened = await fetchJson(port, '/api/projects/hand_refused');
+      assert.equal(opened.body.project.hand.status, 'refused');
+      const result = await fetchJson(port, '/api/projects/hand_refused/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(result.response.status, 400);
+      assert.match(result.body.errors[0].message, /refused/);
+    });
+    assert.equal(folderDigest(projectDir), before);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(root);
+  }
+});
+
+test('two hands in the folder are refused and the files are listed', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-two-'));
+  const { root, handDir, hand } = handFolder();
+  clearStudioProjectCache();
+  try {
+    for (const role of ['arm', 'tip', 'shadow']) {
+      writeFileSync(join(handDir, `other-hand-${role}.png`), readFileSync(join(handDir, `${hand.id}-${role}.png`)));
+    }
+    const projectDir = savePilotProject(projectsDir, 'hand_two');
+    const before = folderDigest(projectDir);
+    const store = createHandStore({ handDir });
+    const resolved = store.resolve();
+    assert.equal(resolved.ok, false);
+    assert.equal(resolved.errors[0].code, 'hand.multiple');
+    for (const name of ['other-hand-arm.png', `${hand.id}-arm.png`]) {
+      assert.ok(resolved.errors[0].message.includes(name), resolved.errors[0].message);
+    }
+    const exported = await exportWith(projectsDir, 'hand_two', store);
+    assert.equal(exported.result.ok, false);
+    assert.equal(folderDigest(projectDir), before);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(root);
+  }
+});
+
+test('the hand is loaded once and reused across preview frames, and reloaded when its files change', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-load-'));
+  const { root, handDir, hand } = handFolder();
+  clearStudioProjectCache();
+  try {
+    const project = /** @type {any} */ (loadProject(savePilotProject(projectsDir, 'hand_load'))).project;
+    let loads = 0;
+    const store = createHandStore({
+      handDir,
+      load: (path) => {
+        loads += 1;
+        return loadPenAsset(path);
+      },
+    });
+    for (const frame of [0, 2, 4, 6, 8, 10]) {
+      assert.equal(renderStudioPreviewFrame(project, frame, { hand: store }).ok, true);
+    }
+    assert.equal(loads, 1);
+    const armPath = join(handDir, `${hand.id}-arm.png`);
+    utimesSync(armPath, new Date(), new Date(Date.now() + 60000));
+    assert.equal(renderStudioPreviewFrame(project, 0, { hand: store }).ok, true);
+    assert.equal(loads, 2);
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(root);
+  }
+});
+
+test('STUDIO_HAND names a hand file the way STUDIO_PROJECTS_DIR names projects', () => {
+  const named = resolveStudioConfig({ env: { STUDIO_HAND: '/somewhere/hand-right-marker-arm.png' } });
+  assert.equal(named.handPath, '/somewhere/hand-right-marker-arm.png');
+  assert.match(named.handDir.replace(/\\/g, '/'), /\/hand$/);
+  assert.equal(resolveStudioConfig({ env: {} }).handPath, null);
+  const missing = createHandStore({ handPath: join(tmpdir(), 'no-such-hand-arm.png'), handDir: tmpdir() }).resolve();
+  assert.equal(missing.ok, false);
+  assert.equal(missing.errors[0].code, 'hand.missing');
+});
+
+test('Deliver names the hand in use or says none is set', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-hand-deliver-'));
+  const { root, handDir, hand } = handFolder();
+  clearStudioProjectCache();
+  try {
+    savePilotProject(projectsDir, 'hand_deliver');
+    await withStudio({ projectsDir, handDir }, async (port) => {
+      const opened = await fetchJson(port, '/api/projects/hand_deliver');
+      assert.deepEqual(
+        { status: opened.body.project.hand.status, id: opened.body.project.hand.id },
+        { status: 'set', id: hand.id },
+      );
+    });
+    await withStudio({ projectsDir, handDir: join(root, 'absent') }, async (port) => {
+      const opened = await fetchJson(port, '/api/projects/hand_deliver');
+      assert.equal(opened.body.project.hand.status, 'none');
+    });
+  } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+    cleanup(root);
   }
 });

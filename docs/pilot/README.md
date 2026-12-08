@@ -32,6 +32,7 @@ This folder contains the fixed inputs and review records for the first Animation
 ## Local studio page
 
 1. Save a pilot project folder (with `project.json`) into the projects directory. Default: `<repo>/projects/` (git-ignored). Override with `STUDIO_PROJECTS_DIR`.
+   The studio draws with one hand: copy its files into `<repo>/hand/` (git-ignored) or set `STUDIO_HAND` to a hand PSD or one file of a PNG trio. With no hand it draws the placeholder marker (decision 0086).
 2. Start the studio: `npm run serve`. It listens on `127.0.0.1` only. Default port `3847` (override with `PORT`).
 3. Open `http://127.0.0.1:3847/` in a browser on this machine. Pick a project to preview at 30 fps and export a narrated MP4.
 4. `GET /api/status` returns `{ app: "animation-studio", version, projectsDir }` so other local tools can recognize this server.

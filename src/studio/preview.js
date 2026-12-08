@@ -37,6 +37,8 @@ export function fitStudioPreviewBitmap(bitmap) {
  * Render one project-absolute preview frame through ProjectPreview (same engine path).
  * @param {Project} project
  * @param {number} projectFrame
+ * @param {{ hand?: { resolve: () => import('./hand.js').HandResolution } | null }} [options]
+ *   hand is the studio's hand store; omitted draws the placeholder marker.
  * @returns {{
  *   ok: true,
  *   projectFrame: number,
@@ -51,7 +53,7 @@ export function fitStudioPreviewBitmap(bitmap) {
  *   elapsedMs: number,
  * } | { ok: false, errors: StudioError[] }}
  */
-export function renderStudioPreviewFrame(project, projectFrame) {
+export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
   const started = performance.now();
   if (!Number.isInteger(projectFrame) || projectFrame < 0) {
     return {
@@ -85,7 +87,13 @@ export function renderStudioPreviewFrame(project, projectFrame) {
     };
   }
 
-  const opened = openProjectPreview(project, resolved.scene.scene.id);
+  const hand = options.hand?.resolve() ?? { ok: /** @type {const} */ (true), hand: null };
+  if (!hand.ok) return hand;
+  const opened = openProjectPreview(
+    project,
+    resolved.scene.scene.id,
+    hand.hand === null ? {} : { pen: hand.hand.pen },
+  );
   if (!opened.ok) {
     return {
       ok: false,
@@ -122,9 +130,10 @@ export function renderStudioPreviewFrame(project, projectFrame) {
  * @param {Project} project
  * @param {number} projectFrame
  * @param {'png' | 'rgba'} format
+ * @param {{ hand?: { resolve: () => import('./hand.js').HandResolution } | null }} [options]
  */
-export function encodeStudioPreviewFrame(project, projectFrame, format) {
-  const frame = renderStudioPreviewFrame(project, projectFrame);
+export function encodeStudioPreviewFrame(project, projectFrame, format, options = {}) {
+  const frame = renderStudioPreviewFrame(project, projectFrame, options);
   if (!frame.ok) return frame;
   if (format === 'rgba') {
     return {

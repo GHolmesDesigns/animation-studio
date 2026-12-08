@@ -59,6 +59,17 @@ export function narrationPreflightState(project) {
  */
 export function preflightItems(project) {
   const narration = narrationPreflightState(project);
+  const hand = project?.hand;
+  const handItem = hand?.status === 'set'
+    ? { id: 'hand', label: 'Hand', state: /** @type {const} */ ('present'), detail: `In use: ${hand.id}` }
+    : hand?.status === 'refused'
+      ? { id: 'hand', label: 'Hand', state: /** @type {const} */ ('missing'), detail: `Refused. ${hand.message}` }
+      : {
+        id: 'hand',
+        label: 'Hand',
+        state: /** @type {const} */ ('missing'),
+        detail: 'None set; the placeholder marker will be used',
+      };
   return [
     {
       id: 'narration',
@@ -66,6 +77,7 @@ export function preflightItems(project) {
       state: narration,
       detail: narration === 'present' ? 'Present' : 'Missing',
     },
+    handItem,
     {
       id: 'frame-1080p30',
       label: '1080p30 frame',

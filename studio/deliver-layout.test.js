@@ -352,3 +352,22 @@ test('the queue keeps progress and result, and a cancel does not list an artifac
   assert.match(exportClick, /\/api\/reveal/);
   assert.equal(/Output: \$\{artifact\.path\}/.test(exportClick), false);
 });
+
+test('preflight names the hand in use, says when none is set, and shows a refusal reason', () => {
+  const doc = deliverDocument();
+  const list = doc.createElement('ul');
+  const chip = () => walk(list).find((el) => el.getAttribute?.('data-preflight') === 'hand');
+
+  renderPreflight(doc, list, { hand: { status: 'set', id: 'hand-right-marker', message: 'x' } });
+  assert.equal(chip().textContent, 'In use: hand-right-marker');
+  assert.equal(chip().getAttribute('data-state'), 'present');
+
+  for (const project of [{ hand: { status: 'none', message: 'x' } }, {}, null]) {
+    renderPreflight(doc, list, project);
+    assert.match(chip().textContent, /None set.*placeholder marker/);
+    assert.equal(chip().getAttribute('data-state'), 'missing');
+  }
+
+  renderPreflight(doc, list, { hand: { status: 'refused', message: 'The hand "h" was refused: tip layer.' } });
+  assert.match(chip().textContent, /Refused\. The hand "h" was refused: tip layer\./);
+});

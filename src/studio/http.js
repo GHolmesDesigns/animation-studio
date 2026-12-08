@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
+import { createHandStore } from './hand.js';
 import { readStudioHistory, redoStudioEdit, undoStudioEdit } from './history.js';
 import { importStudioPsdScene, storeStudioPsd } from './psd-import.js';
 import {
@@ -273,6 +274,8 @@ function sceneWriteLabel(request, summary) {
  *   host?: string,
  *   projectsDir?: string,
  *   proposalsDir?: string,
+ *   handDir?: string,
+ *   handPath?: string | null,
  *   publicDir?: string,
  *   env?: NodeJS.ProcessEnv,
  *   exportOptions?: ExportOptions,
@@ -299,6 +302,7 @@ export function createStudioServer(options = {}) {
     runFilter: options.speech?.runFilter,
   };
   const proposalSession = new ProposalSession();
+  const handStore = createHandStore({ handPath: config.handPath, handDir: config.handDir });
 
   const server = createServer(async (req, res) => {
     try {
@@ -914,7 +918,7 @@ export function createStudioServer(options = {}) {
             sendErrors(res, notFound ? 404 : 400, opened.errors);
             return;
           }
-          sendJson(res, 200, { ok: true, project: opened.summary });
+          sendJson(res, 200, { ok: true, project: { ...opened.summary, hand: handStore.describe() } });
           return;
         }
 
@@ -941,6 +945,7 @@ export function createStudioServer(options = {}) {
             opened.project,
             frameParsed.frame,
             formatParsed.format,
+            { hand: handStore },
           );
           if (!encoded.ok) {
             sendErrors(res, 400, encoded.errors);
@@ -991,6 +996,7 @@ export function createStudioServer(options = {}) {
               snapshotId: parsed.body.snapshotId,
               exportOptions,
               nowTicks: studioTicks(),
+              hand: handStore,
             });
             if (!result.ok) {
               const notFound = result.errors.some((e) => e.code === 'project.not-found'
@@ -1035,6 +1041,7 @@ export function createStudioServer(options = {}) {
               snapshotId: parsed.body.snapshotId,
               exportOptions,
               nowTicks: studioTicks(),
+              hand: handStore,
               signal: ac.signal,
               onProgress: (progress) => {
                 writeEvent({ type: 'progress', ...progress });
