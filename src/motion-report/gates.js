@@ -59,6 +59,8 @@ export const REPORT_ONLY_GATE_IDS = Object.freeze([
  *     medianHandHeightShare: number | null,
  *   }>,
  *   wholeVideo?: boolean,
+ *   handHeightBand?: { id: string, label: string, card: string, unit: string, min?: number, max?: number },
+ *   handHeightReference?: number,
  * }} metrics
  * @returns {ScoredGate[]}
  */
@@ -148,7 +150,7 @@ export function scoreSceneGates(metrics) {
     result: scoreNumericGate(metrics.handOnScreenShare, GATES.handOnScreenShare),
   });
 
-  const heightBand = handHeightGate(metrics.wholeVideo === true);
+  const heightBand = metrics.handHeightBand ?? handHeightGate(metrics.wholeVideo === true);
   const heightResult = !Number.isFinite(metrics.medianHandHeightShare)
     ? /** @type {const} */ ('na')
     : scoreNumericGate(metrics.medianHandHeightShare, heightBand);
@@ -161,6 +163,11 @@ export function scoreSceneGates(metrics) {
     unit: heightBand.unit,
     result: heightResult,
   };
+  if (Number.isFinite(metrics.handHeightReference)) {
+    /** @param {number} value */
+    const formatPct = (value) => `${(value * 100).toFixed(1)}%`;
+    heightGate.note = `approved closing reference ${formatPct(/** @type {number} */ (metrics.handHeightReference))}; ±12 pp band ${formatPct(heightBand.min ?? 0)}–${formatPct(heightBand.max ?? 1)}`;
+  }
   if (heightResult === 'fail') {
     const named = objectHoldingHand(
       metrics.handByObject ?? [],
@@ -172,7 +179,8 @@ export function scoreSceneGates(metrics) {
       const where = metrics.medianHandHeightShare > (heightBand.max ?? Infinity)
         ? 'high'
         : 'low';
-      heightGate.note = `${named.name} holds the hand ${where} (${pct}%, ${named.handFrames} frames)`;
+      const heldBy = `${named.name} holds the hand ${where} (${pct}%, ${named.handFrames} frames)`;
+      heightGate.note = heightGate.note ? `${heldBy}; ${heightGate.note}` : heldBy;
     }
   }
   rows.push(heightGate);
