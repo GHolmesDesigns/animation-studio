@@ -1,6 +1,6 @@
 # 0080. Wave 16 produces Week 2 of The Spine in the studio
 
-Status: proposed
+Status: proposed (points 3 and 4, and point 5's Week 2 wording, superseded by 0082)
 
 Date: 2026-12-07
 
