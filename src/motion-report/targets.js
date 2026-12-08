@@ -278,6 +278,23 @@ export const WHOLE_VIDEO_HAND_HEIGHT = Object.freeze({
   max: 0.66,
 });
 
+/** Decision 0081: final whole-video scene uses the approved scene's hand height ±12 pp. */
+export const APPROVED_CLOSING_HAND_HEIGHT_MARGIN = 0.12;
+
+/**
+ * Inclusive hand-height band centered on a usable approved closing-scene value.
+ * @param {number} referenceHeight
+ * @returns {typeof WHOLE_VIDEO_HAND_HEIGHT | null}
+ */
+export function approvedClosingHandHeightGate(referenceHeight) {
+  if (!Number.isFinite(referenceHeight)) return null;
+  return Object.freeze({
+    ...WHOLE_VIDEO_HAND_HEIGHT,
+    min: Math.max(0, referenceHeight - APPROVED_CLOSING_HAND_HEIGHT_MARGIN),
+    max: Math.min(1, referenceHeight + APPROVED_CLOSING_HAND_HEIGHT_MARGIN),
+  });
+}
+
 /**
  * @param {boolean} wholeVideo
  * @returns {typeof WHOLE_VIDEO_HAND_HEIGHT}

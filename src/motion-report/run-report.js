@@ -11,6 +11,7 @@ import { buildContactSheet, rgbToPng } from './contact-sheet.js';
 import { probeVideo, resolveTools, streamRgbFrames } from './decode-video.js';
 import { formatMarkdown, stableStringify } from './format.js';
 import { scoreSceneGates } from './gates.js';
+import { handHeightGradingForScene } from './hand-height-grading.js';
 import { parseSceneStarts } from './scenes.js';
 import { frameStillSsim, scaleRgbNearest } from './ssim.js';
 import { analyzeProjectScene, analyzeSceneTimeline } from './timeline-metrics.js';
@@ -477,6 +478,62 @@ export async function runMotionReport(input) {
     }
   }
 
+  // Approved-cut reference (C069): read only, it sets no result. Analyze it
+  // before grading so a unique match can supply the final scene's hand band.
+  /** @type {object | null} */
+  let reference = null;
+  /** @type {number | null} */
+  let referenceFrames = null;
+  if (input.referencePath) {
+    const referencePath = resolve(input.referencePath);
+    const refProbe = await probeVideo(tools.ffprobe, referencePath);
+    if (!refProbe.ok) {
+      return { ok: false, errors: refProbe.errors.map((e) => ({ code: 'reference.unreadable', message: `Reference: ${e.message}` })) };
+    }
+    if (refProbe.fps !== probed.fps) {
+      return {
+        ok: false,
+        errors: [{ code: 'reference.fps-mismatch', message: `The reference runs at ${refProbe.fps} fps and the video at ${probed.fps}; both must match.` }],
+      };
+    }
+    const refAnalysisHeight = Math.max(1, Math.round((refProbe.height * ANALYSIS_WIDTH) / refProbe.width));
+    const tracker = createReferenceTracker({
+      width: refProbe.width,
+      height: refProbe.height,
+      analysisWidth: ANALYSIS_WIDTH,
+      analysisHeight: refAnalysisHeight,
+      analysisMargin: Math.max(1, Math.round(HAND_MASK_MARGIN_PX * (refAnalysisHeight / refProbe.height))),
+    });
+    const refDecoded = await streamRgbFrames(
+      tools.ffmpeg, referencePath, refProbe.width, refProbe.height,
+      (frameIndex, rgb) => tracker.push(frameIndex, rgb),
+    );
+    if (!refDecoded.ok) {
+      return { ok: false, errors: refDecoded.errors.map((e) => ({ code: 'reference.unreadable', message: `Reference: ${e.message}` })) };
+    }
+    referenceFrames = refDecoded.frameCount;
+    const summary = summarizeReference({
+      tracked: tracker.finish(),
+      width: refProbe.width,
+      height: refProbe.height,
+      analysisWidth: ANALYSIS_WIDTH,
+      analysisHeight: refAnalysisHeight,
+      stills: windows.scenes.flatMap((scene) => {
+        const still = stills.get(scene.id);
+        return still ? [{ sceneId: scene.id, ...still }] : [];
+      }),
+      scenes: windows.scenes,
+    });
+    reference = {
+      path: basename(referencePath),
+      sha256: sha256File(referencePath),
+      width: refProbe.width,
+      height: refProbe.height,
+      fps: refProbe.fps,
+      ...summary,
+    };
+  }
+
   /** @type {object[]} */
   const sceneReports = [];
 
@@ -527,6 +584,14 @@ export async function runMotionReport(input) {
     const anchored = (wordAnchorsByScene.get(scene.id)?.length ?? 0) > 0;
     const penBusy = penBusyByScene.get(scene.id);
 
+    const referenceScene = /** @type {any} */ (reference)?.scenes?.find((row) => row.id === scene.id);
+    const handHeightGrading = handHeightGradingForScene({
+      wholeVideo: input.wholeVideo === true,
+      sceneIndex,
+      sceneCount: windows.scenes.length,
+      referenceHandHeight: referenceScene?.referenceMeasures?.medianHandHeightShare ?? null,
+    });
+
     const hasHandSpeed = Number.isFinite(video.handCentroidSpeedP50);
     const hasPenSpeed = timeline && Number.isFinite(/** @type {any} */ (timeline).penTipSpeedP50);
     /** @type {'handCentroid' | 'penTip' | 'none'} */
@@ -559,6 +624,10 @@ export async function runMotionReport(input) {
       anchoredScene: anchored,
       handByObject,
       wholeVideo: input.wholeVideo === true,
+      handHeightBand: handHeightGrading.band,
+      ...(handHeightGrading.referenceHandHeight === null
+        ? {}
+        : { handHeightReference: handHeightGrading.referenceHandHeight }),
     });
 
     const objectStarts = objectStartRowsByScene.get(scene.id) ?? null;
@@ -633,61 +702,6 @@ export async function runMotionReport(input) {
       ])),
     })
     : null;
-
-  // Approved-cut reference (C069): read only, it sets no result.
-  /** @type {object | null} */
-  let reference = null;
-  /** @type {number | null} */
-  let referenceFrames = null;
-  if (input.referencePath) {
-    const referencePath = resolve(input.referencePath);
-    const refProbe = await probeVideo(tools.ffprobe, referencePath);
-    if (!refProbe.ok) {
-      return { ok: false, errors: refProbe.errors.map((e) => ({ code: 'reference.unreadable', message: `Reference: ${e.message}` })) };
-    }
-    if (refProbe.fps !== probed.fps) {
-      return {
-        ok: false,
-        errors: [{ code: 'reference.fps-mismatch', message: `The reference runs at ${refProbe.fps} fps and the video at ${probed.fps}; both must match.` }],
-      };
-    }
-    const refAnalysisHeight = Math.max(1, Math.round((refProbe.height * ANALYSIS_WIDTH) / refProbe.width));
-    const tracker = createReferenceTracker({
-      width: refProbe.width,
-      height: refProbe.height,
-      analysisWidth: ANALYSIS_WIDTH,
-      analysisHeight: refAnalysisHeight,
-      analysisMargin: Math.max(1, Math.round(HAND_MASK_MARGIN_PX * (refAnalysisHeight / refProbe.height))),
-    });
-    const refDecoded = await streamRgbFrames(
-      tools.ffmpeg, referencePath, refProbe.width, refProbe.height,
-      (frameIndex, rgb) => tracker.push(frameIndex, rgb),
-    );
-    if (!refDecoded.ok) {
-      return { ok: false, errors: refDecoded.errors.map((e) => ({ code: 'reference.unreadable', message: `Reference: ${e.message}` })) };
-    }
-    referenceFrames = refDecoded.frameCount;
-    const summary = summarizeReference({
-      tracked: tracker.finish(),
-      width: refProbe.width,
-      height: refProbe.height,
-      analysisWidth: ANALYSIS_WIDTH,
-      analysisHeight: refAnalysisHeight,
-      stills: windows.scenes.flatMap((scene) => {
-        const still = stills.get(scene.id);
-        return still ? [{ sceneId: scene.id, ...still }] : [];
-      }),
-      scenes: windows.scenes,
-    });
-    reference = {
-      path: basename(referencePath),
-      sha256: sha256File(referencePath),
-      width: refProbe.width,
-      height: refProbe.height,
-      fps: refProbe.fps,
-      ...summary,
-    };
-  }
 
   // Collect flagged absolute frames to re-extract (stall midpoints + jump frames
   // + the latest object start when object rows are present).
