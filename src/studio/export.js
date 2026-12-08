@@ -21,6 +21,7 @@ import { studioError } from './paths.js';
  *   signal?: AbortSignal | null,
  *   onProgress?: (progress: import('../project/export-mp4.js').ExportProgress) => void,
  *   nowTicks?: number,
+ *   hand?: { resolve: () => import('./hand.js').HandResolution } | null,
  * }} [options]
  */
 export async function exportStudioProject(projectsDir, projectId, options = {}) {
@@ -28,6 +29,10 @@ export async function exportStudioProject(projectsDir, projectId, options = {}) 
     nowTicks: options.nowTicks,
   });
   if (!opened.ok) return opened;
+
+  // A refused hand stops the export before anything is written (decision 0086).
+  const hand = options.hand?.resolve() ?? { ok: /** @type {const} */ (true), hand: null };
+  if (!hand.ok) return hand;
 
   const projectDir = opened.project.directory;
   if (projectDir === null) {
@@ -70,7 +75,10 @@ export async function exportStudioProject(projectsDir, projectId, options = {}) 
   }
   options.onProgress?.({ phase: 'freeze', percent: 0 });
 
-  const frozen = session.freeze(snapshotId);
+  const frozen = session.freeze(
+    snapshotId,
+    hand.hand === null ? {} : { penManifest: hand.hand.path },
+  );
   if (!frozen.ok) {
     return {
       ok: false,

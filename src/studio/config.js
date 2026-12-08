@@ -14,6 +14,9 @@ export const DEFAULT_PROJECTS_DIR = join(REPO_ROOT, 'projects');
 /** Default path-proposal folder (git-ignored). Override with STUDIO_PROPOSALS_DIR. */
 export const DEFAULT_PROPOSALS_DIR = join(REPO_ROOT, 'proposals');
 
+/** Default hand folder (git-ignored). Override with STUDIO_HAND (a hand PSD or one file of a PNG trio). */
+export const DEFAULT_HAND_DIR = join(REPO_ROOT, 'hand');
+
 /** Static studio page assets. */
 export const STUDIO_PUBLIC_DIR = join(REPO_ROOT, 'studio');
 
@@ -24,6 +27,8 @@ export const STUDIO_PUBLIC_DIR = join(REPO_ROOT, 'studio');
  *   host?: string,
  *   projectsDir?: string,
  *   proposalsDir?: string,
+ *   handDir?: string,
+ *   handPath?: string | null,
  *   publicDir?: string,
  *   env?: NodeJS.ProcessEnv,
  * }} [overrides]
@@ -46,6 +51,10 @@ export function resolveStudioConfig(overrides = {}) {
       ?? (typeof env.STUDIO_PROPOSALS_DIR === 'string' && env.STUDIO_PROPOSALS_DIR.trim() !== ''
         ? env.STUDIO_PROPOSALS_DIR
         : DEFAULT_PROPOSALS_DIR),
+    handDir: overrides.handDir ?? DEFAULT_HAND_DIR,
+    handPath: overrides.handPath !== undefined
+      ? overrides.handPath
+      : (typeof env.STUDIO_HAND === 'string' && env.STUDIO_HAND.trim() !== '' ? env.STUDIO_HAND : null),
     publicDir: overrides.publicDir ?? STUDIO_PUBLIC_DIR,
   };
 }

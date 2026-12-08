@@ -75,11 +75,14 @@ class AuthoredSceneSession {
  * caller's open project is left unchanged (decision 0021).
  * @param {Project} project
  * @param {string} sceneId
- * @param {{ penPath?: string }} [options] penPath selects a hand or pen asset; omitted uses the repository placeholder
+ * @param {{ penPath?: string, pen?: import('../scene/pen.js').PenSprite }} [options] penPath selects a hand or pen asset;
+ *   pen reuses one already loaded and validated; omitted uses the repository placeholder
  * @returns {{ ok: true, preview: ProjectPreview } | { ok: false, errors: import('../scene/pen.js').PenError[] }}
  */
 export function openProjectPreview(project, sceneId, options = {}) {
-  const pen = loadPenAsset(options.penPath ?? DEFAULT_PEN_MANIFEST);
+  const pen = options.pen !== undefined
+    ? { ok: /** @type {const} */ (true), pen: options.pen }
+    : loadPenAsset(options.penPath ?? DEFAULT_PEN_MANIFEST);
   if (!pen.ok) return pen;
   try {
     return { ok: true, preview: new ProjectPreview(project, sceneId, pen.pen) };
