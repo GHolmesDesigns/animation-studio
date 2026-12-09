@@ -756,7 +756,12 @@ export function createStudioServer(options = {}) {
               request.body.durationTicks,
             );
           }
-          return session.setObjectAnchor(request.body.sceneId, request.body.layerId, request.body.wordIndex);
+          return session.setObjectAnchor(
+            request.body.sceneId,
+            request.body.layerId,
+            request.body.wordIndex,
+            { picked: true },
+          );
         }, {
           label: timingLabel(request, named.ok ? named.summary : null),
           nowTicks: now,

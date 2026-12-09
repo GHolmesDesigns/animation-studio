@@ -335,6 +335,7 @@ export function fadeCoverage(elapsed, duration) {
  *   drawDurationTicks?: number | null,
  *   reveal?: ObjectReveal,
  *   anchor?: { wordIndex: number } | null,
+ *   anchorPicked?: boolean,
  *   visibleFromTicks?: number | null,
  * }} cue
  */
@@ -354,6 +355,8 @@ export function cloneObjectCue(cue) {
     anchor: Number.isInteger(wordIndex) ? { wordIndex: /** @type {number} */ (wordIndex) } : null,
   };
   // Omitted when unset, so a project that holds nothing stays byte-identical.
+  // A tie set by the rule carries no mark; only a picked word does (decision 0089).
+  if (cloned.anchor !== null && cue.anchorPicked === true) cloned.anchorPicked = true;
   if (Number.isInteger(cue.visibleFromTicks) && /** @type {number} */ (cue.visibleFromTicks) > 0) {
     cloned.visibleFromTicks = /** @type {number} */ (cue.visibleFromTicks);
   }

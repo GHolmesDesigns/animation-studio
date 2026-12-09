@@ -125,6 +125,17 @@ export const MIGRATIONS = Object.freeze({
       phrase: null,
     })),
   }),
+  /**
+   * Schema 8 records which word ties were picked by hand, so Time to narration
+   * can keep them (decision 0089 / C154). A tie carries the mark only when it
+   * was picked; the mark is omitted otherwise, so every tie in a migrated project
+   * counts as set by the rule and the project times as it did before.
+   * @param {ProjectDocument} doc
+   */
+  8: (doc) => ({
+    ...doc,
+    schemaVersion: 8,
+  }),
 });
 
 /**

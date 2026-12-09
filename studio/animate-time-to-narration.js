@@ -210,7 +210,8 @@ export function formatProposalSceneCue(scene, fallbackId = '') {
  */
 export function formatProposalObjectRow(object, sceneId) {
   const name = typeof object?.layer === 'string' ? object.layer : String(object?.layerId ?? '');
-  const setBy = typeof object?.set === 'string' ? object.set : '—';
+  // The server calls a word taken from the plan "plan"; in the studio that is a pick (decision 0089).
+  const setBy = object?.set === 'plan' ? 'picked' : (typeof object?.set === 'string' ? object.set : '—');
   const word = object?.word === null || object?.word === undefined
     ? 'untied'
     : `word ${object.word}${typeof object.text === 'string' ? ` “${object.text}”` : ''}`;

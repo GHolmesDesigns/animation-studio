@@ -575,3 +575,27 @@ test('status helper clears and shows timing messages', () => {
   assert.equal(status.textContent, 'Timed the project to its narration.');
   assert.equal(status.hidden, false);
 });
+
+test('the results table marks a picked word "picked" and a word from the rule "rule" (C154)', () => {
+  const proposal = {
+    scenes: [{
+      id: 'scn_004',
+      cue: { frame: 396, step: 'lead' },
+      openingWord: { index: 17, text: 'So' },
+      objects: [
+        { layer: 'Desk', word: 19, text: 'built', set: 'plan' },
+        { layer: 'Laptop', word: 17, text: 'So', set: 'rule' },
+      ],
+    }],
+  };
+  assert.equal(formatProposalObjectRow(proposal.scenes[0].objects[0], 'scn_004').setBy, 'picked');
+  assert.equal(formatProposalObjectRow(proposal.scenes[0].objects[1], 'scn_004').setBy, 'rule');
+
+  const doc = timeDocument();
+  renderAnimateTimeToNarrationResult(doc, doc.resultRoot, { proposal, overwrittenHandSet: [] });
+  const cells = walk(doc.resultRoot).filter((el) => el.tagName === 'TD' || el.textContent === 'picked' || el.textContent === 'rule');
+  const text = cells.map((el) => el.textContent);
+  assert.ok(text.includes('picked'), 'the picked row says picked');
+  assert.ok(text.includes('rule'), 'the rule row says rule');
+  assert.ok(!text.includes('plan'), 'no row says plan');
+});

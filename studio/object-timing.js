@@ -230,6 +230,23 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
 }
 
 /**
+ * What Animate says after a saved edit. A picked word does not move the drawing
+ * until the project is timed again (decision 0089), so a saved or cleared word
+ * anchor says so. Other fields keep the plain message.
+ * @param {ObjectTimingField} field
+ * @param {string} name
+ * @param {boolean} cleared
+ */
+export function objectTimingSavedMessage(field, name, cleared) {
+  const label = field === 'cue' ? 'cue' : field === 'duration' ? 'draw duration' : 'word anchor';
+  const base = `${cleared ? 'Cleared' : 'Saved'} the ${label} for ${name}.`;
+  if (field !== 'anchor') return base;
+  return cleared
+    ? `${base} The drawing returns to its scene's opening word the next time the project is timed to narration.`
+    : `${base} The drawing moves the next time the project is timed to narration.`;
+}
+
+/**
  * @param {number | null} ticks
  */
 function formatTicks(ticks) {

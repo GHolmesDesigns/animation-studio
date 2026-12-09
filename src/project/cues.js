@@ -810,13 +810,16 @@ export function setObjectReveal(project, sceneId, layerId, reveal) {
  * Tie an object to a narration word, or clear that tie when `wordIndex` is
  * null. Drawn objects and wipe, fade, and pop objects can take the tie.
  * Stroke ticks stay as they are; the paced fit is what moves them.
+ * `picked` records that a person chose the word, so Time to narration keeps it
+ * (decision 0089); a tie set by the rule carries no mark.
  * @param {Project} project
  * @param {string} sceneId
  * @param {string} layerId
  * @param {number | null} wordIndex
+ * @param {{ picked?: boolean }} [options]
  * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
  */
-export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
+export function setObjectAnchor(project, sceneId, layerId, wordIndex, options = {}) {
   const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
   if (index < 0) {
     return {
@@ -901,12 +904,14 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
     }
     anchor = { wordIndex };
   }
+  const picked = anchor !== null && options.picked === true;
 
   const objectCues = entry.objectCues.some((cue) => cue.layerId === layerId)
     ? entry.objectCues.map((cue) => {
       const cloned = cloneObjectCue(cue);
       if (cue.layerId !== layerId) return cloned;
-      return { ...cloned, anchor };
+      const { anchorPicked: _before, ...unmarked } = cloned;
+      return { ...unmarked, anchor, ...(picked ? { anchorPicked: /** @type {const} */ (true) } : {}) };
     })
     : [...entry.objectCues.map((cue) => cloneObjectCue(cue)), {
       layerId,
@@ -914,6 +919,7 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex) {
       drawDurationTicks: null,
       reveal: defaultObjectReveal(),
       anchor,
+      ...(picked ? { anchorPicked: /** @type {const} */ (true) } : {}),
     }];
   const scenes = project.scenes.map((scene, sceneIndex) => (
     sceneIndex === index ? { ...scene, objectCues } : scene

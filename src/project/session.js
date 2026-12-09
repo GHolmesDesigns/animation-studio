@@ -237,9 +237,10 @@ export class ProjectSession {
    * @param {string} sceneId
    * @param {string} layerId
    * @param {number | null} wordIndex
+   * @param {{ picked?: boolean }} [options] `picked` marks the word as chosen by hand (decision 0089)
    */
-  setObjectAnchor(sceneId, layerId, wordIndex) {
-    return this.#editProject((project) => setObjectAnchor(project, sceneId, layerId, wordIndex));
+  setObjectAnchor(sceneId, layerId, wordIndex, options = {}) {
+    return this.#editProject((project) => setObjectAnchor(project, sceneId, layerId, wordIndex, options));
   }
 
   /**
