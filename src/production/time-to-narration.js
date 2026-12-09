@@ -413,6 +413,12 @@ export async function applyTimeToNarration(session, input) {
       if (pen.length > 0 && lead > 0) {
         const first = Math.min(...pen.map((stroke) => stroke.startTicks));
         delay = penDelayTicks(lead, first);
+        // The scene is fitted from its opening word and then cued CUE_LEAD_TICKS
+        // earlier (decision 0069). The delay is what puts every drawing back on its
+        // word, so a ruled scene always takes the whole lead, not only the part the
+        // first stroke is short of the wipe. Otherwise a first drawing tied to a
+        // later word leaves the whole scene 21 frames early.
+        if (ruled) delay = Math.max(delay, CUE_LEAD_TICKS);
       }
       if (pen.length > 0) {
         const last = Math.max(...pen.map((stroke) => stroke.endTicks)) + delay;
