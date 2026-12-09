@@ -2958,3 +2958,32 @@ The project and all run evidence remain outside the repository under `Documents/
 The final report pair used `--whole-video --reference` against the same export, project, final scene starts, C145 stills and approved video. `motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json` are byte-identical; only `run-stats.json` differs. Final report folders are `reports/final-run1/` and `reports/final-run2/` in the external run folder. Their hashes and per-scene comparison against C146 and the finished video are in decision 0090.
 
 Owner-provided hands-on time: **45 minutes**. Report computation (282.8 s and 286.1 s) is separate. No artwork, audio, video or hand file was committed.
+
+## Wave 18 Flagship Explainer studio rerun (C158) — **Fail (manual visual, 2026-12-09)**
+
+Card: [C158 - Rerun the Flagship Explainer after hand fixes](https://github.com/GHolmesDesigns/animation-studio/issues/333). Decision record: [0092](../decisions/0092-c158-flagship-explainer-studio-rerun.md). The C158 run follows C156 and C157 and changes no thresholds or product behavior.
+
+**Result: Fail (manual visual criterion).** All six scenes pass their numeric graded rows and the whole-video check passes. Scene 005's median hand height is 43.1%, over its 43% minimum; Scene 006 is 64.2%, within decision 0084's 43.6%–67.6% band. The separate visual review found the Scene 004 hand visible at frames 659–662 before drawing begins at frame 663. It was absent at frame 658 and again from frame 1162 through the remainder of the scene. The four-frame inactive lead-in fails C158's visual acceptance criterion. No as-run timing or artwork was changed.
+
+### Six-scene scorecard
+
+| Scene | Drawing share* | Hold (s)* | Stall (s)* | Hand on screen* | Speed p50 / p90 | Jumps >150 px, lift <2 frames | Median hand height | Final-frame SSIM | Numeric result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 001 | 31.7% | 3.77 | 0.37 | 74.1% | 1208 / 1660 | 0 | 63.6% | 0.9995 | Pass |
+| 002 | 38.1% | 3.47 | 0.10 | 94.7% | 3608 / 5688 | 0 | 59.9% | 0.9990 | Pass |
+| 003 | 36.6% | 4.40 | 0.10 | 98.9% | 2498 / 5674 | 0 | 59.6% | 0.9996 | Pass |
+| 004 | 69.0% | 4.93 | 0.87 | 99.8% | 251 / 2443 | 0 | 60.6% | 0.9993 | Pass (numeric); Fail (manual visual) |
+| 005 | 37.1% | 4.67 | 0.10 | 97.9% | 3724 / 5688 | 0 | 43.1% | 0.9656 | Pass |
+| 006 | 42.5% | 3.23 | 0.23 | 98.8% | 1828 / 5614 | 0 | 64.2% (0084 band) | 0.9990 | Pass |
+
+* Drawing share, hold, stall, and hand-on-screen are report-only under decision 0045 for narration-tied scenes. No numeric graded row failed. The sole C158 failure is the manually observed Scene 004 hand during the inactive lead-in at frames 659–662; no timing changes were made.
+
+The 1,724-frame export matches the narration at 30 fps. All six whole-video checks pass. Scene 004 picked object starts pass at +2, +3, +2, +1, and +1 frames. Scene 006's approved reference segment is 55.6%; the inclusive decision 0084 band is 43.6%–67.6%, so its 64.2% median passes. The approved cut matched six scenes; its final nine-frame clear (segment 6, frames 1765–1773) is unmatched and is listed without changing the production grade.
+
+The fresh export was made from the copied C157 project. Immediately post-export project SHA-256 is `2C39705325DCC51059199D8A0F65B49DF31B2991AA2FF029BE605FB8F3FCC60F`; export SHA-256 is `EE3222258A05BA7BAEED9E50D8E6AAE30B083E9E81F49D736F9D45B749CF06BD`. The copied scene-start file is `E30BC0D168B480E0C53AA3B878D317526E0173FB7DB6B25B71A65246DF785610`.
+
+### Repeatability, preserved evidence, and time
+
+The external run folder is `C:\Users\garni\Documents\Animation Studio\pilot-eval-c158\`. Report folders `reports/final-run1/` and `reports/final-run2/` are byte-identical for `motion-report.json` (`18F6CE17532900E622210B1FF3C12CEE22C27A21409D8552AEF1A91A89981614`), `motion-report.md` (`87EFFAA7C19A56149A94C1491EAC3143486D8E91F2208ACD71C95F3DE19048F8`), `contact-sheet.png` (`21A0D9AF7F01F37ECB31985DF70D4A1098896744A3B2F1657A0E19B8EA4EE0EC`), `flagged-frames.png` (`225D33CCB4FC43D8D2BD039EC0605B3A9DEBD4BD2E87FCBC178F4EEB7D9B1379`), and `flagged-frames.json` (`A558AE580991FF29E23BC746513A6F28FE9F2650AC1F5C591312CAF62AD8D16F`). Only run stats differ: 301.297 s and 304.318 s computation time.
+
+C155's project (`05F34AA398E5BE5E6186F79B267B93B68F814AD205252CC88BE161B391A62F48`), export (`C454F2D33E1CBE2705D03235ED1B056D7F34E6ECE6A5A1E234D47A5535C339A1`), and final report (`0EFF1501DC587625E258E3F30680D071E64F2976638518D2EC0AB7976EA557BC`) remain unchanged. Owner-provided C158 hands-on time: **45 minutes**; report computation is separate. No artwork, narration, video, or hand file was committed.
