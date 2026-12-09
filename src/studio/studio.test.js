@@ -1146,6 +1146,7 @@ test('studio timing edits persist across reopen and show on the project summary'
         drawDurationTicks: 7,
         reveal: 'draw',
         anchor: { wordIndex: 0 },
+        anchorPicked: true,
       });
 
       const again = await fetchJson(port, '/api/projects/timing_cut');

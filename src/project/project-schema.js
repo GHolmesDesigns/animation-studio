@@ -2,6 +2,7 @@
 // Schema for the pilot project document (decision records 0008, 0024, 0031, 0038).
 // Schema 6 adds an optional word anchor on each object cue.
 // Schema 7 stores each scene's narration opening phrase (decision 0077 / C129).
+// Schema 8 records which word ties were picked by hand (decision 0089 / C154).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
@@ -10,7 +11,7 @@
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 7;
+export const PROJECT_SCHEMA_VERSION = 8;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -44,6 +45,7 @@ const TICKS_PER_FRAME = 20;
  *   drawDurationTicks: number | null,
  *   reveal: ObjectReveal,
  *   anchor: ObjectAnchor,
+ *   anchorPicked?: true,
  *   visibleFromTicks?: number,
  * }} ObjectCue
  * @typedef {{
@@ -356,6 +358,10 @@ function validateObjectAnchor(cue, cueAt, narrationWords, fail) {
   if (!Object.prototype.hasOwnProperty.call(cue, 'anchor')) {
     fail('field.missing', `${cueAt}/anchor`, 'anchor is required (null, or { wordIndex }).');
     return;
+  }
+  if (Object.prototype.hasOwnProperty.call(cue, 'anchorPicked')
+    && (cue.anchorPicked !== true || cue.anchor === null)) {
+    fail('anchor.invalid', `${cueAt}/anchorPicked`, 'anchorPicked is true on a tied object and omitted otherwise.');
   }
   if (cue.anchor === null) return;
   if (!isObject(cue.anchor) || Object.keys(cue.anchor).some((key) => key !== 'wordIndex')) {

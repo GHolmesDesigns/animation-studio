@@ -33,6 +33,7 @@ import { CUE_LEAD_FRAMES, layersInDrawOrder, proposeTimings } from './propose.js
  *   sceneWipeNames?: Map<string, string[]>,
  *   projectSceneId?: (planSceneId: string) => string,
  *   projectDir?: string | null,
+ *   keepPicks?: boolean,
  *   onStep?: (event: TimingStepEvent) => void,
  *   runStep?: (
  *     step: string,
@@ -179,6 +180,7 @@ export async function applyTimeToNarration(session, input) {
   const projectSceneId = input.projectSceneId ?? defaultProjectSceneId;
   const projectDir = input.projectDir ?? null;
   const wordsSha256 = input.wordsSha256 ?? null;
+  const keepPicks = input.keepPicks === true;
   /** @type {Map<string, string[]>} */
   const sceneWipeNames = input.sceneWipeNames ?? new Map();
 
@@ -321,13 +323,18 @@ export async function applyTimeToNarration(session, input) {
         }
         const word = proposed.get(name);
         if (word && word.word !== null) {
-          const r = session.setObjectAnchor(entry.scene.id, layer.id, word.word);
+          // The studio passes a picked word as a plan word and keeps the mark on it
+          // (decision 0089). `produce` plan words stay unmarked, as before.
+          const picked = keepPicks && word.set === 'plan';
+          const r = session.setObjectAnchor(entry.scene.id, layer.id, word.word, { picked });
           if (!r.ok) {
             return {
               ok: false,
               errors: r.errors.map((e) => ({
                 ...e,
-                message: `Scene ${s.id} "${name}" (word ${word.word}, set by the ${word.set}): ${e.message}`,
+                message: picked
+                  ? `Scene ${s.id} "${name}" (picked word ${word.word}): ${e.message} Clear the pick to time this drawing from the scene's opening word. Nothing was saved.`
+                  : `Scene ${s.id} "${name}" (word ${word.word}, set by the ${word.set}): ${e.message}`,
               })),
             };
           }

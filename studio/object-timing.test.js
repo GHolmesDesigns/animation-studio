@@ -6,6 +6,7 @@ import {
   TICKS_PER_FRAME,
   clearObjectTimingError,
   narrationWordRows,
+  objectTimingSavedMessage,
   objectRowsForScene,
   parseOptionalTicks,
   parseWordIndex,
@@ -343,4 +344,17 @@ test('a project with no narration words cannot choose an anchor', () => {
   assert.ok(findAction(root, 'clear-anchor', 'lyr_mark'));
   assert.equal(doc.getElementById('object-cue-scn_a-lyr_mark').value, '0');
   assert.equal(doc.getElementById('object-duration-scn_a-lyr_mark').value, '7');
+});
+
+test('saving or clearing a word anchor says the drawing moves the next time the project is timed (C154)', () => {
+  assert.equal(
+    objectTimingSavedMessage('anchor', 'Mark', false),
+    'Saved the word anchor for Mark. The drawing moves the next time the project is timed to narration.',
+  );
+  assert.equal(
+    objectTimingSavedMessage('anchor', 'Mark', true),
+    "Cleared the word anchor for Mark. The drawing returns to its scene's opening word the next time the project is timed to narration.",
+  );
+  assert.equal(objectTimingSavedMessage('cue', 'Mark', false), 'Saved the cue for Mark.');
+  assert.equal(objectTimingSavedMessage('duration', 'Mark', true), 'Cleared the draw duration for Mark.');
 });

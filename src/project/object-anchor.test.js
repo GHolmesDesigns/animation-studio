@@ -400,3 +400,118 @@ test('setObjectAnchor is exported for a direct call that clears a stored anchor'
   assert.equal(cleared.project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_desk')?.anchor, null);
   assert.equal(setSceneCue(created.project, 'scn_intro', 0).ok, true);
 });
+
+// ---- C154: the project records which words were picked (decision 0089) ----
+
+test('a picked word is marked on the tie, survives a save and reopen, and a rule tie carries no mark', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'anchor-picked-'));
+  try {
+    const session = sessionWithWords(dir, [
+      { text: 'alpha', startSeconds: 0, endSeconds: 1 },
+      { text: 'alpha', startSeconds: 2, endSeconds: 3 },
+      { text: 'beta', startSeconds: 4, endSeconds: 5 },
+    ]);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_desk', 0).ok, true);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_cards', 2, { picked: true }).ok, true);
+    const marks = () => Object.fromEntries(session.project.scenes[0].objectCues
+      .map((cue) => [cue.layerId, cue.anchorPicked === true]));
+    assert.deepEqual(marks(), { lyr_desk: false, lyr_laptop: false, lyr_cards: true });
+
+    // Setting the same drawing by the rule drops the mark; clearing the tie drops it too.
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_cards', 2).ok, true);
+    assert.equal(marks().lyr_cards, false);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_cards', 2, { picked: true }).ok, true);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_cards', null).ok, true);
+    assert.equal(marks().lyr_cards, false);
+    assert.equal(session.project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_cards').anchor, null);
+
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_desk', 1, { picked: true }).ok, true);
+    // A later edit of another field keeps the pick.
+    assert.equal(session.setObjectDrawDuration('scn_intro', 'lyr_desk', 400).ok, true);
+    assert.equal(marks().lyr_desk, true);
+    assert.equal(session.save(dir).ok, true);
+
+    const raw = JSON.parse(readFileSync(join(dir, PROJECT_FILE), 'utf8'));
+    assert.equal(raw.schemaVersion, PROJECT_SCHEMA_VERSION);
+    const stored = Object.fromEntries(raw.scenes[0].objectCues.map((cue) => [cue.layerId, cue]));
+    assert.equal(stored.lyr_desk.anchorPicked, true);
+    assert.equal(Object.hasOwn(stored.lyr_laptop, 'anchorPicked'), false, 'a project with no pick stays unmarked');
+    assert.equal(Object.hasOwn(stored.lyr_cards, 'anchorPicked'), false);
+
+    const reopened = new ProjectSession();
+    assert.equal(reopened.open(dir).ok, true);
+    assert.equal(reopened.project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_desk').anchorPicked, true);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('importing new words clears the picks along with the ties', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'anchor-picked-clear-'));
+  try {
+    const session = sessionWithWords(dir, [
+      { text: 'alpha', startSeconds: 0, endSeconds: 1 },
+      { text: 'alpha', startSeconds: 2, endSeconds: 3 },
+      { text: 'beta', startSeconds: 4, endSeconds: 5 },
+    ]);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_desk', 0, { picked: true }).ok, true);
+    const sha256 = session.project?.narration?.sha256;
+    assert.ok(sha256);
+    const path = join(dir, 'next.json');
+    writeFileSync(path, `${JSON.stringify(timingsFile(sha256, [
+      { text: 'alpha', startSeconds: 0.2, endSeconds: 0.8 },
+    ]))}\n`);
+    assert.equal(session.importNarrationWords(path).ok, true);
+    assert.ok(session.project.scenes[0].objectCues.every((cue) => cue.anchor === null && !('anchorPicked' in cue)));
+    assert.equal(session.save(dir).ok, true);
+    assert.equal(readFileSync(join(dir, PROJECT_FILE), 'utf8').includes('anchorPicked'), false);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a project document with a pick on an untied object, or a pick that is not true, is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'anchor-picked-invalid-'));
+  try {
+    const session = sessionWithWords(dir, [{ text: 'alpha', startSeconds: 0, endSeconds: 1 }]);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_desk', 0, { picked: true }).ok, true);
+    assert.equal(session.save(dir).ok, true);
+    const raw = JSON.parse(readFileSync(join(dir, PROJECT_FILE), 'utf8'));
+    const cues = raw.scenes[0].objectCues;
+    const tied = cues.find((cue) => cue.layerId === 'lyr_desk');
+    const untied = cues.find((cue) => cue.layerId === 'lyr_laptop');
+
+    untied.anchorPicked = true;
+    writeFileSync(join(dir, PROJECT_FILE), JSON.stringify(raw));
+    const onUntied = loadProject(dir);
+    assert.equal(onUntied.ok, false);
+    assert.ok(onUntied.errors.some((error) => error.code === 'anchor.invalid' && error.path.endsWith('/anchorPicked')));
+
+    delete untied.anchorPicked;
+    tied.anchorPicked = false;
+    writeFileSync(join(dir, PROJECT_FILE), JSON.stringify(raw));
+    const notTrue = loadProject(dir);
+    assert.equal(notTrue.ok, false);
+    assert.ok(notTrue.errors.some((error) => error.code === 'anchor.invalid'));
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('schema 7 archives migrate to the current version keeping every tie, none marked picked', () => {
+  const archived = join(ROOT, 'fixtures', 'archived-projects', 'anchored-v7');
+  const raw = JSON.parse(readFileSync(join(archived, PROJECT_FILE), 'utf8'));
+  assert.equal(raw.schemaVersion, 7);
+  assert.deepEqual(raw.scenes[0].objectCues.map((cue) => cue.anchor?.wordIndex), [0, 2, 2]);
+  const migrated = migrateProjectDocument(raw);
+  assert.equal(migrated.ok, true, JSON.stringify(migrated.errors));
+  assert.equal(migrated.migratedFrom, 7);
+  assert.equal(migrated.document.schemaVersion, PROJECT_SCHEMA_VERSION);
+  assert.deepEqual(migrated.document.scenes[0].objectCues, raw.scenes[0].objectCues);
+
+  const opened = loadProject(archived);
+  assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+  assert.equal(opened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
+  assert.deepEqual(opened.project.scenes[0].objectCues.map((cue) => cue.anchor?.wordIndex), [0, 2, 2]);
+  assert.ok(opened.project.scenes[0].objectCues.every((cue) => cue.anchorPicked !== true));
+});

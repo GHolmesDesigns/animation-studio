@@ -361,3 +361,290 @@ test('overwriting a hand-set object cue is listed in the response', async () => 
     cleanup(projectsDir);
   }
 });
+
+// ---- C154: Time to narration keeps the words a person picked (decision 0089) ----
+
+const ALL_SCENES = Object.entries(PHRASES).map(([sceneId, phrase]) => ({ sceneId, phrase }));
+/** scn_004 is cued at frame 396; word 17 ("So") opens it and words 19, 21, 22 follow it. */
+const OPENING_WORD = 17;
+const PICKS = /** @type {const} */ ({ lyr_desk: 19, lyr_laptop: 21, lyr_cards: 22 });
+
+/**
+ * @param {number} port
+ * @param {string} folderId
+ * @param {string} layerId
+ * @param {number | null} wordIndex
+ */
+async function pickWord(port, folderId, layerId, wordIndex) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/projects/${folderId}/timing/object-anchor`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sceneId: 'scn_004', layerId, wordIndex }),
+  });
+  return { response, body: await response.json() };
+}
+
+/**
+ * @param {number} port
+ * @param {string} folderId
+ */
+function timeProject(port, folderId) {
+  return fetchNdjson(port, `/api/projects/${folderId}/time-to-narration`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ scenes: ALL_SCENES }),
+  });
+}
+
+/**
+ * Each scene's drawings as saved: word, mark and the scene-relative start.
+ * @param {string} projectDir
+ */
+function savedTies(projectDir) {
+  const opened = loadProject(projectDir);
+  assert.equal(opened.ok, true, JSON.stringify(opened.ok ? null : opened.errors));
+  if (!opened.ok) throw new Error('project');
+  return opened.project.scenes.map((entry) => ({
+    sceneId: entry.scene.id,
+    cueTicks: entry.cueTicks,
+    objects: entry.objectCues.map((cue) => ({
+      layerId: cue.layerId,
+      wordIndex: cue.anchor?.wordIndex ?? null,
+      picked: cue.anchorPicked === true,
+      cueTicks: cue.cueTicks,
+    })),
+  }));
+}
+
+/** @param {string} projectDir @param {string} sceneId */
+function sceneTies(projectDir, sceneId) {
+  const scene = savedTies(projectDir).find((row) => row.sceneId === sceneId);
+  assert.ok(scene);
+  return scene.objects;
+}
+
+test('Time to narration keeps each picked word, and the picks and starts survive a re-time and a reopen', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-keep-'));
+  try {
+    const projectDir = saveTimedProject(projectsDir, 'keep');
+    await withStudio(projectsDir, async (port) => {
+      // Animate times the project first; a pick is made against those cues.
+      assert.equal((await timeProject(port, 'keep')).events.at(-1)?.type, 'done');
+      for (const [layerId, word] of Object.entries(PICKS)) {
+        const picked = await pickWord(port, 'keep', layerId, word);
+        assert.equal(picked.response.status, 200, JSON.stringify(picked.body));
+      }
+      assert.deepEqual(
+        sceneTies(projectDir, 'scn_004').map((o) => [o.layerId, o.wordIndex, o.picked]),
+        [['lyr_desk', 19, true], ['lyr_laptop', 21, true], ['lyr_cards', 22, true]],
+        'a pick is saved as a picked tie',
+      );
+
+      const first = await timeProject(port, 'keep');
+      assert.equal(first.response.status, 200, JSON.stringify(first.events));
+      const done = first.events.at(-1);
+      assert.equal(done?.type, 'done', JSON.stringify(done));
+
+      const timed = sceneTies(projectDir, 'scn_004');
+      assert.deepEqual(
+        timed.map((o) => [o.layerId, o.wordIndex, o.picked]),
+        [['lyr_desk', 19, true], ['lyr_laptop', 21, true], ['lyr_cards', 22, true]],
+        'timing keeps the pick on every drawing',
+      );
+      // The picked drawings are not all on the opening word, which is what C146 did.
+      assert.equal(new Set(timed.map((o) => o.cueTicks)).size, 3);
+      const opened = loadProject(projectDir);
+      assert.ok(opened.ok);
+      const scene004 = opened.project.scenes.find((s) => s.scene.id === 'scn_004');
+      const words = opened.project.narration?.words ?? [];
+      assert.ok(scene004);
+      for (const cue of scene004.objectCues) {
+        const wordStart = words[/** @type {number} */ (cue.anchor?.wordIndex)].startTicks - scene004.cueTicks;
+        assert.ok(cue.cueTicks + 0 >= 0);
+        const first = scene004.timeline.strokes
+          .filter((stroke) => scene004.scene.paths.find((p) => p.id === stroke.pathId)?.layerId === cue.layerId)
+          .map((stroke) => stroke.startTicks);
+        if (first.length > 0) {
+          assert.ok(Math.min(...first) >= wordStart, `${cue.layerId} starts on its word or waits for the pen`);
+        }
+      }
+      // The proposal says which words were picked and which came from the rule.
+      const proposed = done.proposal.scenes.find(/** @param {{ id: string }} s */ (s) => s.id === 'scn_004');
+      assert.deepEqual(
+        proposed.objects.map(/** @param {{ layer: string, set: string }} o */ (o) => [o.layer, o.set]),
+        [['Desk', 'plan'], ['Laptop', 'plan'], ['Loose cards', 'plan']],
+      );
+      const ruled = done.proposal.scenes.find(/** @param {{ id: string }} s */ (s) => s.id === 'scn_003');
+      assert.ok(ruled.objects.every(/** @param {{ set: string }} o */ (o) => o.set === 'rule'));
+      // A pick is not a hand-set value that was replaced.
+      assert.ok(done.overwrittenHandSet.every(
+        /** @param {{ sceneId: string, before: { wordIndex: number | null }, after: { wordIndex: number | null } }} row */
+        (row) => row.sceneId !== 'scn_004' || row.before.wordIndex === row.after.wordIndex,
+      ), 'no picked word is listed as overwritten');
+
+      const savedBytes = readFileSync(join(projectDir, PROJECT_FILE), 'utf8');
+      const again = await timeProject(port, 'keep');
+      assert.equal(again.events.at(-1)?.type, 'done');
+      assert.equal(readFileSync(join(projectDir, PROJECT_FILE), 'utf8'), savedBytes, 'timing again changes nothing');
+
+      clearStudioProjectCache();
+      assert.deepEqual(sceneTies(projectDir, 'scn_004'), timed, 'the picks and starts survive a reopen');
+      const afterReopen = await timeProject(port, 'keep');
+      assert.equal(afterReopen.events.at(-1)?.type, 'done');
+      assert.equal(readFileSync(join(projectDir, PROJECT_FILE), 'utf8'), savedBytes);
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('clearing one pick returns that drawing to the opening word and keeps the other picks', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-clear-'));
+  try {
+    const projectDir = saveTimedProject(projectsDir, 'clear');
+    await withStudio(projectsDir, async (port) => {
+      assert.equal((await timeProject(port, 'clear')).events.at(-1)?.type, 'done');
+      for (const [layerId, word] of Object.entries(PICKS)) {
+        assert.equal((await pickWord(port, 'clear', layerId, word)).response.status, 200);
+      }
+      const retimed = await timeProject(port, 'clear');
+      assert.equal(retimed.events.at(-1)?.type, 'done', JSON.stringify(retimed.events.at(-1)));
+      const cleared = await pickWord(port, 'clear', 'lyr_desk', null);
+      assert.equal(cleared.response.status, 200, JSON.stringify(cleared.body));
+      const last = await timeProject(port, 'clear');
+      assert.equal(last.events.at(-1)?.type, 'done', JSON.stringify(last.events.at(-1)));
+      assert.deepEqual(
+        sceneTies(projectDir, 'scn_004').map((o) => [o.layerId, o.wordIndex, o.picked]),
+        [['lyr_desk', OPENING_WORD, false], ['lyr_laptop', 21, true], ['lyr_cards', 22, true]],
+      );
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('a project with no picks is timed as before: every drawing on its scene opening word, none marked', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-nopick-'));
+  try {
+    const projectDir = saveTimedProject(projectsDir, 'nopick');
+    await withStudio(projectsDir, async (port) => {
+      const timed = await timeProject(port, 'nopick');
+      const done = timed.events.at(-1);
+      assert.equal(done?.type, 'done');
+      assert.deepEqual(done.proposal.scenes.map(/** @param {{ cue: { frame: number } }} s */ (s) => s.cue.frame), [0, 396, 732]);
+      for (const scene of savedTies(projectDir)) {
+        assert.ok(scene.objects.every((o) => !o.picked), `${scene.sceneId} has no picked tie`);
+        assert.equal(new Set(scene.objects.map((o) => o.wordIndex)).size, 1, `${scene.sceneId} is on one opening word`);
+      }
+      assert.deepEqual(sceneTies(projectDir, 'scn_004').map((o) => o.wordIndex), [OPENING_WORD, OPENING_WORD, OPENING_WORD]);
+      assert.ok(done.proposal.scenes.every(
+        /** @param {{ objects: Array<{ set: string }> }} s */ (s) => s.objects.every((o) => o.set === 'rule'),
+      ));
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('a pick that no longer fits its scene is refused by name and the project folder is byte-identical', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-refuse-pick-'));
+  try {
+    const projectDir = saveTimedProject(projectsDir, 'refuse');
+    await withStudio(projectsDir, async (port) => {
+      assert.equal((await timeProject(port, 'refuse')).events.at(-1)?.type, 'done');
+      assert.equal((await pickWord(port, 'refuse', 'lyr_laptop', 19)).response.status, 200);
+      const before = fingerprint(projectDir);
+      // Moving scene 004's opening phrase later leaves word 19 before the scene's new cue.
+      const refused = await fetchNdjson(port, '/api/projects/refuse/time-to-narration', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          scenes: ALL_SCENES.map((scene) => (
+            scene.sceneId === 'scn_004' ? { ...scene, phrase: 'Two tools, one planned' } : scene
+          )),
+        }),
+      });
+      const last = refused.events.at(-1);
+      assert.equal(last?.type, 'error', JSON.stringify(last));
+      assert.equal(last.errors[0].code, 'anchor.before-cue');
+      assert.match(last.errors[0].message, /Scene scn_004 "Laptop"/);
+      assert.match(last.errors[0].message, /picked word 19/);
+      assert.equal(fingerprint(projectDir), before, 'a refusal writes nothing');
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('undo and redo cover picks and the timing that kept them', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-undo-'));
+  try {
+    const projectDir = saveTimedProject(projectsDir, 'undo');
+    await withStudio(projectsDir, async (port) => {
+      assert.equal((await timeProject(port, 'undo')).events.at(-1)?.type, 'done');
+      const untouched = readFileSync(join(projectDir, PROJECT_FILE), 'utf8');
+      assert.equal((await pickWord(port, 'undo', 'lyr_cards', 22)).response.status, 200);
+      const picked = readFileSync(join(projectDir, PROJECT_FILE), 'utf8');
+      const retimed = await timeProject(port, 'undo');
+      assert.equal(retimed.events.at(-1)?.type, 'done', JSON.stringify(retimed.events.at(-1)));
+      const timed = readFileSync(join(projectDir, PROJECT_FILE), 'utf8');
+
+      /** @param {'undo' | 'redo'} direction */
+      const stepHistory = async (direction) => {
+        const response = await fetch(`http://127.0.0.1:${port}/api/projects/undo/history/${direction}`, { method: 'POST' });
+        assert.equal(response.status, 200, await response.text());
+      };
+      await stepHistory('undo');
+      assert.equal(readFileSync(join(projectDir, PROJECT_FILE), 'utf8'), picked, 'undo timing keeps the pick');
+      assert.equal(sceneTies(projectDir, 'scn_004')[2].picked, true);
+      await stepHistory('undo');
+      assert.equal(readFileSync(join(projectDir, PROJECT_FILE), 'utf8'), untouched, 'undo the pick');
+      assert.equal(sceneTies(projectDir, 'scn_004')[2].picked, false);
+      await stepHistory('redo');
+      assert.equal(readFileSync(join(projectDir, PROJECT_FILE), 'utf8'), picked, 'redo the pick');
+      assert.equal(sceneTies(projectDir, 'scn_004')[2].picked, true);
+      await stepHistory('redo');
+      assert.equal(readFileSync(join(projectDir, PROJECT_FILE), 'utf8'), timed, 'redo the timing');
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('schema 7 archives open at the current version with every tie set by the rule, and time as before', async () => {
+  const archived = join(ROOT, 'fixtures', 'archived-projects', 'anchored-v7');
+  assert.equal(statSync(join(archived, PROJECT_FILE)).isFile(), true);
+  assert.equal(JSON.parse(readFileSync(join(archived, PROJECT_FILE), 'utf8')).schemaVersion, 7);
+  const dir = mkdtempSync(join(tmpdir(), 'archive-v7-'));
+  try {
+    cpSync(archived, dir, { recursive: true });
+    const opened = loadProject(dir);
+    assert.equal(opened.ok, true, JSON.stringify(opened.ok ? null : opened.errors));
+    if (!opened.ok) return;
+    assert.equal(opened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
+    assert.equal(PROJECT_SCHEMA_VERSION, 8);
+    const cues = opened.project.scenes.flatMap((scene) => scene.objectCues);
+    assert.deepEqual(cues.map((cue) => cue.anchor?.wordIndex), [0, 2, 2], 'the archived ties are kept');
+    assert.ok(cues.every((cue) => cue.anchorPicked !== true), 'a migrated tie counts as set by the rule');
+
+    // Timing the migrated project re-ties every drawing to the scene opening word, as it did before.
+    const projectsDir = mkdtempSync(join(tmpdir(), 'archive-v7-studio-'));
+    try {
+      cpSync(archived, join(projectsDir, 'old'), { recursive: true });
+      await withStudio(projectsDir, async (port) => {
+        const timed = await fetchNdjson(port, '/api/projects/old/time-to-narration', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ scenes: [{ sceneId: 'scn_intro', phrase: 'Choose your desk' }] }),
+        });
+        assert.equal(timed.events.at(-1)?.type, 'done', JSON.stringify(timed.events.at(-1)));
+        const after = savedTies(join(projectsDir, 'old'));
+        assert.deepEqual(after[0].objects.map((o) => [o.wordIndex, o.picked]), [[0, false], [0, false], [0, false]]);
+      });
+    } finally {
+      cleanup(projectsDir);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});

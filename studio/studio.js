@@ -15,6 +15,7 @@ import {
   focusObjectTimingField,
   renderObjectTiming,
   saveObjectTiming,
+  objectTimingSavedMessage,
   showObjectTimingError,
 } from './object-timing.js';
 import {
@@ -997,12 +998,7 @@ async function onSaveObjectTiming(detail) {
         : undefined,
     });
     const cleared = detail.raw.trim() === '';
-    const label = detail.field === 'cue'
-      ? 'cue'
-      : detail.field === 'duration'
-        ? 'draw duration'
-        : 'word anchor';
-    setObjectTimingStatus(`${cleared ? 'Cleared' : 'Saved'} the ${label} for ${name}.`);
+    setObjectTimingStatus(objectTimingSavedMessage(detail.field, name, cleared));
     if (detail.fromTimeline) setTimelineStatus('');
     noteStudioHistory();
     await showFrame(currentFrame);

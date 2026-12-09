@@ -101,6 +101,24 @@ function validatePhrases(scenes) {
 }
 
 /**
+ * The words a person picked for this scene's drawings, by layer name, written
+ * the way a `produce` plan writes an object's `word` (decision 0089). A tie set
+ * by the rule is not here: those drawings take the scene's opening word again.
+ * @param {import('../project/io.js').Project['scenes'][number]} entry
+ * @returns {Record<string, { word: number }>}
+ */
+function pickedWords(entry) {
+  /** @type {Record<string, { word: number }>} */
+  const picked = {};
+  for (const cue of entry.objectCues) {
+    if (cue.anchor === null || cue.anchorPicked !== true) continue;
+    const layer = entry.scene.layers.find((item) => item.id === cue.layerId);
+    if (layer && !Object.hasOwn(picked, layer.name)) picked[layer.name] = { word: cue.anchor.wordIndex };
+  }
+  return picked;
+}
+
+/**
  * Time the open project to the narration. Saves only on success.
  * @param {string} projectsDir
  * @param {string} projectId
@@ -152,10 +170,14 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
     psd: 'studio',
     cells: 'studio',
     narration: 'studio',
-    scenes: body.scenes.map((scene) => ({
-      id: scene.sceneId,
-      phrase: scene.phrase,
-    })),
+    scenes: body.scenes.map((scene, index) => {
+      const picked = pickedWords(project.scenes[index]);
+      return {
+        id: scene.sceneId,
+        phrase: scene.phrase,
+        ...(Object.keys(picked).length > 0 ? { objects: picked } : {}),
+      };
+    }),
   };
 
   const timed = await applyTimeToNarration(opened.session, {
@@ -163,6 +185,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
     wordsSha256,
     projectSceneId: (id) => id,
     projectDir: null,
+    keepPicks: true,
     onStep: (event) => {
       if (!event.ok) return;
       options.onProgress?.({

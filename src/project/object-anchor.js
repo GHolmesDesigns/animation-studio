@@ -31,7 +31,8 @@ export function withoutObjectAnchors(project) {
         layerId: cue.layerId,
         wordIndex: cue.anchor.wordIndex,
       });
-      return { ...cue, anchor: /** @type {null} */ (null) };
+      const { anchorPicked: _picked, ...rest } = cue;
+      return { ...rest, anchor: /** @type {null} */ (null) };
     });
     return touched ? { ...entry, objectCues } : entry;
   });

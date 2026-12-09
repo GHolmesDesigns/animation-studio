@@ -145,6 +145,7 @@ export function studioProjectSummary(project, folderId) {
           drawDurationTicks: cue.drawDurationTicks ?? null,
           reveal: cue.reveal?.mode ?? 'draw',
           anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
+          ...(cue.anchor != null && cue.anchorPicked === true ? { anchorPicked: true } : {}),
         })),
       };
     }),

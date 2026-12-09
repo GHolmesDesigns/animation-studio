@@ -412,6 +412,10 @@ function validateCues(scene, at, fail) {
         fail('anchor.invalid', `${cueAt}/anchor`, 'anchor must be null or { wordIndex } with a non-negative integer.');
       }
     }
+    if (Object.prototype.hasOwnProperty.call(cue, 'anchorPicked')
+      && (cue.anchorPicked !== true || !isObject(cue.anchor))) {
+      fail('anchor.invalid', `${cueAt}/anchorPicked`, 'anchorPicked is true on a tied object and omitted otherwise.');
+    }
     if (Object.prototype.hasOwnProperty.call(cue, 'visibleFromTicks')) {
       if (!Number.isInteger(cue.visibleFromTicks) || /** @type {number} */ (cue.visibleFromTicks) <= 0
         || /** @type {number} */ (cue.visibleFromTicks) % TICKS_PER_FRAME !== 0) {
