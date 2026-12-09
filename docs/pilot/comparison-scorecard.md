@@ -2938,3 +2938,21 @@ scripts/motion-report.mjs ran twice with the same export, project, scene starts,
 ### Time record
 
 C145 did not record owner artwork-preparation minutes. C146 owner cue-timing, motion-cleanup, and revision minutes are also not recorded. The hands-on comparison with Week 1's 20 minutes is therefore unscored. Studio render wait was 3.92 minutes, measured from the render snapshot at 15:19:37 to the exported MP4 at 15:23:32 local. Motion-report computation (286.4 and 294.4 seconds) is separate.
+
+## Wave 17 Flagship Explainer studio rerun (C155) — **Fail (2026-12-09)**
+
+Card: [C155 - Re-run the Flagship Explainer in the studio and record its result](https://github.com/GHolmesDesigns/animation-studio/issues/323). Decision record: [0090](../decisions/0090-c155-flagship-explainer-studio-rerun.md). This records the C155 run under C146's result; it changes no thresholds or product behavior.
+
+**Result: Fail.** Deliver exported the corrected Studio project to `pilot-eval-c155/run2/projects/c155-flagship-production/renders/studio_mxg7474n_3rbr/export.mp4`: 1,724 frames (57.467 s) at 30 fps. All whole-video checks pass. Scene 005 has one graded failure: median hand height is 41.1%, below the 43% lower bound. Its drawing share, hold, stall and hand-on-screen rows are report-only under decision 0045. Scene 006 passes decision 0084's matched-reference hand-height band.
+
+### Studio run and timing
+
+The run started from New project in the Studio UI, used C145's six scene groups, WAV and opening phrases, and Deliver used the owner's `hand-right-marker` asset. The Studio transcribed 120 words. Scene 006's final C145 phrase is “Order your video on Fiverr.” Scene 004 picked words were retained across the second Time to narration action: 41-quick → Quick, 42-full → Full, 43-illustrated → Illustrated., 44-text → review, and 45-check → all. Their measured starts are within 3 frames of the selected word starts.
+
+The project and all run evidence remain outside the repository under `Documents/Animation Studio/pilot-eval-c155/run2/`. Final MP4 SHA-256: `C454F2D33E1CBE2705D03235ED1B056D7F34E6ECE6A5A1E234D47A5535C339A1`. Final project `project.json` SHA-256: `05F34AA398E5BE5E6186F79B267B93B68F814AD205252CC88BE161B391A62F48`; it was rechecked after both reports and remained unchanged.
+
+### Repeatability
+
+The final report pair used `--whole-video --reference` against the same export, project, final scene starts, C145 stills and approved video. `motion-report.json`, `motion-report.md`, `contact-sheet.png`, `flagged-frames.png` and `flagged-frames.json` are byte-identical; only `run-stats.json` differs. Final report folders are `reports/final-run1/` and `reports/final-run2/` in the external run folder. Their hashes and per-scene comparison against C146 and the finished video are in decision 0090.
+
+Owner-provided hands-on time: **45 minutes**. Report computation (282.8 s and 286.1 s) is separate. No artwork, audio, video or hand file was committed.
