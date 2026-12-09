@@ -1,7 +1,7 @@
 // @ts-check
 // Per-object reveal starts from video frames and gap scoring vs targets.
 
-import { buildHandMask } from './skin.js';
+import { buildHandMask, handGeometry } from './skin.js';
 import { pixelRevealed } from './object-pixels.js';
 import {
   FPS,
@@ -195,11 +195,20 @@ export function summarizeObjectCurves(sets, curves, measureStartFrame, opts = {}
 
 /**
  * Build a hand mask for object-start analysis.
+ *
+ * Hand-coloured pixels are hidden only in a frame that contains a hand-sized
+ * area, using the size test the hand measures use (`handGeometry`,
+ * HAND_MIN_AREA_SHARE). A frame with no hand returns an empty mask: pale
+ * yellow edge pixels of a small drawing are skin-coloured, and their margin
+ * would otherwise hide the whole drawing (decision 0087). A frame with a hand
+ * is masked exactly as before.
  * @param {Uint8Array | Buffer} rgb
  * @param {number} width
  * @param {number} height
  */
 export function objectHandMask(rgb, width, height) {
+  const core = buildHandMask(rgb, width, height, 0);
+  if (handGeometry(core, width, height) === null) return new Uint8Array(width * height);
   return buildHandMask(rgb, width, height, OBJECT_HAND_MARGIN_PX);
 }
 
