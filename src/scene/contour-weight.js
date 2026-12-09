@@ -7,7 +7,7 @@
 // polylines are not part of the measurement. Pure: no I/O, no clock, no
 // randomness. Only +, -, *, / and sqrt.
 
-/** Samples kept per layer. The same paths always produce the same median. */
+/** Evenly spaced samples kept per contour path. */
 const MAX_SAMPLES = 64;
 /** How far a perpendicular walk looks, matching the reveal brush cap. */
 const MAX_SIDE_PX = 64;
@@ -62,56 +62,76 @@ function widthAt(raster, x, y, px, py) {
 /**
  * @param {import('./layer-rasters.js').LayerRaster} raster
  * @param {ReadonlyArray<readonly [number, number]>} points
- * @param {number[]} widths
+ * @returns {number[]}
  */
-function collectWidths(raster, points, widths) {
-  if (points.length === 0 || widths.length >= MAX_SAMPLES) return;
+function collectWidths(raster, points) {
+  /** @type {number[]} */
+  const widths = [];
+  if (points.length === 0) return widths;
   if (points.length === 1) {
     const w = widthAt(raster, points[0][0], points[0][1], 1, 0);
     if (w > 0) widths.push(w);
-    return;
+    return widths;
   }
-  for (let i = 1; i < points.length && widths.length < MAX_SAMPLES; i += 1) {
+  /** @type {Array<{a: readonly [number, number], b: readonly [number, number], dx: number, dy: number, len: number, px: number, py: number}>} */
+  const segments = [];
+  let totalLength = 0;
+  for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1];
     const b = points[i];
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len = Math.sqrt(dx * dx + dy * dy);
     if (len === 0) continue;
-    const px = -dy / len;
-    const py = dx / len;
-    const steps = Math.max(1, Math.floor(len / 4));
-    for (let s = 0; s <= steps && widths.length < MAX_SAMPLES; s += 1) {
-      const t = s / steps;
-      const w = widthAt(raster, a[0] + dx * t, a[1] + dy * t, px, py);
-      if (w > 0) widths.push(w);
-    }
+    segments.push({ a, b, dx, dy, len, px: -dy / len, py: dx / len });
+    totalLength += len;
   }
+  if (segments.length === 0) return widths;
+  const sampleCount = Math.min(MAX_SAMPLES, Math.max(2, Math.ceil(totalLength / 4) + 1));
+  let segmentIndex = 0;
+  let segmentStart = 0;
+  for (let sample = 0; sample < sampleCount; sample += 1) {
+    const distance = totalLength * sample / (sampleCount - 1);
+    while (segmentIndex < segments.length - 1
+      && distance > segmentStart + segments[segmentIndex].len) {
+      segmentStart += segments[segmentIndex].len;
+      segmentIndex += 1;
+    }
+    const segment = segments[segmentIndex];
+    const t = Math.min(1, (distance - segmentStart) / segment.len);
+    const w = widthAt(
+      raster,
+      segment.a[0] + segment.dx * t,
+      segment.a[1] + segment.dy * t,
+      segment.px,
+      segment.py,
+    );
+    if (w > 0) widths.push(w);
+  }
+  return widths;
 }
 
 /**
- * Median finished-contour width in pixels, or 0 when no contour sample hits
- * the layer PNG. Fill strokes are ignored.
+ * Widest sampled finished-contour width in pixels, or 0 when no contour sample
+ * hits the layer PNG. Each contour is sampled evenly so a thick contour later
+ * in the layer cannot be hidden by the layer-wide brush. Fill strokes are ignored.
  * @param {import('./layer-rasters.js').LayerRaster} raster
  * @param {ReadonlyArray<{ layerId: string, pass: string, points: ReadonlyArray<readonly [number, number]> }>} strokes
  */
 export function measureContourWeightPx(raster, strokes) {
-  /** @type {number[]} */
-  const widths = [];
+  let widest = 0;
   for (const stroke of strokes) {
     if (stroke.layerId !== raster.id || stroke.pass === 'fill') continue;
-    collectWidths(raster, stroke.points, widths);
-    if (widths.length >= MAX_SAMPLES) break;
+    for (const width of collectWidths(raster, stroke.points)) {
+      if (width > widest) widest = width;
+    }
   }
-  if (widths.length === 0) return 0;
-  const kept = widths.length > MAX_SAMPLES ? widths.slice(0, MAX_SAMPLES) : widths;
-  kept.sort((a, b) => a - b);
-  return kept[Math.floor((kept.length - 1) / 2)];
+  return widest;
 }
 
 /**
  * Brush diameter for revealing this layer's contours. One integer for the
- * layer: the stored reveal brush, widened to the measured contour when the
+ * layer: the stored reveal brush, widened to the widest measured contour when the
  * finished line is thicker. Capped at 64, the existing reveal-brush limit.
  * @param {import('./layer-rasters.js').LayerRaster} raster
  * @param {ReadonlyArray<{ layerId: string, pass: string, points: ReadonlyArray<readonly [number, number]> }>} strokes
