@@ -99,7 +99,84 @@ test('malformed whisper output is refused with a named reason', () => {
     ['{"start":0,"end":10,"text":"hi","extra":true}', 'only start, end, and text'],
     ['{"start":0,"end":10,"text":"  "}', 'empty text'],
     ['{"start":0,"end":10,"text":"a"}\n{"start":5,"end":20,"text":"b"}', 'overlaps'],
-    ['{"start":10,"end":10,"text":"a"}', 'ends before it starts'],
+    ['{"start":10,"end":5,"text":"a"}', 'ends before it starts'],
+    ['{"start":-5,"end":5,"text":"a"}', 'ends before it starts'],
+  ];
+  for (const [output, reason] of cases) {
+    const parsed = parseWhisperFilterOutput(output);
+    assert.equal(parsed.ok, false, output);
+    assert.equal(parsed.errors[0].code, 'transcription.malformed', output);
+    assert.match(parsed.errors[0].message, new RegExp(reason), output);
+  }
+});
+
+/** @param {Array<[string, number, number]>} rows */
+const lines = (rows) => rows.map(([text, start, end]) => JSON.stringify({ start, end, text })).join('\n');
+
+test('one zero-length word after a pause takes half of the next word span', () => {
+  const parsed = parseWhisperFilterOutput(lines([
+    ['Hello', 1000, 1400],
+    ['Send', 12840, 12840],
+    ['me', 12840, 13240],
+    ['now', 13240, 13500],
+  ]));
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.errors));
+  assert.deepEqual(parsed.words, [
+    { text: 'Hello', startSeconds: 1, endSeconds: 1.4 },
+    { text: 'Send', startSeconds: 12.84, endSeconds: 13.04 },
+    { text: 'me', startSeconds: 13.04, endSeconds: 13.24 },
+    { text: 'now', startSeconds: 13.24, endSeconds: 13.5 },
+  ]);
+});
+
+test('three zero-length words in a row share the next span evenly and in order', () => {
+  const parsed = parseWhisperFilterOutput(lines([
+    ['Send', 12000, 12000],
+    ['me', 12000, 12000],
+    ['your', 12000, 12000],
+    ['plan', 12000, 12400],
+  ]));
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.errors));
+  assert.deepEqual(parsed.words.map((w) => w.text), ['Send', 'me', 'your', 'plan']);
+  assert.equal(parsed.words[0].startSeconds, 12);
+  assert.equal(parsed.words[3].endSeconds, 12.4);
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(Math.abs((parsed.words[i].endSeconds - parsed.words[i].startSeconds) - 0.1) < 1e-9);
+    if (i > 0) assert.equal(parsed.words[i].startSeconds, parsed.words[i - 1].endSeconds);
+  }
+});
+
+test('a zero-length word keeps its own start when the next word starts later', () => {
+  const parsed = parseWhisperFilterOutput(lines([['Every', 43160, 43160], ['step', 43360, 43760]]));
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.errors));
+  assert.equal(parsed.words[0].startSeconds, 43.16);
+  assert.equal(parsed.words[1].endSeconds, 43.76);
+  assert.equal(parsed.words[0].endSeconds, parsed.words[1].startSeconds);
+});
+
+test('a transcript with no zero-length word parses exactly as before', () => {
+  const recorded = readFileSync(RECORDED, 'utf8');
+  const parsed = parseWhisperFilterOutput(recorded);
+  assert.equal(parsed.ok, true);
+  const expected = recorded.split(/\r?\n/).filter((l) => l.trim() !== '').map((l) => {
+    const o = JSON.parse(l);
+    return { text: o.text.trim(), startSeconds: o.start / 1000, endSeconds: o.end / 1000 };
+  });
+  assert.deepEqual(parsed.words, expected);
+  assert.equal(
+    formatWordsFile({ narrationSha256: 'a'.repeat(64), model: 'm.bin', words: parsed.words }),
+    formatWordsFile({ narrationSha256: 'a'.repeat(64), model: 'm.bin', words: expected }),
+  );
+});
+
+test('zero-length words with nothing after them, or too little span, are still refused', () => {
+  /** @type {Array<[string, string]>} */
+  const cases = [
+    [lines([['a', 0, 100], ['b', 500, 500]]), 'no later word'],
+    [lines([['a', 0, 100], ['b', 500, 500], ['c', 500, 500]]), 'no later word'],
+    [lines([['a', 500, 500], ['b', 500, 501]]), 'too short for one tick'],
+    [lines([['a', 0, 100], ['b', 50, 50], ['c', 60, 200]]), 'overlaps'],
+    [lines([['a', 0, 100], ['b', 500, 400]]), 'ends before it starts'],
   ];
   for (const [output, reason] of cases) {
     const parsed = parseWhisperFilterOutput(output);

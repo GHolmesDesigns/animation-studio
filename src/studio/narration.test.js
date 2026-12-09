@@ -311,6 +311,85 @@ test('without a model on disk the narration saves, words stay empty, and the res
   }
 });
 
+/** Recorded filter lines: a pause leaves "Send" and "me" with no length. */
+const AFTER_PAUSE = [
+  { start: 620, end: 1000, text: 'Hello' },
+  { start: 4000, end: 4000, text: 'Send' },
+  { start: 4000, end: 4000, text: 'me' },
+  { start: 4000, end: 4600, text: 'yours' },
+].map((row) => JSON.stringify(row)).join('\n');
+
+test('a narration that pauses between scenes saves every word with no words file', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-narr-pause-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'studio-narr-pause-model-'));
+  try {
+    const projectDir = saveSceneProject(projectsDir, 'take');
+    await withStudio({
+      projectsDir,
+      speech: {
+        env: { WHISPER_MODEL: modelFile(scratch) },
+        runFilter: () => ({ ok: true, output: AFTER_PAUSE }),
+      },
+    }, async (port) => {
+      const posted = await postRaw(port, '/api/projects/take/narration', pcmWav(6 * 600), {
+        'Content-Type': 'audio/wav',
+      });
+      assert.equal(posted.status, 200, posted.raw);
+      const done = eventsOf(posted.raw).find((event) => event.type === 'done');
+      assert.ok(done);
+      assert.equal(done.transcription.ok, true, JSON.stringify(done.transcription));
+      assert.equal(done.transcription.wordCount, 4);
+      clearStudioProjectCache();
+      const loaded = loadProject(projectDir);
+      assert.equal(loaded.ok, true, JSON.stringify(loaded.errors));
+      const words = loaded.project.narration?.words ?? [];
+      assert.deepEqual(words.map((w) => w.text), ['Hello', 'Send', 'me', 'yours']);
+      assert.equal(words[1].startTicks, secondsToTicks(4));
+      assert.ok(words.every((w) => w.endTicks > w.startTicks));
+    });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(scratch);
+  }
+});
+
+test('a word that ends before it starts keeps the narration saved and its words empty', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-narr-impossible-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'studio-narr-impossible-model-'));
+  try {
+    const projectDir = saveSceneProject(projectsDir, 'take');
+    await withStudio({
+      projectsDir,
+      speech: {
+        env: { WHISPER_MODEL: modelFile(scratch) },
+        runFilter: () => ({
+          ok: true,
+          output: [{ start: 620, end: 1000, text: 'Hello' }, { start: 4000, end: 3000, text: 'bad' }]
+            .map((row) => JSON.stringify(row)).join('\n'),
+        }),
+      },
+    }, async (port) => {
+      const posted = await postRaw(port, '/api/projects/take/narration', pcmWav(6 * 600), {
+        'Content-Type': 'audio/wav',
+      });
+      assert.equal(posted.status, 200, posted.raw);
+      const done = eventsOf(posted.raw).find((event) => event.type === 'done');
+      assert.ok(done);
+      assert.equal(done.transcription.ok, false);
+      assert.equal(done.transcription.errors[0].code, 'transcription.malformed');
+      assert.deepEqual(done.project.narration.words, []);
+      clearStudioProjectCache();
+      const loaded = loadProject(projectDir);
+      assert.equal(loaded.ok, true);
+      assert.equal(loaded.project.narration?.words, null);
+      assert.equal(loaded.project.narration?.durationTicks, 6 * 600);
+    });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(scratch);
+  }
+});
+
 test('a missing whisper filter saves the narration and names the refusal', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-narr-filter-'));
   const scratch = mkdtempSync(join(tmpdir(), 'studio-narr-filter-model-'));
