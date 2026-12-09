@@ -2943,7 +2943,9 @@ C145 did not record owner artwork-preparation minutes. C146 owner cue-timing, mo
 
 Card: [C155 - Re-run the Flagship Explainer in the studio and record its result](https://github.com/GHolmesDesigns/animation-studio/issues/323). Decision record: [0090](../decisions/0090-c155-flagship-explainer-studio-rerun.md). This records the C155 run under C146's result; it changes no thresholds or product behavior.
 
-**Result: Fail.** Deliver exported the corrected Studio project to `pilot-eval-c155/run2/projects/c155-flagship-production/renders/studio_mxg7474n_3rbr/export.mp4`: 1,724 frames (57.467 s) at 30 fps. All whole-video checks pass. Scene 005 has one graded failure: median hand height is 41.1%, below the 43% lower bound. Its drawing share, hold, stall and hand-on-screen rows are report-only under decision 0045. Scene 006 passes decision 0084's matched-reference hand-height band.
+**Result: Fail.** Deliver exported the corrected Studio project to `pilot-eval-c155/run2/projects/c155-flagship-production/renders/studio_mxg7474n_3rbr/export.mp4`: 1,724 frames (57.467 s) at 30 fps. All whole-video checks pass. The motion report has one numeric graded failure: Scene 005 median hand height is 41.1%, below the 43% lower bound. Its drawing share, hold, stall and hand-on-screen rows are report-only under decision 0045. Scene 006 passes decision 0084's matched-reference hand-height band.
+
+Additional owner-observed visual failure: in Scene 004, the hand floats in the scene while it is not actively drawing. This is recorded separately from the motion report's numeric gates and does not change their thresholds.
 
 ### Studio run and timing
 

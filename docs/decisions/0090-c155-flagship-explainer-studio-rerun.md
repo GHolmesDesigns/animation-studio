@@ -28,7 +28,9 @@ The final Studio export is `projects/c155-flagship-production/renders/studio_mxg
 
 All six whole-video checks pass: the video starts at frame 0, its 1,724 frames match the narration, all six project scenes and stills are present, and all final-frame SSIM values meet 0.95. All five picked Scene 004 object starts pass their 15-frame word-start gate.
 
-There is one graded failure: Scene 005 median hand height is **41.1%**, below the 43% lower bound. The report identifies `54-voice` holding the hand low at 31.8% for 34 frames. Scene 005's 35.9% drawing share, 4.77 s hold, 0.13 s longest stall, and 97.8% hand-on-screen values are report-only under decision 0045 and do not fail the scene. Scene 006's 3.23 s hold is also report-only. No other graded row fails.
+There is one quantitative graded failure: Scene 005 median hand height is **41.1%**, below the 43% lower bound. The report identifies `54-voice` holding the hand low at 31.8% for 34 frames. Scene 005's 35.9% drawing share, 4.77 s hold, 0.13 s longest stall, and 97.8% hand-on-screen values are report-only under decision 0045 and do not fail the scene. Scene 006's 3.23 s hold is also report-only. No other numeric graded row fails.
+
+The owner additionally reported a visual failure in Scene 004: the hand floats in the scene while it is not actively drawing. This is a manual visual failure, separate from the motion report's numeric gates; no numeric threshold is assigned to this observation.
 
 Scene 006 median hand height is 64.2%. Its uniquely matched approved reference height is 55.6%, so decision 0084 selects the inclusive 43.6%–67.6% band; Scene 006 passes that band. The approved finished video is otherwise a read-only comparison and sets no Pass or Fail result.
 
@@ -37,7 +39,7 @@ Scene 006 median hand height is 64.2%. Its uniquely matched approved reference h
 | 001 | 3.80 | 3.77 | 3.43 | 0.0% | 74.1% | 94.7% | 63.6% | Pass |
 | 002 | 3.43 | 3.47 | 1.30 | 0.0% | 94.7% | 80.8% | 59.9% | Pass |
 | 003 | 4.33 | 4.40 | 2.40 | 0.0% | 98.9% | 63.5% | 59.6% | Pass |
-| 004 | 15.27 | 4.93 | 8.03 | 0.0% | 99.8% | 50.0% | 60.6% | Pass |
+| 004 | 15.27 | 4.93 | 8.03 | 0.0% | 99.8% | 50.0% | 60.6% | Pass (quantitative); visual Fail |
 | 005 | 4.47 | 4.77 | 1.20 | 0.0% | 97.8% | 63.1% | 41.1% | **Fail** |
 | 006 | 2.97 | 3.23 | 1.37 | 0.0% | 98.8% | 72.3% | 64.2% | Pass (0084 band) |
 
