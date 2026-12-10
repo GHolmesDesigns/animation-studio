@@ -61,14 +61,16 @@ function fillScribble() {
 /**
  * @param {string} dir
  */
-function writeContourFillScene(dir) {
+function writeContourFillScene(dir, contourHeight = BAR.y1 - BAR.y0 + 1) {
+  const bar = { ...BAR, y1: BAR.y0 + contourHeight - 1 };
+  const barY = (bar.y0 + bar.y1 + 1) / 2;
   const pixels = new Uint8Array(W * H * 4);
   const put = (x, y, rgba) => {
     const i = (y * W + x) * 4;
     pixels.set(rgba, i);
   };
-  for (let y = BAR.y0; y <= BAR.y1; y += 1) {
-    for (let x = BAR.x0; x <= BAR.x1; x += 1) put(x, y, CONTOUR);
+  for (let y = bar.y0; y <= bar.y1; y += 1) {
+    for (let x = bar.x0; x <= bar.x1; x += 1) put(x, y, CONTOUR);
   }
   for (let y = BLOB.y0; y <= BLOB.y1; y += 1) {
     for (let x = BLOB.x0; x <= BLOB.x1; x += 1) put(x, y, SOLID);
@@ -90,7 +92,7 @@ function writeContourFillScene(dir) {
         type: 'polyline',
         pass: 'ink',
         colorRole: 'ink.primary',
-        points: [[BAR.x0, BAR_Y], [BAR.x1, BAR_Y]],
+        points: [[bar.x0, barY], [bar.x1, barY]],
       },
       {
         id: 'pth_fill',
@@ -108,9 +110,9 @@ function writeContourFillScene(dir) {
 /**
  * @returns {{ scene: import('./import-prepared-scene.js').Scene, timeline: import('./timeline.js').Timeline, rasters: ReturnType<typeof loadLayerRasters> }}
  */
-function openScene() {
+function openScene(contourHeight) {
   const dir = mkdtempSync(join(tmpdir(), 'contour-weight-'));
-  writeContourFillScene(dir);
+  writeContourFillScene(dir, contourHeight);
   const imported = importPreparedScene(dir);
   assert.equal(imported.ok, true);
   if (!imported.ok) throw new Error('fixture scene did not open');
@@ -118,6 +120,71 @@ function openScene() {
   const rasters = loadLayerRasters(imported.scene);
   return { scene: imported.scene, timeline, rasters };
 }
+
+test('a layer brush covers thin, typical, and thick contour locations throughout each reveal', () => {
+  for (const height of [5, 9, 17]) {
+    const { timeline, rasters } = openScene(height);
+    const raster = rasters.get('lyr_art');
+    const ink = timeline.strokes.find((stroke) => stroke.pathId === 'pth_contour');
+    const fill = timeline.strokes.find((stroke) => stroke.pathId === 'pth_fill');
+    assert.ok(raster && ink && fill);
+    assert.equal(contourRevealDiameterPx(raster, timeline.strokes), Math.max(6, height));
+
+    for (const progress of [0.2, 0.5, 0.8]) {
+      const ticks = Math.floor(ink.startTicks + (ink.endTicks - ink.startTicks) * progress);
+      const frame = Math.max(0, Math.ceil(ticks / timeline.ticksPerFrame));
+      assert.ok(frame < fill.startTicks / timeline.ticksPerFrame, 'the layer is still incomplete');
+      const x = Math.floor(BAR.x0 + (BAR.x1 - BAR.x0) * progress);
+      const bitmap = renderFrameToBitmap(timeline, frame, rasters);
+      const visibleRows = [];
+      for (let y = 0; y < H; y += 1) {
+        const pixel = at(bitmap, x, y);
+        if (!isPaper(pixel)) visibleRows.push(y);
+      }
+      assert.ok(visibleRows.length > 0, `height=${height}, progress=${progress}: contour is visible`);
+      assert.ok(visibleRows[0] >= BAR.y0 - 1 && visibleRows[0] <= BAR.y0 + 1,
+        `height=${height}, progress=${progress}: top edge at ${visibleRows[0]}`);
+      const bottom = visibleRows.at(-1);
+      assert.ok(bottom >= BAR.y0 + height - 2 && bottom <= BAR.y0 + height,
+        `height=${height}, progress=${progress}: bottom edge at ${bottom}`);
+      assert.ok(Math.abs(visibleRows.length - height) <= 1,
+        `height=${height}, progress=${progress}: measured ${visibleRows.length} pixels`);
+    }
+  }
+});
+
+test('the layer brush is sized to the widest contour, even when it is not first', () => {
+  const width = 80;
+  const height = 70;
+  const data = new Uint8Array(width * height * 4);
+  const bands = [
+    { y0: 4, rows: 5 },
+    { y0: 24, rows: 9 },
+    { y0: 44, rows: 17 },
+  ];
+  for (const band of bands) {
+    for (let y = band.y0; y < band.y0 + band.rows; y += 1) {
+      for (let x = 4; x < 75; x += 1) data[(y * width + x) * 4 + 3] = 255;
+    }
+  }
+  const raster = {
+    id: 'lyr_varied',
+    bounds: { x: 0, y: 0, width, height },
+    width,
+    height,
+    data,
+    revealBrushDiameterPx: 6,
+  };
+  const strokes = bands.map((band) => ({
+    layerId: 'lyr_varied',
+    pass: 'ink',
+    points: [[4.5, band.y0 + band.rows / 2], [74.5, band.y0 + band.rows / 2]],
+  }));
+  strokes.push({ layerId: 'lyr_varied', pass: 'fill', points: [[4, 10], [74, 10]] });
+  strokes.push({ layerId: 'lyr_other', pass: 'ink', points: [[4.5, 52], [74.5, 52]] });
+  assert.equal(measureContourWeightPx(raster, strokes), 17);
+  assert.equal(contourRevealDiameterPx(raster, strokes), 17);
+});
 
 test('a mid-draw frame reveals the contour at one width and does not paint the fill-sweep scribble', () => {
   const { timeline, rasters } = openScene();
