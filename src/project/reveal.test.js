@@ -7,14 +7,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   importPreparedScene, loadDefaultPen, loadLayerRasters, objectPathIds,
-  renderFrameToBitmap, TICKS_PER_FRAME,
+  renderFrameToBitmap, resolveTimeline, TICKS_PER_FRAME,
 } from '../scene/index.js';
 import {
   DEFAULT_REVEAL_DURATION_TICKS, PROJECT_FILE, PROJECT_SCHEMA_VERSION,
   ProjectSession, composeExportFrame, createProject, migrateProjectDocument,
   rawFrameSha256, remasterScene, setObjectReveal,
 } from './index.js';
-import { fadeCoverage, wipePixelVisible } from './reveal.js';
+import { fadeCoverage, withTimelineReveals, wipePixelVisible } from './reveal.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
@@ -22,6 +22,33 @@ const ARCHIVED_V1 = join(ROOT, 'fixtures', 'archived-projects', 'v1');
 const cleanup = (dir) => rmSync(dir, { recursive: true, force: true });
 
 const sha = (bitmap) => createHash('sha256').update(bitmap.data).digest('hex');
+
+test('only long waits for word-anchored drawing cues become hand-offscreen speech waits', () => {
+  const timeline = resolveTimeline(fixtureScene());
+  const first = timeline.strokes[0];
+  const delayTicks = 12 * TICKS_PER_FRAME;
+  const delayed = {
+    ...timeline,
+    strokes: timeline.strokes.map((stroke) => ({
+      ...stroke,
+      startTicks: stroke.startTicks + delayTicks,
+      endTicks: stroke.endTicks + delayTicks,
+    })),
+    durationTicks: timeline.durationTicks + delayTicks,
+    durationFrames: timeline.durationFrames + 12,
+  };
+  const drawCue = {
+    layerId: first.layerId,
+    cueTicks: delayTicks,
+    reveal: { mode: 'draw', direction: null, durationTicks: 15 * TICKS_PER_FRAME },
+    anchor: { wordIndex: 0 },
+  };
+  const anchored = withTimelineReveals(delayed, [drawCue]);
+  assert.deepEqual(anchored.speechWaits, [{ startTicks: 0, endTicks: first.startTicks + delayTicks }]);
+
+  const unanchored = withTimelineReveals(anchored, [{ ...drawCue, anchor: null }]);
+  assert.equal(unanchored.speechWaits, undefined);
+});
 
 /** @returns {import('../scene/import-prepared-scene.js').Scene} */
 function fixtureScene(id = 'scn_intro', name = 'Intro') {

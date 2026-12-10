@@ -103,6 +103,68 @@ test('between strokes the pen travels from one end to the next start and reveals
   }
 });
 
+test('long initial wait keeps the hand offscreen until the first stroke', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const base = resolveTimeline(imported.scene);
+  const pen = loadDefaultPen();
+  const startFrame = 663;
+  const waitFrames = startFrame - ticksToFrame(base.strokes[0].startTicks);
+  const delayed = {
+    ...base,
+    strokes: base.strokes.map((stroke) => ({
+      ...stroke,
+      startTicks: stroke.startTicks + waitFrames * base.ticksPerFrame,
+      endTicks: stroke.endTicks + waitFrames * base.ticksPerFrame,
+    })),
+    durationTicks: base.durationTicks + waitFrames * base.ticksPerFrame,
+    durationFrames: base.durationFrames + waitFrames,
+    speechWaits: [{ startTicks: 0, endTicks: base.strokes[0].startTicks + waitFrames * base.ticksPerFrame }],
+  };
+
+  assert.equal(penPlacement(delayed, 0, pen).visible, false);
+  for (let frame = 659; frame <= 662; frame += 1) {
+    assert.equal(penPlacement(delayed, frame, pen).visible, false, `frame ${frame} should stay offscreen`);
+  }
+  assert.equal(penPlacement(delayed, startFrame - 1, pen).visible, false);
+  assert.equal(penPlacement(delayed, startFrame, pen).visible, true);
+});
+
+test('long inter-stroke wait hides the hand until the next stroke and preserves nearby lifts', () => {
+  const imported = importPreparedScene(FIXTURE);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  const base = resolveTimeline(imported.scene);
+  const pen = loadDefaultPen();
+  const first = base.strokes[0];
+  const second = base.strokes[1];
+  const waitFrames = 12;
+  const delayedSecondStart = second.startTicks + waitFrames * base.ticksPerFrame;
+  const delayed = {
+    ...base,
+    strokes: base.strokes.map((stroke, i) => (i === 0 ? stroke : {
+      ...stroke,
+      startTicks: stroke.startTicks + waitFrames * base.ticksPerFrame,
+      endTicks: stroke.endTicks + waitFrames * base.ticksPerFrame,
+    })),
+    durationTicks: base.durationTicks + waitFrames * base.ticksPerFrame,
+    durationFrames: base.durationFrames + waitFrames,
+    speechWaits: [{ startTicks: first.endTicks, endTicks: delayedSecondStart }],
+  };
+  const endFrame = ticksToFrame(first.endTicks);
+  const nextFrame = ticksToFrame(delayedSecondStart);
+
+  assert.equal(penPlacement(delayed, endFrame, pen).visible, false);
+  assert.equal(penPlacement(delayed, nextFrame - 2, pen).visible, false);
+  assert.equal(penPlacement(delayed, nextFrame - 1, pen).visible, false);
+  assert.equal(penPlacement(delayed, nextFrame, pen).visible, true);
+
+  const ordinaryLift = penPlacement(base, ticksToFrame(second.startTicks) - 1, pen);
+  assert.equal(ordinaryLift.visible, true);
+  assert.equal(ordinaryLift.lifted, true);
+});
+
 test('pen composites above an opaque upper layer without baking into later frames', () => {
   const imported = importPreparedScene(FIXTURE);
   assert.equal(imported.ok, true);

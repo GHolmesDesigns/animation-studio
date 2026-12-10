@@ -64,6 +64,7 @@ export const PASS_PAINT_RANK = Object.freeze({ fill: 0, shading: 1, ink: 2 });
  *   strokes: ReadonlyArray<Stroke>,
  *   paintOrder: ReadonlyArray<number>,
  *   reveals?: ReadonlyArray<TimelineReveal>,
+ *   speechWaits?: ReadonlyArray<{ startTicks: number, endTicks: number }>,
  *   appears?: ReadonlyArray<{ layerId: string, ticks: number }>,
  *   composeHidden?: ReadonlyArray<string>,
  * }} Timeline
