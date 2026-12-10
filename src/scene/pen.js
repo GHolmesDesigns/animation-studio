@@ -115,6 +115,7 @@ export function penPlacement(timeline, frame, pen) {
 
   if (ticks < first.startTicks) {
     const gap = first.startTicks;
+    if (speechWaitAt(timeline, ticks)) return { visible: false };
     const windowStart = Math.max(0, first.startTicks - PEN_LIFT_TICKS);
     if (ticks < windowStart || gap === 0) return { visible: false };
     const start = strokePoint(first, 0);
@@ -134,6 +135,7 @@ export function penPlacement(timeline, frame, pen) {
     const from = strokePoint(a, a.lengthPx);
     const to = strokePoint(b, 0);
     const span = b.startTicks - a.endTicks;
+    if (speechWaitAt(timeline, ticks)) return { visible: false };
     const t = span === 0 ? 1 : (ticks - a.endTicks) / span;
     return {
       visible: true,
@@ -149,6 +151,17 @@ export function penPlacement(timeline, frame, pen) {
   if (ticks >= last.endTicks) return { visible: false };
 
   return { visible: false };
+}
+
+/**
+ * Whether this frame falls in a long wait for a word-anchored drawing.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {number} ticks
+ */
+function speechWaitAt(timeline, ticks) {
+  return (timeline.speechWaits ?? []).some((wait) => (
+    ticks >= wait.startTicks && ticks < wait.endTicks
+  ));
 }
 
 /**

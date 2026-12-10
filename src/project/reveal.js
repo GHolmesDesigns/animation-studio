@@ -169,18 +169,60 @@ function timelineAppearsFromCues(objectCues) {
 export function withTimelineReveals(timeline, objectCues) {
   const reveals = timelineRevealsFromCues(objectCues);
   const appears = timelineAppearsFromCues(objectCues);
+  const speechWaits = speechWaitsFromCues(timeline, objectCues);
+  const { speechWaits: _previousWaits, ...timelineWithoutPreviousWaits } = timeline;
+  const withWaits = speechWaits.length === 0
+    ? timelineWithoutPreviousWaits
+    : { ...timelineWithoutPreviousWaits, speechWaits };
   if (appears.length === 0) {
-    if (timeline.appears === undefined) {
-      return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({ ...timeline, reveals });
+    if (withWaits.appears === undefined) {
+      return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({ ...withWaits, reveals });
     }
-    const { appears: _drop, ...rest } = timeline;
+    const { appears: _drop, ...rest } = withWaits;
     return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({ ...rest, reveals });
   }
   return /** @type {T & { reveals: ReadonlyArray<TimelineReveal> }} */ ({
-    ...timeline,
+    ...withWaits,
     reveals,
     appears,
   });
+}
+
+/**
+ * Long gaps before the first stroke of a word-anchored drawing are speech waits.
+ * Unanchored sequencing gaps keep the ordinary pen travel behavior.
+ * @param {import('../scene/timeline.js').Timeline} timeline
+ * @param {ReadonlyArray<{
+ *   layerId: string,
+ *   cueTicks: number,
+ *   reveal?: ObjectReveal,
+ *   anchor?: { wordIndex: number } | null,
+ *   visibleFromTicks?: number | null,
+ * }>} objectCues
+ * @returns {Array<{ startTicks: number, endTicks: number }>}
+ */
+function speechWaitsFromCues(timeline, objectCues) {
+  const anchoredDrawLayers = new Set(objectCues
+    .filter((cue) => cue.reveal?.mode === 'draw'
+      && cue.anchor !== null
+      && cue.anchor !== undefined
+      && Number.isInteger(cue.anchor.wordIndex))
+    .map((cue) => cue.layerId));
+  if (anchoredDrawLayers.size === 0) return [];
+
+  const waits = [];
+  let previousEndTicks = 0;
+  const seenLayers = new Set();
+  for (const stroke of penStrokes(timeline)) {
+    if (anchoredDrawLayers.has(stroke.layerId) && !seenLayers.has(stroke.layerId)) {
+      if (stroke.startTicks - previousEndTicks > PEN_LIFT_TICKS) {
+        waits.push({ startTicks: previousEndTicks, endTicks: stroke.startTicks });
+      }
+      seenLayers.add(stroke.layerId);
+    }
+    previousEndTicks = stroke.endTicks;
+  }
+  return waits;
 }
 
 /**
