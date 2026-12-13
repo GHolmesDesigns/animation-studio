@@ -279,22 +279,36 @@ export const WHOLE_VIDEO_HAND_HEIGHT = Object.freeze({
 });
 
 /**
- * The margin around an approved scene's hand height, for the closing scene
- * (decision 0081) and a scene drawn below the floor (decision 0095).
+ * The margin taken from an approved scene's hand height: either side of it for
+ * the closing scene (decision 0081), below it only for another scene the
+ * approved cut draws under the floor (decision 0095).
  */
 export const APPROVED_HAND_HEIGHT_MARGIN = 0.12;
 
 /**
- * Inclusive hand-height band centered on a usable approved scene value.
+ * Inclusive hand-height band centered on a usable approved closing-scene value.
  * @param {number} referenceHeight
  * @returns {typeof WHOLE_VIDEO_HAND_HEIGHT | null}
  */
-export function approvedHandHeightGate(referenceHeight) {
+export function approvedClosingHandHeightGate(referenceHeight) {
   if (!Number.isFinite(referenceHeight)) return null;
   return Object.freeze({
     ...WHOLE_VIDEO_HAND_HEIGHT,
     min: Math.max(0, referenceHeight - APPROVED_HAND_HEIGHT_MARGIN),
     max: Math.min(1, referenceHeight + APPROVED_HAND_HEIGHT_MARGIN),
+  });
+}
+
+/**
+ * The whole-video band with its minimum lowered for a scene the approved cut
+ * draws below it (decision 0095). The maximum does not move.
+ * @param {number} referenceHeight
+ * @returns {typeof WHOLE_VIDEO_HAND_HEIGHT}
+ */
+export function lowApprovedHandHeightGate(referenceHeight) {
+  return Object.freeze({
+    ...WHOLE_VIDEO_HAND_HEIGHT,
+    min: Math.max(0, referenceHeight - APPROVED_HAND_HEIGHT_MARGIN),
   });
 }
 

@@ -115,7 +115,7 @@ const heightRowFor = (grading) => (height) => scoreSceneGates({
   handHeightReferenceRule: grading.referenceRule ?? undefined,
 }).find((row) => row.id === GATES.medianHandHeightShare.id);
 
-test('a scene the approved cut draws below the floor is graded against that scene ±12 points', () => {
+test('a scene the approved cut draws below the floor has its minimum lowered 12 points under that scene', () => {
   const grading = handHeightGradingForScene({
     wholeVideo: true,
     sceneIndex: 4,
@@ -124,21 +124,35 @@ test('a scene the approved cut draws below the floor is graded against that scen
   });
   assert.equal(grading.referenceHandHeight, REFERENCE_LOW_HEIGHT);
   assert.equal(grading.band.min, REFERENCE_LOW_HEIGHT - 0.12);
-  assert.equal(grading.band.max, REFERENCE_LOW_HEIGHT + 0.12);
+  assert.equal(grading.band.max, WHOLE_VIDEO_HAND_HEIGHT.max);
 
   const row = heightRowFor(grading);
   assert.equal(row(grading.band.min)?.result, 'pass');
+  assert.equal(row(grading.band.min - 0.000001)?.result, 'fail');
+  assert.equal(row(0.66)?.result, 'pass');
+  assert.equal(row(0.660001)?.result, 'fail');
   // Scene 005 with its approved layout, as C155 measured it.
   assert.equal(row(0.411111)?.result, 'pass');
-  assert.equal(row(grading.band.max)?.result, 'pass');
-  assert.equal(row(grading.band.min - 0.000001)?.result, 'fail');
-  // The band replaces 43–66%, so a much higher hand than the approved one fails.
-  assert.equal(row(grading.band.max + 0.000001)?.result, 'fail');
-  assert.equal(row(0.6)?.result, 'fail');
   assert.equal(
     row(0.411111)?.note,
-    'approved reference 33.6% is below the 43.0% floor; ±12 pp band 21.6%–45.6%',
+    'approved reference 33.6% is below the 43.0% floor; minimum lowered to 12 pp under it, band 21.6%–66.0%',
   );
+});
+
+test('a low approved scene never fails a hand height that 43–66% passes', () => {
+  // The accepted Brightwell cut: approved scene 002 reads 37.5%, the cut 51.8%.
+  const brightwell = handHeightGradingForScene({
+    wholeVideo: true, sceneIndex: 1, sceneCount: 8, referenceHandHeight: 0.375,
+  });
+  assert.equal(heightRowFor(brightwell)(0.518056)?.result, 'pass');
+  for (const reference of [0, 0.1, REFERENCE_LOW_HEIGHT, 0.429999]) {
+    const { band } = handHeightGradingForScene({
+      wholeVideo: true, sceneIndex: 1, sceneCount: 8, referenceHandHeight: reference,
+    });
+    assert.ok((band.min ?? 1) <= WHOLE_VIDEO_HAND_HEIGHT.min, `min for ${reference}`);
+    assert.ok((band.min ?? -1) >= 0, `bounded for ${reference}`);
+    assert.equal(band.max, WHOLE_VIDEO_HAND_HEIGHT.max);
+  }
 });
 
 test('only a reference below the floor moves a scene that is not the closing one', () => {
@@ -162,6 +176,8 @@ test('a closing scene below the floor keeps the closing-scene rule and its note'
     wholeVideo: true, sceneIndex: 5, sceneCount: 6, referenceHandHeight: REFERENCE_LOW_HEIGHT,
   });
   assert.equal(grading.band.min, REFERENCE_LOW_HEIGHT - 0.12);
+  assert.equal(grading.band.max, REFERENCE_LOW_HEIGHT + 0.12);
+  assert.equal(heightRowFor(grading)(0.6)?.result, 'fail');
   assert.equal(
     heightRowFor(grading)(0.4)?.note,
     'approved closing reference 33.6%; ±12 pp band 21.6%–45.6%',
@@ -223,7 +239,7 @@ test('a whole-video report grades only the low approved scene and the closing sc
   );
   const rows = report.scenes.map((scene) => scene.gates.find((g) => g.id === 'medianHandHeightShare'));
   assert.deepEqual(rows.map((row) => row.result), ['pass', 'fail', 'pass']);
-  assert.match(rows[0].note, /^approved reference 33\.\d% is below the 43\.0% floor; ±12 pp band 21\.\d%–45\.\d%$/);
+  assert.match(rows[0].note, /^approved reference 33\.\d% is below the 43\.0% floor; minimum lowered to 12 pp under it, band 21\.\d%–66\.0%$/);
   assert.doesNotMatch(rows[1].note ?? '', /approved/);
   assert.match(rows[2].note, /^approved closing reference 55\.\d%; ±12 pp band 43\.\d%–67\.\d%$/);
 });

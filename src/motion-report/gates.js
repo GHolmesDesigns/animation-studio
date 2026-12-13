@@ -170,10 +170,10 @@ export function scoreSceneGates(metrics) {
     /** @param {number} value */
     const formatPct = (value) => `${(value * 100).toFixed(1)}%`;
     const value = formatPct(/** @type {number} */ (metrics.handHeightReference));
-    const source = metrics.handHeightReferenceRule === 'below-floor'
-      ? `approved reference ${value} is below the ${formatPct(WHOLE_VIDEO_HAND_HEIGHT.min)} floor`
-      : `approved closing reference ${value}`;
-    heightGate.note = `${source}; ±12 pp band ${formatPct(heightBand.min ?? 0)}–${formatPct(heightBand.max ?? 1)}`;
+    const band = `${formatPct(heightBand.min ?? 0)}–${formatPct(heightBand.max ?? 1)}`;
+    heightGate.note = metrics.handHeightReferenceRule === 'below-floor'
+      ? `approved reference ${value} is below the ${formatPct(WHOLE_VIDEO_HAND_HEIGHT.min)} floor; minimum lowered to 12 pp under it, band ${band}`
+      : `approved closing reference ${value}; ±12 pp band ${band}`;
   }
   if (heightResult === 'fail') {
     const named = objectHoldingHand(
