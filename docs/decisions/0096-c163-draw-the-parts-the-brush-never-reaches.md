@@ -12,7 +12,7 @@ This amends decision [0063](0063-reveal-finished-contours-at-one-line-weight.md)
 
 ## Context
 
-A drawn layer's PNG is revealed under a brush that travels along contour paths. The C161 rerun (decision 0094) showed parts of letters staying blank until the layer finished, then appearing all at once. Its frame numbers were reproduced on a copy of the project.
+A drawn layer's PNG is revealed under a brush that travels along contour paths. The C161 rerun (decision [0094](0094-c161-flagship-explainer-studio-rerun.md)) showed parts of letters staying blank until the layer finished, then appearing all at once. Its frame numbers were reproduced on a copy of the project.
 
 The cause is not the brush width. Those parts have no path under them. The line-art proposer prunes short strokes as spurs or specks, so a "+", a "K", a colon, a "y" or a ray of a bulb can have no contour path at all, and some line ends run past their path. No brush width along the existing paths reaches them without also uncovering unrelated art early.
 
