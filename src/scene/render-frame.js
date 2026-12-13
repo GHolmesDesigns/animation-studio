@@ -16,16 +16,15 @@ import {
 import { contourRevealDiameterPx } from './contour-weight.js';
 import { FILL_SWEEP_BRUSH_DIAMETER_PX } from './fill-sweep.js';
 import {
-  applyMatrixAboutCentre,
   flippedLocal,
   hasAffineTransform,
   invertMatrix,
   isIdentityTransform,
-  mirrorPointAboutBounds,
   normalizeLayerTransform,
   sampleBilinearRgba,
   transformOpacityCoverage,
   transformedLayerBounds,
+  untransformPointAboutBounds,
 } from './layer-transform.js';
 import { compositePen, penPlacement } from './pen.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
@@ -376,7 +375,7 @@ function blitLayerRasterFaded(target, raster, pairs, coverage, topOpaque = null)
   const combined = coverage * opacity;
   if (combined <= 0) return;
   if (hasAffineTransform(transform)) {
-    resampleAffineToCanvas(target, raster, null, topOpaque, combined);
+    resampleAffineToCanvas(target, raster, topOpaque, combined);
     return;
   }
   if (!pairs || pairs.length === 0) return;
@@ -420,8 +419,7 @@ function blitLayerRasterWiped(target, raster, topOpaque, direction, elapsed, dur
         const cover = topOpaque[ty * width + tx];
         if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
         const [lx, ly] = canvasToLayerLocal(tx, ty, raster.bounds, transform, inverse);
-        const [sx, sy] = flippedLocalContinuous(lx, ly, bw, bh, transform);
-        const [r, g, b, srcA] = sampleBilinearRgba(src, bw, bh, sx, sy);
+        const [r, g, b, srcA] = sampleBilinearRgba(src, bw, bh, lx, ly);
         if (srcA === 0) continue;
         blendSample(dst, (ty * width + tx) * 4, r, g, b, (srcA / 255) * opacity);
       }
@@ -484,8 +482,8 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
 }
 
 /**
- * Map a canvas point back to continuous layer-local coordinates (inverse of
- * flip + stored matrix about the bounds centre). Arithmetic only.
+ * Map a canvas point back to continuous layer PNG coordinates (inverse of flip +
+ * stored matrix about the bounds centre). Arithmetic only.
  * @param {number} x
  * @param {number} y
  * @param {{ x: number, y: number, width: number, height: number }} bounds
@@ -494,8 +492,7 @@ function buildTopOpaqueStack(width, height, order, layerRasters) {
  * @returns {[number, number]}
  */
 function canvasToLayerLocal(x, y, bounds, transform, inverse) {
-  const [mx, my] = applyMatrixAboutCentre(x, y, bounds, inverse);
-  const [ux, uy] = mirrorPointAboutBounds(mx, my, bounds, transform);
+  const [ux, uy] = untransformPointAboutBounds(x, y, bounds, transform, inverse);
   return [ux - bounds.x, uy - bounds.y];
 }
 
@@ -525,40 +522,21 @@ function blendSample(dst, di, r, g, b, a) {
 }
 
 /**
- * Continuous flip of layer-local coordinates (matches discrete flippedLocal).
- * @param {number} lx
- * @param {number} ly
- * @param {number} width
- * @param {number} height
- * @param {import('./layer-transform.js').LayerTransform} transform
- * @returns {[number, number]}
- */
-function flippedLocalContinuous(lx, ly, width, height, transform) {
-  return [
-    transform.flipX ? (width - 1) - lx : lx,
-    transform.flipY ? (height - 1) - ly : ly,
-  ];
-}
-
-/**
  * Resample a layer onto the canvas through the stored matrix (and flip).
- * When `localRgba` is set it is already in unflipped layer-local space and is
- * sampled directly; otherwise the layer PNG is sampled with flip applied.
+ * canvasToLayerLocal undoes both, so the PNG is sampled there with no further flip.
  * @param {Target} target
  * @param {LayerRaster} raster
- * @param {Uint8Array | null} localRgba
  * @param {Uint8Array | null} topOpaque
  * @param {number} opacity
  * @param {((lx: number, ly: number) => number) | null} [coverageAt]
  */
-function resampleAffineToCanvas(target, raster, localRgba, topOpaque, opacity, coverageAt = null) {
+function resampleAffineToCanvas(target, raster, topOpaque, opacity, coverageAt = null) {
   if (opacity <= 0) return;
   const transform = normalizeLayerTransform(raster.transform);
   const inverse = invertMatrix(transform.matrix);
   if (!inverse) return;
   const { width, height, data: dst } = target;
   const { width: bw, height: bh, data: src } = raster;
-  const source = localRgba ?? src;
   const box = transformedLayerBounds(raster.bounds, transform);
   const x0 = Math.max(0, box.x);
   const y0 = Math.max(0, box.y);
@@ -575,10 +553,7 @@ function resampleAffineToCanvas(target, raster, localRgba, topOpaque, opacity, c
       const [lx, ly] = canvasToLayerLocal(tx, ty, raster.bounds, transform, inverse);
       const coverage = coverageAt ? coverageAt(lx, ly) : 1;
       if (coverage <= 0) continue;
-      const [sx, sy] = localRgba
-        ? [lx, ly]
-        : flippedLocalContinuous(lx, ly, bw, bh, transform);
-      const [r, g, b, srcA] = sampleBilinearRgba(source, bw, bh, sx, sy);
+      const [r, g, b, srcA] = sampleBilinearRgba(src, bw, bh, lx, ly);
       if (srcA === 0) continue;
       blendSample(dst, (ty * width + tx) * 4, r, g, b, (srcA / 255) * opacity * coverage);
     }
@@ -595,7 +570,7 @@ function blitLayerRasterVisible(target, raster, pairs, topOpaque = null) {
   const opacity = transformOpacityCoverage(transform);
   if (opacity <= 0) return;
   if (hasAffineTransform(transform)) {
-    resampleAffineToCanvas(target, raster, null, topOpaque, opacity);
+    resampleAffineToCanvas(target, raster, topOpaque, opacity);
     return;
   }
   if (!pairs || pairs.length === 0) return;
@@ -683,7 +658,8 @@ function unreachedPartsFor(timeline, raster, transform, diameter) {
       const tx = originX + x;
       const ty = originY + y;
       if (!affine && (tx < 0 || ty < 0 || tx >= timeline.canvas.width || ty >= timeline.canvas.height)) continue;
-      const [sx, sy] = flippedLocal(x, y, width, height, transform);
+      // A flipped layer's box is on the canvas; a scaled or rotated one is the PNG.
+      const [sx, sy] = affine ? [x, y] : flippedLocal(x, y, width, height, transform);
       if (data[(sy * width + sx) * 4 + 3] > 0) art[y * width + x] = 1;
     }
   }
@@ -691,21 +667,6 @@ function unreachedPartsFor(timeline, raster, transform, diameter) {
   for (const stroke of contour) {
     accumulateStrokeCoverageLocal(coverage, originX, originY, originX + width - 1, originY + height - 1, width, stroke.points, diameter);
   }
-  // The line weight is measured where the brush paints, so it still holds for a
-  // flipped or scaled layer.
-  const painted = new Uint8Array(width * height * 4);
-  for (let i = 0; i < art.length; i += 1) painted[i * 4 + 3] = art[i] * 255;
-  const lineWeight = contourRevealDiameterPx({
-    id: raster.id,
-    stackIndex: raster.stackIndex,
-    bounds: { x: originX, y: originY, width, height },
-    width,
-    height,
-    data: painted,
-    revealBrushDiameterPx: raster.revealBrushDiameterPx,
-    transform: raster.transform,
-  }, contour);
-
   const parts = unreachedParts({
     width,
     height,
@@ -715,7 +676,8 @@ function unreachedPartsFor(timeline, raster, transform, diameter) {
     coverage,
     // Contours left off the pen (decision 0067) still wait for the layer.
     strokes: contour.filter((s) => s.endTicks > s.startTicks),
-    lineWeight,
+    // The layer's line weight is the width of its brush.
+    lineWeight: diameter,
   });
   byTimeline.set(timeline, parts);
   return parts;
@@ -879,7 +841,6 @@ function revealAffineLayerUnderBrush(target, raster, transform, portions, reache
   resampleAffineToCanvas(
     target,
     raster,
-    null,
     topOpaque,
     opacity,
     (lx, ly) => {

@@ -300,6 +300,37 @@ export function transformPointsAboutBounds(points, bounds, transform) {
 }
 
 /**
+ * A canvas point back where it was before the layer's flip and matrix: the
+ * inverse of transformPointAboutBounds. The flip is undone here, so the layer
+ * PNG is read at this point as it is, without flipping again.
+ * @param {number} x
+ * @param {number} y
+ * @param {{ x: number, y: number, width: number, height: number }} bounds
+ * @param {LayerTransform} transform
+ * @param {TransformMatrix | null} inverse of the stored matrix; null when the
+ * layer is only flipped, so no matrix arithmetic touches the point
+ * @returns {[number, number]}
+ */
+export function untransformPointAboutBounds(x, y, bounds, transform, inverse) {
+  const [mx, my] = inverse === null ? [x, y] : applyMatrixAboutCentre(x, y, bounds, inverse);
+  return mirrorPointAboutBounds(mx, my, bounds, transform);
+}
+
+/**
+ * @param {ReadonlyArray<readonly [number, number]>} points canvas points
+ * @param {{ x: number, y: number, width: number, height: number }} bounds
+ * @param {LayerTransform} transform
+ * @returns {ReadonlyArray<readonly [number, number]>} the same array for a layer
+ * with no flip, scale or rotation
+ */
+export function untransformPointsAboutBounds(points, bounds, transform) {
+  const affine = hasAffineTransform(transform);
+  if (!affine && !transform.flipX && !transform.flipY) return points;
+  const inverse = affine ? invertMatrix(transform.matrix) : null;
+  return points.map((pt) => untransformPointAboutBounds(pt[0], pt[1], bounds, transform, inverse));
+}
+
+/**
  * Axis-aligned bounding box of the layer after flip + matrix about centre.
  * @param {{ x: number, y: number, width: number, height: number }} bounds
  * @param {LayerTransform} transform

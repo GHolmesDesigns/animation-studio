@@ -4,8 +4,11 @@
 // The pen follows ink and shading. The diameter is the layer's own line weight
 // when that weight is wider than the stored reveal brush, so a thick contour
 // is uncovered at its finished width instead of as a thin skeleton. Fill-pass
-// polylines are not part of the measurement. Pure: no I/O, no clock, no
-// randomness. Only +, -, *, / and sqrt.
+// polylines are not part of the measurement. The weight is measured in the
+// layer's own pixels, so a flip, scale or rotation does not change it. Pure: no
+// I/O, no clock, no randomness. Only +, -, *, / and sqrt.
+
+import { normalizeLayerTransform, untransformPointsAboutBounds } from './layer-transform.js';
 
 /** Evenly spaced samples kept per contour path. */
 const MAX_SAMPLES = 64;
@@ -112,17 +115,20 @@ function collectWidths(raster, points) {
 }
 
 /**
- * Widest sampled finished-contour width in pixels, or 0 when no contour sample
+ * Widest sampled finished-contour width in layer pixels, or 0 when no contour sample
  * hits the layer PNG. Each contour is sampled evenly so a thick contour later
  * in the layer cannot be hidden by the layer-wide brush. Fill strokes are ignored.
  * @param {import('./layer-rasters.js').LayerRaster} raster
  * @param {ReadonlyArray<{ layerId: string, pass: string, points: ReadonlyArray<readonly [number, number]> }>} strokes
+ * canvas points, already placed by the layer's transform
  */
 export function measureContourWeightPx(raster, strokes) {
+  const transform = normalizeLayerTransform(raster.transform);
   let widest = 0;
   for (const stroke of strokes) {
     if (stroke.layerId !== raster.id || stroke.pass === 'fill') continue;
-    for (const width of collectWidths(raster, stroke.points)) {
+    const points = untransformPointsAboutBounds(stroke.points, raster.bounds, transform);
+    for (const width of collectWidths(raster, points)) {
       if (width > widest) widest = width;
     }
   }
