@@ -2,11 +2,15 @@
 import {
   approvedClosingHandHeightGate,
   handHeightGate,
+  lowApprovedHandHeightGate,
+  WHOLE_VIDEO_HAND_HEIGHT,
 } from './targets.js';
 
 /**
- * Resolve the hand-height band for one production scene. The approved reference
- * can affect only the final scene of a whole-video report.
+ * Resolve the hand-height band for one production scene. In a whole-video
+ * report the uniquely matched approved scene sets the band of the final scene
+ * (decision 0084). For any other scene the approved cut itself draws below the
+ * 43% floor, it lowers that floor only (decision 0095).
  * @param {{
  *   wholeVideo: boolean,
  *   sceneIndex: number,
@@ -16,16 +20,22 @@ import {
  * @returns {{
  *   band: { id: string, label: string, card: string, unit: string, min?: number, max?: number },
  *   referenceHandHeight: number | null,
+ *   referenceRule: 'closing' | 'below-floor' | null,
  * }}
  */
 export function handHeightGradingForScene(input) {
-  const fallback = handHeightGate(input.wholeVideo);
+  const fallback = { band: handHeightGate(input.wholeVideo), referenceHandHeight: null, referenceRule: null };
+  if (!input.wholeVideo || !Number.isFinite(input.referenceHandHeight)) return fallback;
+  const referenceHandHeight = /** @type {number} */ (input.referenceHandHeight);
   const isClosingScene = input.sceneCount > 0 && input.sceneIndex === input.sceneCount - 1;
-  if (!input.wholeVideo || !isClosingScene || !Number.isFinite(input.referenceHandHeight)) {
-    return { band: fallback, referenceHandHeight: null };
+  if (isClosingScene) {
+    const band = approvedClosingHandHeightGate(referenceHandHeight);
+    return band ? { band, referenceHandHeight, referenceRule: 'closing' } : fallback;
   }
-  const band = approvedClosingHandHeightGate(/** @type {number} */ (input.referenceHandHeight));
-  return band
-    ? { band, referenceHandHeight: /** @type {number} */ (input.referenceHandHeight) }
-    : { band: fallback, referenceHandHeight: null };
+  if (referenceHandHeight >= WHOLE_VIDEO_HAND_HEIGHT.min) return fallback;
+  return {
+    band: lowApprovedHandHeightGate(referenceHandHeight),
+    referenceHandHeight,
+    referenceRule: 'below-floor',
+  };
 }
