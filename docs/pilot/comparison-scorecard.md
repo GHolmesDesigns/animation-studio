@@ -3008,3 +3008,24 @@ Card: [C161 - Rerun the Flagship Explainer after the speech-wait and line-thickn
 \* Report-only under decision 0045. Scene 004's stall and hand-on-screen values now read outside their Wave 3 gates because the hand is hidden during speech waits (decision 0093); they cannot fail the scene.
 
 The 1,724-frame export matches the narration at 30 fps. The two report runs are byte-identical; hashes, the visual review and the line-thickness findings are in decision 0094. The run folder is `Documents/Animation Studio/pilot-eval-c161/`, outside the repository. Owner-provided hands-on time: **not recorded**. No artwork, narration, video, or hand file was committed.
+
+## Wave 18 Flagship Explainer studio rerun (C164) — **Pass (2026-12-13)**
+
+Card: [C164 - Rerun the Flagship Explainer after the Scene 005 and lettering fixes](https://github.com/GHolmesDesigns/animation-studio/issues/347). Decision record: [0097](../decisions/0097-c164-flagship-explainer-studio-rerun.md). The run follows C162 and C163 and changes no thresholds or product behavior.
+
+**Result: Pass.** All six scenes and the whole-video check pass, and each final frame matches its approved still with no missing or extra ink. Scene 005's 42.2% hand height passes under decision 0095's lowered minimum, not the standard 43%.
+
+### Six-scene scorecard
+
+| Scene | Drawing share* | Hold (s)* | Stall (s)* | Hand on screen* | Speed p50 / p90 | Jumps >150 px, lift <2 frames | Median hand height | Final-frame SSIM | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 001 | 18.0% | 4.53 | 0.20 | 96.8% | 1187 / 1628 | 0 | 59.2% | 0.9995 | Pass |
+| 002 | 35.5% | 3.47 | 0.10 | 95.8% | 3610 / 5646 | 0 | 60.7% | 0.9990 | Pass |
+| 003 | 31.1% | 4.63 | 0.10 | 100.0% | 2498 / 5371 | 0 | 61.8% | 0.9996 | Pass |
+| 004 | 67.8% | 5.03 | 3.10 | 37.3% | 1542 / 4481 | 0 | 64.2% | 0.9993 | Pass |
+| 005 | 32.7% | 4.87 | 0.27 | 90.4% | 3159 / 5678 | 0 | 42.2% (0095 band) | 0.9996 | Pass |
+| 006 | 40.0% | 3.27 | 0.27 | 98.8% | 1785 / 5037 | 0 | 64.6% (0084 band) | 0.9990 | Pass |
+
+\* Report-only under decision 0045. Scene 001's drawing share and Scene 004's stall and hand on screen read outside their Wave 3 gates; they cannot fail a scene.
+
+The 1,724-frame export matches the narration at 30 fps. The two report runs are byte-identical; hashes and the visual review are in decision 0097. The run folder is `Documents/Animation Studio/pilot-eval-c164/`, outside the repository. Owner-provided hands-on time: **not recorded**. No artwork, narration, video, or hand file was committed.
