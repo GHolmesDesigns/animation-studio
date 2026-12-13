@@ -28,7 +28,7 @@ The approved Flagship cut draws Scene 005 with a median hand height of 33.6%, un
 
 ## Verification run
 
-C161's project was copied, without its renders, to `Documents/Animation Studio/pilot-eval-c162/`, outside the repository. `54-voice` went back to its imported position (bounds y=765, offsetY=0); its scene file is byte-identical to C155's. The studio's move also rebuilds that scene's stroke schedule without the approved pen lifts, so the run keeps C161's schedule: the project differs from C161's only in that layer's position and the scene file's hash. It was exported through the studio's export route with the `hand-right-marker` hand: 1,724 frames, 1920×1080, 30 fps.
+C161's project was copied, without its renders, to `Documents/Animation Studio/pilot-eval-c162/`, outside the repository. `54-voice` went back to its imported position (bounds y=765, offsetY=0); its scene file is byte-identical to C155's. The studio's move also re-times that scene's strokes (the schedule's 30 gaps, 939 ticks in all, became 95 gaps of 380 ticks), so the run keeps C161's schedule: the project differs from C161's only in that layer's position and the scene file's hash. It was exported through the studio's export route with the `hand-right-marker` hand: 1,724 frames, 1920×1080, 30 fps.
 
 | Check | Result |
 | --- | --- |
