@@ -1,5 +1,7 @@
 // @ts-check
-import { GATES, handHeightGate, scoreNumericGate } from './targets.js';
+import {
+  GATES, handHeightGate, scoreNumericGate, WHOLE_VIDEO_HAND_HEIGHT,
+} from './targets.js';
 
 /**
  * A scored row is `report-only` when its value is printed against its gate but
@@ -61,6 +63,7 @@ export const REPORT_ONLY_GATE_IDS = Object.freeze([
  *   wholeVideo?: boolean,
  *   handHeightBand?: { id: string, label: string, card: string, unit: string, min?: number, max?: number },
  *   handHeightReference?: number,
+ *   handHeightReferenceRule?: 'closing' | 'below-floor',
  * }} metrics
  * @returns {ScoredGate[]}
  */
@@ -166,7 +169,11 @@ export function scoreSceneGates(metrics) {
   if (Number.isFinite(metrics.handHeightReference)) {
     /** @param {number} value */
     const formatPct = (value) => `${(value * 100).toFixed(1)}%`;
-    heightGate.note = `approved closing reference ${formatPct(/** @type {number} */ (metrics.handHeightReference))}; ±12 pp band ${formatPct(heightBand.min ?? 0)}–${formatPct(heightBand.max ?? 1)}`;
+    const value = formatPct(/** @type {number} */ (metrics.handHeightReference));
+    const source = metrics.handHeightReferenceRule === 'below-floor'
+      ? `approved reference ${value} is below the ${formatPct(WHOLE_VIDEO_HAND_HEIGHT.min)} floor`
+      : `approved closing reference ${value}`;
+    heightGate.note = `${source}; ±12 pp band ${formatPct(heightBand.min ?? 0)}–${formatPct(heightBand.max ?? 1)}`;
   }
   if (heightResult === 'fail') {
     const named = objectHoldingHand(

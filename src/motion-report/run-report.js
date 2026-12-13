@@ -627,7 +627,10 @@ export async function runMotionReport(input) {
       handHeightBand: handHeightGrading.band,
       ...(handHeightGrading.referenceHandHeight === null
         ? {}
-        : { handHeightReference: handHeightGrading.referenceHandHeight }),
+        : {
+          handHeightReference: handHeightGrading.referenceHandHeight,
+          handHeightReferenceRule: handHeightGrading.referenceRule,
+        }),
     });
 
     const objectStarts = objectStartRowsByScene.get(scene.id) ?? null;
