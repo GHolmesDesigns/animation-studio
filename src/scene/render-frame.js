@@ -24,6 +24,7 @@ import {
   sampleBilinearRgba,
   transformOpacityCoverage,
   transformedLayerBounds,
+  strokesInLayerPixels,
   untransformPointAboutBounds,
 } from './layer-transform.js';
 import { compositePen, penPlacement } from './pen.js';
@@ -271,8 +272,8 @@ export function renderFrameToBitmap(timeline, frame, layerRasters = null, pen = 
 export function layerNotDrawnShare(timeline, raster, brushDiameterPx = raster.revealBrushDiameterPx) {
   const { width, height } = timeline.canvas;
   const coverage = new Float64Array(width * height);
-  for (const stroke of timeline.strokes) {
-    if (stroke.layerId !== raster.id) continue;
+  const own = timeline.strokes.filter((stroke) => stroke.layerId === raster.id);
+  for (const stroke of strokesInLayerPixels(own, raster)) {
     const diameter = stroke.pass === 'fill' ? FILL_SWEEP_BRUSH_DIAMETER_PX : brushDiameterPx;
     accumulateStrokeCoverage(coverage, width, height, stroke.points, diameter);
   }

@@ -6,6 +6,7 @@
 
 import { fillAreaClipMask, uncoveredMask } from '../scene/fill-sweep.js';
 import { DEFAULT_REVEAL_BRUSH_DIAMETER_PX } from '../scene/render-frame.js';
+import { strokesInLayerPixels } from '../scene/layer-transform.js';
 import { isNearWhiteHex, isNearWhiteRgb } from './draw-duration.js';
 
 /**
@@ -82,13 +83,15 @@ export function nearWhiteFillPathIds(strokes, canvas, raster) {
 
   const { width, height } = canvas;
   const canvasRgba = rasterToCanvasRgba(raster, width, height);
-  const inkPolylines = strokes
+  // The PNG is read in the layer's own pixels, so the paths are measured there.
+  const local = strokesInLayerPixels(strokes, raster);
+  const inkPolylines = local
     .filter((stroke) => stroke.pass === 'ink')
     .map((stroke) => stroke.points);
   const brush = raster.revealBrushDiameterPx ?? DEFAULT_REVEAL_BRUSH_DIAMETER_PX;
   const uncovered = uncoveredMask(canvasRgba, width, height, 4, inkPolylines, brush);
 
-  for (const stroke of fills) {
+  for (const stroke of local.filter((s) => s.pass === 'fill')) {
     const clip = fillAreaClipMask(uncovered, width, height, stroke.points);
     if (clipHasOpaquePixels(clip)) {
       if (clipIsNearWhite(canvasRgba, clip)) zero.add(stroke.pathId);

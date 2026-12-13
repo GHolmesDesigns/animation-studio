@@ -7,7 +7,7 @@
 // reopened scene uses the authored ticks with geometry from the stroke plan.
 
 import {
-  FPS, PASS_PAINT_RANK, TICKS_PER_FRAME, TICKS_PER_SECOND,
+  FPS, PASS_PAINT_RANK, TICKS_PER_FRAME, TICKS_PER_SECOND, transformStrokePoints,
 } from '../scene/timeline.js';
 
 /**
@@ -46,6 +46,7 @@ export function timelineFromAuthored(scene, authored) {
   const byPath = new Map(scene.paths.map((p) => [p.id, p]));
   const byAuthored = new Map(authored.strokes.map((s) => [s.pathId, s]));
   const stackIndex = new Map(scene.layers.map((l) => [l.id, l.stackIndex]));
+  const layersById = new Map(scene.layers.map((l) => [l.id, l]));
 
   for (const id of scene.drawOrder) {
     if (!byAuthored.has(id)) {
@@ -72,11 +73,13 @@ export function timelineFromAuthored(scene, authored) {
   for (const id of scene.drawOrder) {
     const path = /** @type {import('../scene/import-prepared-scene.js').ScenePath} */ (byPath.get(id));
     const timing = /** @type {import('./project-schema.js').AuthoredStrokeTiming} */ (byAuthored.get(id));
+    // Saved paths are in the layer's own pixels; the pen goes where the art is shown.
+    const points = transformStrokePoints(path.points, layersById.get(path.layerId));
     /** @type {number[]} */
     const cumulativePx = [0];
-    for (let i = 1; i < path.points.length; i += 1) {
-      const dx = path.points[i][0] - path.points[i - 1][0];
-      const dy = path.points[i][1] - path.points[i - 1][1];
+    for (let i = 1; i < points.length; i += 1) {
+      const dx = points[i][0] - points[i - 1][0];
+      const dy = points[i][1] - points[i - 1][1];
       cumulativePx.push(cumulativePx[i - 1] + Math.sqrt(dx * dx + dy * dy));
     }
     const lengthPx = cumulativePx[cumulativePx.length - 1];
@@ -90,7 +93,7 @@ export function timelineFromAuthored(scene, authored) {
       startTicks: timing.startTicks,
       endTicks: timing.endTicks,
       lengthPx,
-      points: path.points,
+      points,
       cumulativePx,
     });
   }
