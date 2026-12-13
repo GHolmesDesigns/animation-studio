@@ -29,6 +29,7 @@ import {
 } from './layer-transform.js';
 import { compositePen, penPlacement } from './pen.js';
 import { assertFrame, drawnLength, frameToTicks, strokePortion } from './timeline.js';
+import { unreachedParts } from './unreached-parts.js';
 
 /** Opaque white paper behind the strokes. */
 export const BACKGROUND = Object.freeze([255, 255, 255, 255]);
@@ -65,8 +66,10 @@ export function createTarget(width, height) {
  * (decision 0005). With layer rasters (decision 0015 / 0020 / 0063), completed
  * layers show their whole PNG. Incomplete layers reveal the PNG under one round
  * brush swept along the drawn portion of their contour paths (ink and shading)
- * at that layer's line weight. Fill-pass polylines are not painted while the
- * layer is incomplete, so a solid is not uncovered by a construction scribble.
+ * at that layer's line weight. A part of a line that brush never reaches appears
+ * when the pen is nearest to it (decision 0096). Fill-pass polylines are not
+ * painted while the layer is incomplete, so a solid is not uncovered by a
+ * construction scribble.
  * Lower-layer pixels are omitted wherever an upper layer is fully opaque in the
  * final still. When a pen sprite is supplied it composites last (decision 0021);
  * omitting it keeps bytes identical to the pre-pen engine.
@@ -636,11 +639,93 @@ function contourDiameterFor(timeline, raster) {
   return diameter;
 }
 
+/** @type {WeakMap<object, WeakMap<object, import('./unreached-parts.js').UnreachedParts>>} */
+const UNREACHED_PARTS = new WeakMap();
+
+/**
+ * The parts of `raster` the full contour brush never reaches, and when each
+ * appears (decision 0096), worked out once per layer and timeline. A scaled or
+ * rotated layer is measured in layer pixels, where its brush paints.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {LayerRaster} raster
+ * @param {import('./layer-transform.js').LayerTransform} transform
+ * @param {number} diameter
+ */
+function unreachedPartsFor(timeline, raster, transform, diameter) {
+  let byTimeline = UNREACHED_PARTS.get(raster);
+  if (!byTimeline) {
+    byTimeline = new WeakMap();
+    UNREACHED_PARTS.set(raster, byTimeline);
+  }
+  const cached = byTimeline.get(timeline);
+  if (cached !== undefined) return cached;
+
+  const affine = hasAffineTransform(transform);
+  const inverse = affine ? invertMatrix(transform.matrix) : null;
+  const originX = affine ? 0 : raster.bounds.x;
+  const originY = affine ? 0 : raster.bounds.y;
+  const { width, height, data } = raster;
+  const contour = timeline.strokes
+    .filter((s) => s.layerId === raster.id && s.pass !== 'fill')
+    .map((s) => ({
+      layerId: s.layerId,
+      pass: s.pass,
+      points: inverse === null
+        ? s.points
+        : s.points.map(([x, y]) => canvasToLayerLocal(x, y, raster.bounds, transform, inverse)),
+      startTicks: s.startTicks,
+      endTicks: s.endTicks,
+    }));
+
+  const art = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const tx = originX + x;
+      const ty = originY + y;
+      if (!affine && (tx < 0 || ty < 0 || tx >= timeline.canvas.width || ty >= timeline.canvas.height)) continue;
+      const [sx, sy] = flippedLocal(x, y, width, height, transform);
+      if (data[(sy * width + sx) * 4 + 3] > 0) art[y * width + x] = 1;
+    }
+  }
+  const coverage = new Float64Array(width * height);
+  for (const stroke of contour) {
+    accumulateStrokeCoverageLocal(coverage, originX, originY, originX + width - 1, originY + height - 1, width, stroke.points, diameter);
+  }
+  // The line weight is measured where the brush paints, so it still holds for a
+  // flipped or scaled layer.
+  const painted = new Uint8Array(width * height * 4);
+  for (let i = 0; i < art.length; i += 1) painted[i * 4 + 3] = art[i] * 255;
+  const lineWeight = contourRevealDiameterPx({
+    id: raster.id,
+    stackIndex: raster.stackIndex,
+    bounds: { x: originX, y: originY, width, height },
+    width,
+    height,
+    data: painted,
+    revealBrushDiameterPx: raster.revealBrushDiameterPx,
+    transform: raster.transform,
+  }, contour);
+
+  const parts = unreachedParts({
+    width,
+    height,
+    originX,
+    originY,
+    art,
+    coverage,
+    // Contours left off the pen (decision 0067) still wait for the layer.
+    strokes: contour.filter((s) => s.endTicks > s.startTicks),
+    lineWeight,
+  });
+  byTimeline.set(timeline, parts);
+  return parts;
+}
+
 /**
  * Reveal `raster` where the contour brush has swept along drawn ink and shading
- * of this layer, at one diameter for the layer (decision 0063). Fill-pass
- * polylines are not painted here; pixels they would have covered appear when
- * the layer completes.
+ * of this layer, at one diameter for the layer (decision 0063), and wherever
+ * the pen has passed a part that brush never reaches (decision 0096). Fill-pass
+ * polylines are not painted here; a solid appears when the layer completes.
  * @param {Target} target
  * @param {import('./timeline.js').Timeline} timeline
  * @param {string} layerId
@@ -665,8 +750,13 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
   }
   if (portions.length === 0) return;
 
+  const parts = unreachedPartsFor(timeline, raster, transform, inkDiameter);
+  let due = 0;
+  while (due < parts.ticks.length && parts.ticks[due] <= ticks) due += 1;
+  const reached = parts.pixels.subarray(0, due);
+
   if (hasAffineTransform(transform)) {
-    revealAffineLayerUnderBrush(target, raster, transform, portions, topOpaque, opacity);
+    revealAffineLayerUnderBrush(target, raster, transform, portions, reached, topOpaque, opacity);
     return;
   }
 
@@ -684,6 +774,15 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
       if (y > maxY) maxY = y;
     }
   }
+  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
+  for (const k of reached) {
+    const x = ox + (k % bw);
+    const y = oy + Math.floor(k / bw);
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
 
   const x0 = Math.max(0, Math.floor(minX - maxReach));
   const y0 = Math.max(0, Math.floor(minY - maxReach));
@@ -695,8 +794,11 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
   for (const portion of portions) {
     accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter);
   }
+  // A reached part pixel is canvas-clipped already, so it lies inside the box.
+  for (const k of reached) {
+    coverage[(oy + Math.floor(k / bw) - y0) * bwCover + (ox + (k % bw) - x0)] = 1;
+  }
 
-  const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
   const { data: src, stackIndex } = raster;
   const { data: dst } = target;
   const ix0 = Math.max(x0, ox);
@@ -727,10 +829,11 @@ function revealLayerUnderBrush(target, timeline, layerId, ticks, raster, topOpaq
  * @param {LayerRaster} raster
  * @param {import('./layer-transform.js').LayerTransform} transform
  * @param {Array<{ points: Array<[number, number]>, diameter: number }>} portions
+ * @param {Int32Array} reached layer pixels of the parts that have appeared
  * @param {Uint8Array} topOpaque
  * @param {number} opacity
  */
-function revealAffineLayerUnderBrush(target, raster, transform, portions, topOpaque, opacity) {
+function revealAffineLayerUnderBrush(target, raster, transform, portions, reached, topOpaque, opacity) {
   const inverse = invertMatrix(transform.matrix);
   if (!inverse) return;
   const { width: bw, height: bh } = raster;
@@ -754,6 +857,14 @@ function revealAffineLayerUnderBrush(target, raster, transform, portions, topOpa
     }
     localPortions.push({ points: localPoints, diameter: portion.diameter });
   }
+  for (const k of reached) {
+    const x = k % bw;
+    const y = Math.floor(k / bw);
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
   const x0 = Math.max(0, Math.floor(minX - maxReach));
   const y0 = Math.max(0, Math.floor(minY - maxReach));
   const x1 = Math.min(bw - 1, Math.ceil(maxX + maxReach));
@@ -764,6 +875,7 @@ function revealAffineLayerUnderBrush(target, raster, transform, portions, topOpa
   for (const portion of localPortions) {
     accumulateStrokeCoverageLocal(coverage, x0, y0, x1, y1, bwCover, portion.points, portion.diameter);
   }
+  for (const k of reached) coverage[(Math.floor(k / bw) - y0) * bwCover + ((k % bw) - x0)] = 1;
   resampleAffineToCanvas(
     target,
     raster,
