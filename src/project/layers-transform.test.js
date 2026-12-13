@@ -244,6 +244,45 @@ test('flipX final frame equals mirroring the unflipped final frame, and the pen 
   }
 });
 
+test('flip with scale reaches preview and export alike, saved and frozen', () => {
+  const src = mkdtempSync(join(tmpdir(), 'layer-flip-scale-src-'));
+  const dir = mkdtempSync(join(tmpdir(), 'layer-flip-scale-'));
+  try {
+    const opened = writeTransformHandoff(src);
+    assert.equal(opened.ok, true, JSON.stringify(opened.errors));
+    const scene = remasterScene(opened.scene, 'scn_fs', 'Flip and scale');
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_fs', 'Flip and scale', [{ scene, approval: approve(scene) }]).ok, true);
+    assert.equal(session.setLayerScaleRotate('scn_fs', 'lyr_mark', 2, 2, 0).ok, true);
+    const finalFrame = () => {
+      const current = session.project.scenes[0].scene;
+      const timeline = resolveTimeline(current);
+      return {
+        frame: timeline.durationFrames,
+        bitmap: renderFrameToBitmap(timeline, timeline.durationFrames, loadLayerRasters(current)),
+      };
+    };
+    const unflipped = finalFrame();
+
+    assert.equal(session.setLayerFlip('scn_fs', 'lyr_mark', true, false).ok, true);
+    const flipped = finalFrame();
+    assert.notEqual(rawFrameSha256(flipped.bitmap), rawFrameSha256(unflipped.bitmap));
+
+    const preview = openProjectPreview(session.project, 'scn_fs');
+    assert.equal(preview.ok, true);
+    preview.preview.seek(flipped.frame);
+    assert.equal(rawFrameSha256(preview.preview.render()), rawFrameSha256(flipped.bitmap));
+    assert.equal(session.save(dir).ok, true);
+    const frozen = session.freeze('flip-scale');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+    const exported = composeExportFrame(frozen.snapshot, flipped.frame);
+    assert.equal(rawFrameSha256(exported.source), rawFrameSha256(flipped.bitmap));
+  } finally {
+    cleanup(src);
+    cleanup(dir);
+  }
+});
+
 test('setLayerOpacity and setLayerFlip refuse locked layers and invalid values without writing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'layer-transform-refuse-'));
   try {
