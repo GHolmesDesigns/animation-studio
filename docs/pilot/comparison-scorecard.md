@@ -2987,3 +2987,24 @@ The fresh export was made from the copied C157 project. Immediately post-export 
 The external run folder is `C:\Users\garni\Documents\Animation Studio\pilot-eval-c158\`. Report folders `reports/final-run1/` and `reports/final-run2/` are byte-identical for `motion-report.json` (`18F6CE17532900E622210B1FF3C12CEE22C27A21409D8552AEF1A91A89981614`), `motion-report.md` (`87EFFAA7C19A56149A94C1491EAC3143486D8E91F2208ACD71C95F3DE19048F8`), `contact-sheet.png` (`21A0D9AF7F01F37ECB31985DF70D4A1098896744A3B2F1657A0E19B8EA4EE0EC`), `flagged-frames.png` (`225D33CCB4FC43D8D2BD039EC0605B3A9DEBD4BD2E87FCBC178F4EEB7D9B1379`), and `flagged-frames.json` (`A558AE580991FF29E23BC746513A6F28FE9F2650AC1F5C591312CAF62AD8D16F`). Only run stats differ: 301.297 s and 304.318 s computation time.
 
 C155's project (`05F34AA398E5BE5E6186F79B267B93B68F814AD205252CC88BE161B391A62F48`), export (`C454F2D33E1CBE2705D03235ED1B056D7F34E6ECE6A5A1E234D47A5535C339A1`), and final report (`0EFF1501DC587625E258E3F30680D071E64F2976638518D2EC0AB7976EA557BC`) remain unchanged. Owner-provided C158 hands-on time: **45 minutes**; report computation is separate. No artwork, narration, video, or hand file was committed.
+
+## Wave 18 Flagship Explainer studio rerun (C161) — **Fail (2026-12-13)**
+
+Card: [C161 - Rerun the Flagship Explainer after the speech-wait and line-thickness fixes](https://github.com/GHolmesDesigns/animation-studio/issues/340). Decision record: [0094](../decisions/0094-c161-flagship-explainer-studio-rerun.md). The run follows C159 and C160 and changes no thresholds or product behavior.
+
+**Result: Fail, both failures in Scene 005.** Its median hand height is 42.8%, under the 43% minimum (43.1% in C158), and its voice row is drawn over the music row because C157 moved that artwork up 120 px. Scene 004 passes the visual hand check. The whole-video check passes.
+
+### Six-scene scorecard
+
+| Scene | Drawing share* | Hold (s)* | Stall (s)* | Hand on screen* | Speed p50 / p90 | Jumps >150 px, lift <2 frames | Median hand height | Final-frame SSIM | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 001 | 31.7% | 3.77 | 0.37 | 74.1% | 1204 / 1656 | 0 | 63.7% | 0.9995 | Pass |
+| 002 | 35.5% | 3.47 | 0.10 | 95.8% | 3610 / 5641 | 0 | 60.7% | 0.9990 | Pass |
+| 003 | 31.1% | 4.63 | 0.10 | 100.0% | 2497 / 5362 | 0 | 61.8% | 0.9996 | Pass |
+| 004 | 68.1% | 4.97 | 2.97 | 37.6% | 1534 / 4416 | 0 | 63.9% | 0.9993 | Pass |
+| 005 | 35.1% | 4.67 | 0.33 | 91.0% | 3159 / 5692 | 0 | 42.8% | 0.9656 | **Fail** |
+| 006 | 40.0% | 3.27 | 0.27 | 98.8% | 1789 / 5036 | 0 | 64.6% (0084 band) | 0.9990 | Pass |
+
+\* Report-only under decision 0045. Scene 004's stall and hand-on-screen values now read outside their Wave 3 gates because the hand is hidden during speech waits (decision 0093); they cannot fail the scene.
+
+The 1,724-frame export matches the narration at 30 fps. The two report runs are byte-identical; hashes, the visual review and the line-thickness findings are in decision 0094. The run folder is `Documents/Animation Studio/pilot-eval-c161/`, outside the repository. Owner-provided hands-on time: **not recorded**. No artwork, narration, video, or hand file was committed.
