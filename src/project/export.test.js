@@ -157,6 +157,34 @@ function frozenFixtureCut() {
   return { dir, session, snapshot: frozen.snapshot, snapshotDir: join(dir, RENDERS_DIR, 'cut_cues') };
 }
 
+/** @param {number} durationTicks @param {number} frequency @param {number} amplitude */
+function toneWav(durationTicks, frequency, amplitude = 0.2) {
+  const wav = buildPcmWav({ durationTicks, sampleRate: 44100, channels: 2 });
+  const frames = (wav.length - 44) / 4;
+  for (let frame = 0; frame < frames; frame += 1) {
+    const value = Math.round(amplitude * 32767 * Math.sin((2 * Math.PI * frequency * frame) / 44100));
+    wav.writeInt16LE(value, 44 + frame * 4);
+    wav.writeInt16LE(value, 46 + frame * 4);
+  }
+  return wav;
+}
+
+/** @param {Buffer} pcm @param {number} startSec @param {number} endSec */
+function pcmRms(pcm, startSec, endSec) {
+  const first = Math.floor(startSec * 44100);
+  const last = Math.min(Math.floor(endSec * 44100), pcm.length / 4);
+  let sum = 0;
+  let count = 0;
+  for (let frame = first; frame < last; frame += 1) {
+    for (let channel = 0; channel < 2; channel += 1) {
+      const sample = pcm.readInt16LE((frame * 2 + channel) * 2) / 32768;
+      sum += sample * sample;
+      count += 1;
+    }
+  }
+  return Math.sqrt(sum / count);
+}
+
 test('ffmpeg and ffprobe are available for export tests', () => {
   assert.ok(FFMPEG, 'ffmpeg must be on PATH (or FFMPEG_PATH) for C009 export tests');
   assert.ok(FFPROBE, 'ffprobe must be on PATH (or FFPROBE_PATH) for C009 export tests');
@@ -253,6 +281,41 @@ test('exported MP4 plays with video and voiceover at 1920×1080 30 fps', async (
   } finally {
     cleanup(root);
   }
+});
+
+test('music loops through a longer video, matches its set level, and fades below -20 dB at the end', async () => {
+  const { root, session, projectDir } = frozenShortCut();
+  try {
+    session.setSceneHold('scn_b', 6 * 600);
+    const musicPath = join(root, 'five-second-tone.wav');
+    writeFileSync(musicPath, toneWav(5 * 600, 440));
+    assert.equal(session.importMusic(musicPath).ok, true);
+    assert.equal(session.setMusicGain(-18).ok, true);
+    assert.equal(session.save(projectDir).ok, true);
+    const frozen = session.freeze('cut_music');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+    if (!frozen.ok) return;
+    assert.equal(frozen.snapshot.document.music?.gainDb, -18);
+    const out = join(projectDir, RENDERS_DIR, 'cut_music', 'export.mp4');
+    const exported = await exportNarratedMp4(frozen.snapshot, out);
+    assert.equal(exported.ok, true, JSON.stringify(exported.errors));
+    if (!exported.ok) return;
+    const decoded = await runBinary(/** @type {string} */ (FFMPEG), [
+      '-v', 'error', '-i', out, '-map', '0:a:0', '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', '44100', '-ac', '2', 'pipe:1',
+    ]);
+    assert.equal(decoded.ok, true, JSON.stringify(decoded.errors));
+    if (!decoded.ok) return;
+    const originalRms = pcmRms(toneWav(600, 440), 0, 1);
+    const steadyRms = pcmRms(decoded.stdout, 1, 2);
+    const measuredGainDb = 20 * Math.log10(steadyRms / originalRms);
+    assert.ok(Math.abs(measuredGainDb - (-18)) <= 1, `expected -18 dB, measured ${measuredGainDb.toFixed(2)} dB`);
+    assert.ok(pcmRms(decoded.stdout, 4.95, 5.05) > steadyRms * 0.5, 'the five-second loop must have no audible gap');
+    const beforeFadeRms = pcmRms(decoded.stdout, 4.6, 4.7);
+    const last100msRms = pcmRms(decoded.stdout, exported.artifact.durationSec - 0.1, exported.artifact.durationSec);
+    assert.ok(last100msRms <= beforeFadeRms * 0.1, 'the final 100 ms must be at least 20 dB below the pre-fade level');
+    assert.ok(Math.abs(exported.artifact.durationSec - exportFrameCount(frozen.snapshot) / 30) <= 1 / 30,
+      'the music mix follows the video end within one frame');
+  } finally { cleanup(root); }
 });
 
 test('decoded cue samples meet the documented visual tolerance', async () => {

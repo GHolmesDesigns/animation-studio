@@ -105,6 +105,7 @@ import {
   setAnimateNarrationStatus,
   transcriptionNeedsWordsFile,
 } from './animate-narration.js';
+import { deleteAnimateMusic, postAnimateMusic, postAnimateMusicLevel, renderAnimateMusic } from './animate-music.js';
 import {
   postAnimateTimeToNarration,
   readScenePhrasesFromDom,
@@ -176,6 +177,8 @@ let composeLayerSaveInFlight = false;
 let composeSceneSaveInFlight = false;
 /** @type {boolean} */
 let narrationBusy = false;
+/** @type {boolean} */
+let musicBusy = false;
 /** @type {boolean} */
 let offerNarrationWordsFile = false;
 /** @type {boolean} */
@@ -268,6 +271,9 @@ const animateNarrationWavInput = /** @type {HTMLInputElement | null} */ (
 const animateNarrationWordsInput = /** @type {HTMLInputElement | null} */ (
   document.getElementById('animate-narration-words-input')
 );
+const animateMusicStatus = document.getElementById('animate-music-status');
+const animateMusicControls = document.getElementById('animate-music-controls');
+const animateMusicInput = /** @type {HTMLInputElement | null} */ (document.getElementById('animate-music-input'));
 const animateTimeToNarrationStatus = document.getElementById('animate-time-to-narration-status');
 const animateTimeToNarrationProgress = document.getElementById('animate-time-to-narration-progress');
 const animateTimeToNarrationControls = document.getElementById('animate-time-to-narration-controls');
@@ -285,6 +291,9 @@ const flaggedPathList = document.getElementById('flagged-path-list');
 const regionNote = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('region-note'));
 const reviewStatus = document.getElementById('review-status');
 const previewFrame = /** @type {HTMLImageElement} */ (document.getElementById('preview-frame'));
+const previewVoiceAudio = new Audio();
+const previewMusicAudio = new Audio();
+previewMusicAudio.loop = true;
 const scrub = /** @type {HTMLInputElement} */ (document.getElementById('scrub'));
 const frameReadout = document.getElementById('frame-readout');
 const exportStatus = document.getElementById('export-status');
@@ -460,6 +469,42 @@ function stopPlayback() {
     clearInterval(playTimer);
     playTimer = null;
   }
+  previewVoiceAudio.pause();
+  previewMusicAudio.pause();
+}
+
+/** Keep preview audio on the project frame clock; both tracks use project-relative frame zero. */
+function syncPreviewAudio(frame, shouldPlay) {
+  const projectId = currentProjectId;
+  const project = currentProjectSummary;
+  if (projectId === null || !project) return;
+  const seconds = frame / 30;
+  const voice = project.narration?.status === 'present';
+  const music = project.music?.status === 'present';
+  const voiceClip = project.mixPlan?.clips?.find((clip) => clip.track === 'voice');
+  const musicClip = project.mixPlan?.clips?.find((clip) => clip.track === 'music');
+  const voiceSrc = `/api/projects/${encodeURIComponent(projectId)}/narration/audio`;
+  const musicSrc = `/api/projects/${encodeURIComponent(projectId)}/music/audio`;
+  if (voice && previewVoiceAudio.src !== new URL(voiceSrc, location.href).href) previewVoiceAudio.src = voiceSrc;
+  if (music && previewMusicAudio.src !== new URL(musicSrc, location.href).href) previewMusicAudio.src = musicSrc;
+  if (voice) {
+    const voiceDuration = (voiceClip?.durationTicks ?? project.narration.durationTicks ?? 0) / 600;
+    const target = Math.min(seconds, Math.max(0, voiceDuration));
+    if (!shouldPlay || Math.abs(previewVoiceAudio.currentTime - target) > 0.35) previewVoiceAudio.currentTime = target;
+    if (shouldPlay && target < voiceDuration) void previewVoiceAudio.play().catch(() => {});
+    else previewVoiceAudio.pause();
+  } else previewVoiceAudio.pause();
+  if (music) {
+    const musicDuration = Math.max(1 / 30, (musicClip?.durationTicks ?? project.music.durationTicks ?? 0) / 600);
+    if (!shouldPlay || Math.abs(previewMusicAudio.currentTime - (seconds % musicDuration)) > 0.35) {
+      previewMusicAudio.currentTime = seconds % musicDuration;
+    }
+    const fadeTicks = musicClip?.fadeOutTicks ?? 900;
+    const fade = Math.max(0, Math.min(1, ((durationFrames / 30 - seconds) * 600) / fadeTicks));
+    previewMusicAudio.volume = Number(musicClip?.gain ?? 10 ** (Number(project.music.gainDb ?? -18) / 20)) * fade;
+    if (shouldPlay && frame < durationFrames) void previewMusicAudio.play().catch(() => {});
+    else previewMusicAudio.pause();
+  } else previewMusicAudio.pause();
 }
 
 /**
@@ -473,6 +518,7 @@ async function showFrame(frame) {
   currentFrame = clamped;
   scrub.value = String(clamped);
   setTimelinePlayhead(document, clamped);
+  syncPreviewAudio(clamped, playTimer !== null);
   if (frameReadout) frameReadout.textContent = `Frame ${clamped} of ${durationFrames - 1}`;
 
   if (previewAbort) previewAbort.abort();
@@ -602,6 +648,7 @@ function applyTimingView(view, options = {}) {
   renderObjects(view, selectedObjectSceneId);
   renderTimelinePanel(view);
   renderNarrationControls(currentProjectSummary ?? view);
+  renderMusicControls(currentProjectSummary ?? view);
   renderTimeToNarrationControls(currentProjectSummary ?? view);
   if (options.focusSceneId && options.focusField) {
     focusSceneTimingField(document, options.focusSceneId, options.focusField);
@@ -698,6 +745,65 @@ function renderNarrationControls(project) {
       animateNarrationWordsInput.click();
     },
   });
+}
+
+/** @param {Record<string, any> | null | undefined} project */
+function renderMusicControls(project) {
+  if (!animateMusicControls) return;
+  renderAnimateMusic(document, animateMusicControls, project, {
+    busy: musicBusy,
+    onPick: () => { if (!musicBusy && animateMusicInput) { animateMusicInput.value = ''; animateMusicInput.click(); } },
+    onRemove: () => { void onRemoveMusic(); },
+    onGain: (gainDb) => { void onSetMusicGain(gainDb); },
+  });
+}
+
+/** @param {Record<string, any>} project */
+function applyMusicProject(project) {
+  currentProjectSummary = project;
+  applyTimingView(sceneTimingView(project));
+  if (preflightList) renderPreflight(document, preflightList, withKnownHand(project));
+  noteStudioHistory();
+}
+
+async function onMusicChosen(file) {
+  if (currentProjectId === null || musicBusy) return;
+  const projectId = currentProjectId;
+  musicBusy = true;
+  if (animateMusicStatus) animateMusicStatus.textContent = 'Uploading music…';
+  renderMusicControls(currentProjectSummary);
+  try {
+    const result = await postAnimateMusic(fetch, projectId, file);
+    if (currentProjectId !== projectId) return;
+    if (!result.ok) { if (animateMusicStatus) animateMusicStatus.textContent = result.message; return; }
+    applyMusicProject(result.project);
+    if (animateMusicStatus) animateMusicStatus.textContent = 'Music track saved.';
+  } finally { musicBusy = false; renderMusicControls(currentProjectSummary); }
+}
+
+async function onRemoveMusic() {
+  if (currentProjectId === null || musicBusy) return;
+  const projectId = currentProjectId;
+  musicBusy = true; renderMusicControls(currentProjectSummary);
+  try {
+    const result = await deleteAnimateMusic(fetch, projectId);
+    if (!result.ok) { if (animateMusicStatus) animateMusicStatus.textContent = result.message; return; }
+    applyMusicProject(result.project);
+    if (animateMusicStatus) animateMusicStatus.textContent = 'Music removed.';
+  } finally { musicBusy = false; renderMusicControls(currentProjectSummary); }
+}
+
+async function onSetMusicGain(gainDb) {
+  if (currentProjectId === null || musicBusy) return;
+  const projectId = currentProjectId;
+  musicBusy = true;
+  try {
+    const result = await postAnimateMusicLevel(fetch, projectId, gainDb);
+    if (currentProjectId !== projectId) return;
+    if (!result.ok) { if (animateMusicStatus) animateMusicStatus.textContent = result.message; return; }
+    applyMusicProject(result.project);
+    if (animateMusicStatus) animateMusicStatus.textContent = `Music level set to ${gainDb} dB.`;
+  } finally { musicBusy = false; renderMusicControls(currentProjectSummary); }
 }
 
 /**
@@ -1823,11 +1929,14 @@ async function loadProject(projectId, options = {}) {
     currentProjectSummary = null;
     durationFrames = 0;
     narrationBusy = false;
+    musicBusy = false;
     offerNarrationWordsFile = false;
     timeToNarrationBusy = false;
     setAnimateNarrationStatus(animateNarrationStatus, '');
     setNarrationProgress('');
     if (animateNarrationControls) animateNarrationControls.replaceChildren();
+    if (animateMusicControls) animateMusicControls.replaceChildren();
+    if (animateMusicStatus) animateMusicStatus.textContent = '';
     setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
     setTimeToNarrationProgress('');
     if (animateTimeToNarrationControls) animateTimeToNarrationControls.replaceChildren();
@@ -2315,6 +2424,11 @@ animateNarrationWordsInput?.addEventListener('change', () => {
   void onNarrationWordsChosen(file);
 });
 
+animateMusicInput?.addEventListener('change', () => {
+  const file = animateMusicInput.files?.[0];
+  if (file) void onMusicChosen(file);
+});
+
 btnStepBack.addEventListener('click', () => {
   stopPlayback();
   void showFrame(currentFrame - 1);
@@ -2335,6 +2449,7 @@ btnPlay.addEventListener('click', () => {
   if (currentFrame >= durationFrames - 1) {
     currentFrame = 0;
   }
+  syncPreviewAudio(currentFrame, true);
   /** @type {boolean} */
   let advancing = false;
   playTimer = window.setInterval(() => {

@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import {
-  cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
@@ -19,6 +19,7 @@ import { applyCues, deriveObjectCues } from './cues.js';
 import { migrateProjectDocument } from './migrate.js';
 import {
   NARRATION_DIR, PROJECT_FILE, PROJECT_KIND, PROJECT_LIMITS, PROJECT_SCHEMA_VERSION,
+  MUSIC_DIR,
   RENDERS_DIR, SCENES_DIR, validateProjectDocument,
 } from './project-schema.js';
 import { withTimelineComposeHidden } from './layers.js';
@@ -54,6 +55,8 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  *   directory: string | null,
  *   narration: NarrationRef | null,
  *   narrationBytes: Buffer | null,
+ *   music: import('./project-schema.js').MusicRef | null,
+ *   musicBytes: Buffer | null,
  *   scenes: ReadonlyArray<ProjectScene>,
  * }} Project
  * @typedef {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }} LoadResult
@@ -140,6 +143,8 @@ export function createProject(id, name, entries, options = {}) {
       directory: null,
       narration: null,
       narrationBytes: null,
+      music: null,
+      musicBytes: null,
       scenes,
     }),
   };
@@ -236,6 +241,25 @@ export function saveProject(directory, project) {
       narration = { ...narration };
     }
 
+    let music = project.music;
+    if (music !== null) {
+      mkdirSync(join(root, MUSIC_DIR), { recursive: true });
+      const dest = join(root, ...music.file.split('/'));
+      const bytes = project.musicBytes ?? (existsSync(dest) ? readFileSync(dest) : null);
+      if (bytes === null && project.directory !== null) {
+        const fromPrev = join(project.directory, ...music.file.split('/'));
+        if (existsSync(fromPrev)) cpSync(fromPrev, dest);
+      } else if (bytes !== null) {
+        writeFileSync(dest, bytes);
+      }
+      if (!existsSync(dest)) return failed([{ code: 'music.missing', path: '/music/file', message: `Music file "${music.file}" could not be written.` }]);
+      const written = readFileSync(dest);
+      if (createHash('sha256').update(written).digest('hex') !== music.sha256) {
+        return failed([{ code: 'music.changed', path: '/music/sha256', message: 'Music bytes do not match the saved digest.' }]);
+      }
+      music = { ...music };
+    }
+
     /** @type {ProjectDocument} */
     const document = {
       schemaVersion: PROJECT_SCHEMA_VERSION,
@@ -246,6 +270,7 @@ export function saveProject(directory, project) {
       ticksPerSecond: 600,
       size: { width: project.size.width, height: project.size.height },
       narration,
+      music,
       scenes: sceneRefs,
     };
     const schemaErrors = validateProjectDocument(document);
@@ -255,6 +280,13 @@ export function saveProject(directory, project) {
     // Pretty-indent of the approved path copy pushes a filled Week 1 project
     // over the 4 MiB ceiling. Load still accepts a pretty-printed document.
     writeFileSync(join(root, PROJECT_FILE), `${JSON.stringify(document)}\n`, 'utf8');
+    if (music === null) rmSync(join(root, MUSIC_DIR), { recursive: true, force: true });
+    else {
+      const directory = join(root, MUSIC_DIR);
+      for (const name of readdirSync(directory)) {
+        if (name !== music.file.slice(`${MUSIC_DIR}/`.length)) rmSync(join(directory, name), { recursive: true, force: true });
+      }
+    }
   } catch (e) {
     return failed([{ code: 'project.unwritable', path: '', message: `Could not write the project: ${/** @type {Error} */ (e).message}` }]);
   }
@@ -435,6 +467,18 @@ export function loadProject(directory) {
     }
   }
 
+  /** @type {import('./project-schema.js').MusicRef | null} */
+  const music = document.music;
+  /** @type {Buffer | null} */
+  let musicBytes = null;
+  if (music !== null) {
+    const musicPath = join(root, ...music.file.split('/'));
+    if (!existsSync(musicPath)) return failed([{ code: 'music.missing', path: '/music/file', message: `Required music file "${music.file}" is missing.` }]);
+    musicBytes = readFileSync(musicPath);
+    if (musicBytes.byteLength > PROJECT_LIMITS.musicBytes) return failed([{ code: 'limit.exceeded', path: '/music', message: `Music is larger than ${PROJECT_LIMITS.musicBytes} bytes.` }]);
+    if (createHash('sha256').update(musicBytes).digest('hex') !== music.sha256) return failed([{ code: 'music.changed', path: '/music/sha256', message: 'Music file no longer matches the saved project (hash mismatch).' }]);
+  }
+
   return {
     ok: true,
     project: deepFreeze({
@@ -447,6 +491,8 @@ export function loadProject(directory) {
       directory: root,
       narration,
       narrationBytes,
+      music,
+      musicBytes,
       scenes,
     }),
   };

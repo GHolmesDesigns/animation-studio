@@ -17,6 +17,7 @@ import {
 import { ticksToFrame } from '../scene/timeline.js';
 import { commitStudioHistory, pruneStudioHistory, snapshotStudioTree } from './history.js';
 import { resolveProjectPath, studioError } from './paths.js';
+import { mixPlan } from '../scene/mix-plan.js';
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -83,6 +84,10 @@ export function studioProjectSummary(project, folderId) {
         sampleRate: summary.narration.sampleRate,
         words: narrationWords(project),
       },
+    music: summary.music === null
+      ? { status: /** @type {const} */ ('missing') }
+      : { status: /** @type {const} */ ('present'), ...summary.music },
+    mixPlan: mixPlan({ narration: project.narration, music: project.music }),
     narrationOverrun: summary.narrationOverrun,
     freeze: project.directory === null ? null : readFreezeState(project.directory),
     scenes: summary.scenes.map((scene) => {

@@ -41,6 +41,15 @@ export const SNAPSHOT_MIGRATIONS = Object.freeze({
       : doc.pen;
     return { ...doc, schemaVersion: 3, pen };
   },
+  /** Schema 4 pins an optional soundtrack and its input identity (decision 0103). */
+  4: (doc) => ({
+    ...doc,
+    schemaVersion: 4,
+    music: null,
+    inputIdentities: isObject(doc.inputIdentities)
+      ? { ...doc.inputIdentities, musicSha256: null }
+      : doc.inputIdentities,
+  }),
 });
 
 /**

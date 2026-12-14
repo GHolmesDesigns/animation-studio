@@ -31,7 +31,7 @@ export const HISTORY_KEEP_TICKS = 24 * 60 * 60 * TICKS_PER_SECOND;
 const BLOB_DIR = 'blobs';
 const LOG_FILE = 'log.json';
 const LOG_SCHEMA = 1;
-const TRACKED_DIRS = ['scenes', 'narration'];
+const TRACKED_DIRS = ['scenes', 'narration', 'music'];
 
 /**
  * @typedef {{ sha256: string, bytes: Buffer }} TrackedFile
@@ -65,7 +65,7 @@ export function studioNowTicks(value) {
  */
 function isTrackedPath(path) {
   if (path === 'project.json') return true;
-  if (!path.startsWith('scenes/') && !path.startsWith('narration/')) return false;
+  if (!path.startsWith('scenes/') && !path.startsWith('narration/') && !path.startsWith('music/')) return false;
   if (path.includes('..') || path.includes('\\') || path.includes('\0') || path.endsWith('/')) return false;
   return true;
 }
@@ -94,7 +94,7 @@ function hashTree(files) {
 }
 
 /**
- * Hash of the editable project files (project.json, scenes, narration).
+ * Hash of the editable project files (project.json, scenes, narration, music).
  * history/, renders/, and uploads/ are excluded.
  * @param {string} directory
  * @returns {string}

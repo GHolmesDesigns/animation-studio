@@ -32,6 +32,7 @@ import {
 } from './narration.js';
 import { postStudioTimeToNarration } from './time-to-narration.js';
 import { encodeStudioPreviewFrame } from './preview.js';
+import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
   decodePathSegment,
@@ -280,6 +281,7 @@ function sceneWriteLabel(request, summary) {
  *   env?: NodeJS.ProcessEnv,
  *   exportOptions?: ExportOptions,
  *   narrationUploadBytes?: number,
+ *   musicUploadBytes?: number,
  *   speech?: {
  *     env?: NodeJS.ProcessEnv,
  *     runFilter?: import('./narration.js').SpeechOptions['runFilter'],
@@ -297,6 +299,7 @@ export function createStudioServer(options = {}) {
   };
   const exportOptions = options.exportOptions ?? {};
   const narrationUploadBytes = options.narrationUploadBytes ?? NARRATION_UPLOAD_BYTES;
+  const musicUploadBytes = options.musicUploadBytes ?? 64 * 1024 * 1024;
   const speech = {
     env: options.speech?.env,
     runFilter: options.speech?.runFilter,
@@ -1149,6 +1152,63 @@ export function createStudioServer(options = {}) {
           speech,
           sendErrors,
         });
+        return;
+      }
+
+      const musicMatch = pathname.match(/^\/api\/projects\/([^/]+)\/music(?:\/(audio|level))?$/);
+      if (musicMatch) {
+        const decoded = decodePathSegment(musicMatch[1]);
+        if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
+        const projectId = decoded.value;
+        if (method === 'POST' && musicMatch[2] === undefined) {
+          await postStudioMusic(req, res, { projectsDir: config.projectsDir, projectId, uploadBytes: musicUploadBytes, nowTicks: studioTicks(), sendErrors, sendJson });
+          return;
+        }
+        if (method === 'DELETE' && musicMatch[2] === undefined) {
+          const removed = removeStudioMusic(config.projectsDir, projectId, { nowTicks: studioTicks() });
+          if (!removed.ok) sendErrors(res, 400, removed.errors);
+          else sendJson(res, 200, { ok: true, project: removed.summary });
+          return;
+        }
+        if (method === 'POST' && musicMatch[2] === 'level') {
+          let body;
+          try { body = await readJsonBody(req); } catch (error) {
+            const err = /** @type {Error & { code?: string }} */ (error);
+            sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]);
+            return;
+          }
+          const gainDb = body && typeof body === 'object' && !Array.isArray(body) ? body.gainDb : undefined;
+          if (typeof gainDb !== 'number') { sendErrors(res, 400, [studioError('body.invalid', '/gainDb', 'Body must contain a numeric gainDb.')]); return; }
+          const changed = setStudioMusicGain(config.projectsDir, projectId, gainDb, { nowTicks: studioTicks() });
+          if (!changed.ok) sendErrors(res, 400, changed.errors);
+          else sendJson(res, 200, { ok: true, project: changed.summary });
+          return;
+        }
+        if (method === 'GET' && musicMatch[2] === 'audio') {
+          const opened = openStudioProject(config.projectsDir, projectId);
+          if (!opened.ok || opened.project.music === null || opened.project.directory === null) {
+            sendErrors(res, 404, opened.ok ? [studioError('music.missing', '/music', 'This project has no music track.')] : opened.errors);
+            return;
+          }
+          const bytes = opened.project.musicBytes;
+          res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+          res.end(bytes);
+          return;
+        }
+      }
+
+      const narrationAudioMatch = pathname.match(/^\/api\/projects\/([^/]+)\/narration\/audio$/);
+      if (method === 'GET' && narrationAudioMatch) {
+        const decoded = decodePathSegment(narrationAudioMatch[1]);
+        if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
+        const opened = openStudioProject(config.projectsDir, decoded.value);
+        if (!opened.ok || opened.project.narration === null || opened.project.narrationBytes === null) {
+          sendErrors(res, 404, opened.ok ? [studioError('narration.missing', '/narration', 'This project has no narration.')] : opened.errors);
+          return;
+        }
+        const bytes = opened.project.narrationBytes;
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+        res.end(bytes);
         return;
       }
 

@@ -1,6 +1,7 @@
 // @ts-check
 export {
   PROJECT_SCHEMA_VERSION, PROJECT_FILE, PROJECT_KIND, SCENES_DIR, RENDERS_DIR, NARRATION_DIR,
+  MUSIC_DIR, MUSIC_GAIN_MIN_DB, MUSIC_GAIN_MAX_DB, DEFAULT_MUSIC_GAIN_DB,
   PROJECT_LIMITS, validateProjectDocument, isSafeRelativeDirectory,
 } from './project-schema.js';
 export { migrateProjectDocument, MIGRATIONS } from './migrate.js';
@@ -17,6 +18,7 @@ export {
   isNonPenReveal, cloneObjectCue, withTimelineReveals, penSuppressedAt,
 } from './reveal.js';
 export { importNarration } from './narration.js';
+export { importMusic, setMusicGain, removeMusic } from './music.js';
 export { importNarrationWords, secondsToTicks } from './narration-words.js';
 export { withoutObjectAnchors } from './object-anchor.js';
 export { ProjectPreview, openProjectPreview } from './preview.js';
@@ -33,7 +35,7 @@ export {
 export { ProjectSession, PROJECT_EMPTY_MESSAGE, summarizeProject } from './session.js';
 export {
   SNAPSHOT_SCHEMA_VERSION, SNAPSHOT_FILE, SNAPSHOT_KIND, SNAPSHOT_FONTS_DIR,
-  SNAPSHOT_SCENES_DIR, SNAPSHOT_NARRATION_DIR, SNAPSHOT_PEN_DIR, SNAPSHOT_LIMITS,
+  SNAPSHOT_SCENES_DIR, SNAPSHOT_NARRATION_DIR, SNAPSHOT_MUSIC_DIR, SNAPSHOT_PEN_DIR, SNAPSHOT_LIMITS,
   DEFAULT_EXPORT_SETTINGS, validateSnapshotDocument, isSafeSnapshotPath,
 } from './snapshot-schema.js';
 export {

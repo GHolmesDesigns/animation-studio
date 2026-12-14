@@ -78,6 +78,7 @@ export function narrationPreflightState(project) {
  */
 export function preflightItems(project) {
   const narration = narrationPreflightState(project);
+  const music = project?.music?.status === 'present' ? project.music : null;
   const hand = project?.hand;
   const handItem = hand?.status === 'set'
     ? { id: 'hand', label: 'Hand', state: /** @type {const} */ ('present'), detail: `In use: ${hand.id}` }
@@ -95,6 +96,12 @@ export function preflightItems(project) {
       label: 'Narration',
       state: narration,
       detail: narration === 'present' ? 'Present' : 'Missing',
+    },
+    {
+      id: 'music',
+      label: 'Music',
+      state: music ? 'present' : 'missing',
+      detail: music ? `${music.file.split('/').pop() ?? 'Music track'} · ${music.gainDb} dB` : 'Missing',
     },
     handItem,
     {

@@ -148,6 +148,12 @@ export const MIGRATIONS = Object.freeze({
     schemaVersion: 9,
     size: { ...DEFAULT_FRAME_SIZE },
   }),
+  /** Schema 10 adds one optional music track under narration (decision 0103). */
+  10: (doc) => ({
+    ...doc,
+    schemaVersion: 10,
+    music: null,
+  }),
 });
 
 /**

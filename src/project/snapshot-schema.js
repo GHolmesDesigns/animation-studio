@@ -8,12 +8,13 @@ import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const SNAPSHOT_SCHEMA_VERSION = 3;
+export const SNAPSHOT_SCHEMA_VERSION = 4;
 export const SNAPSHOT_FILE = 'snapshot.json';
 export const SNAPSHOT_KIND = 'animation-studio-render-snapshot';
 export const SNAPSHOT_FONTS_DIR = 'fonts';
 export const SNAPSHOT_SCENES_DIR = 'scenes';
 export const SNAPSHOT_NARRATION_DIR = 'narration';
+export const SNAPSHOT_MUSIC_DIR = 'music';
 export const SNAPSHOT_PEN_DIR = 'pen';
 
 export const SNAPSHOT_LIMITS = Object.freeze({
@@ -78,6 +79,7 @@ const TICKS_PER_FRAME = 20;
  *     objectCuesSha256: string,
  *   }>,
  *   narrationSha256: string | null,
+ *   musicSha256: string | null,
  *   fontsSha256: string,
  *   penSha256: string | null,
  *   engine: EngineIdentity,
@@ -108,6 +110,7 @@ const TICKS_PER_FRAME = 20;
  *   pen: PenPin | null,
  *   export: ExportSettings,
  *   narration: NarrationRef | null,
+ *   music: import('./project-schema.js').MusicRef | null,
  *   scenes: ReadonlyArray<SnapshotSceneRef>,
  *   inputIdentities: InputIdentities,
  * }} SnapshotDocument
@@ -179,6 +182,7 @@ export function validateSnapshotDocument(document) {
   validateFonts(document.fonts, fail);
   validatePen(document.pen, fail);
   validateNarration(document.narration, fail);
+  validateMusic(document.music, fail);
 
   if (!Array.isArray(document.scenes) || document.scenes.length === 0) {
     fail('field.missing', '/scenes', 'At least one scene is required.');
@@ -234,6 +238,23 @@ export function validateSnapshotDocument(document) {
   }
 
   return errors;
+}
+
+/** @param {unknown} music @param {(code: string, path: string, message: string) => void} fail */
+function validateMusic(music, fail) {
+  if (music === null) return;
+  if (!isObject(music)) return fail('field.invalid', '/music', 'music must be null or an object.');
+  if (typeof music.file !== 'string' || !isSafeSnapshotPath(music.file)
+    || !music.file.startsWith(`${SNAPSHOT_MUSIC_DIR}/`) || !music.file.toLowerCase().endsWith('.wav')) {
+    fail('music.invalid', '/music/file', `music.file must be a relative .wav path under "${SNAPSHOT_MUSIC_DIR}/".`);
+  }
+  if (typeof music.sha256 !== 'string' || !SHA256.test(music.sha256)) fail('music.invalid', '/music/sha256', 'music.sha256 must be a lowercase SHA-256 digest.');
+  if (!Number.isInteger(music.gainDb) || /** @type {number} */ (music.gainDb) < -40 || /** @type {number} */ (music.gainDb) > 0) {
+    fail('music.invalid', '/music/gainDb', 'Music gain must be from -40 to 0 dB.');
+  }
+  for (const key of ['durationTicks', 'durationSamples', 'sampleRate', 'channels', 'bitsPerSample']) {
+    if (!Number.isInteger(music[key]) || /** @type {number} */ (music[key]) <= 0) fail('music.invalid', `/music/${key}`, `${key} must be a positive integer.`);
+  }
 }
 
 /**
@@ -524,6 +545,10 @@ function validateInputIdentities(identities, fail) {
   if (identities.narrationSha256 !== null
     && (typeof identities.narrationSha256 !== 'string' || !SHA256.test(identities.narrationSha256))) {
     fail('field.invalid', '/inputIdentities/narrationSha256', 'narrationSha256 must be null or a SHA-256 digest.');
+  }
+  if (identities.musicSha256 !== null
+    && (typeof identities.musicSha256 !== 'string' || !SHA256.test(identities.musicSha256))) {
+    fail('field.invalid', '/inputIdentities/musicSha256', 'musicSha256 must be null or a SHA-256 digest.');
   }
   if (typeof identities.fontsSha256 !== 'string' || !SHA256.test(identities.fontsSha256)) {
     fail('field.invalid', '/inputIdentities/fontsSha256', 'fontsSha256 must be a lowercase SHA-256 hex digest.');

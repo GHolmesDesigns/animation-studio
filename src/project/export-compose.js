@@ -143,7 +143,7 @@ export function exportFrameCount(snapshot) {
  * @param {Pick<RenderSnapshot, 'document'>} snapshot
  */
 export function snapshotMixPlan(snapshot) {
-  return mixPlan({ narration: snapshot.document.narration });
+  return mixPlan({ narration: snapshot.document.narration, music: snapshot.document.music });
 }
 
 /**
