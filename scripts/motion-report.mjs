@@ -26,10 +26,12 @@
 // beside the scene results. The seven checks (it starts at frame 0, it runs as
 // long as the project's narration to within one frame, every project scene is
 // in the starts and every scene in the starts is in the project, every scene
-// has its still, every final frame is at SSIM 0.95 or more, and every final
-// frame has its still's ink, with at most 100 pixels missing or extra at
-// 1920×1080 and ink within 4 px counted as the same, C167) change none of the
-// scene rows. It also grades every object tied to a narration word, in
+// has a matching-size still, every final frame is at SSIM 0.95 or more, and
+// every final frame has its still's ink, with at most 100 pixels missing or
+// extra at native size and ink within 4 px counted as the same, C167 and
+// decision 0102) change none of the scene rows. Only 16:9 and 5:4 receive an
+// overall grade; other sizes are reported as not graded. It also grades every
+// object tied to a narration word, in
 // every scene, against that word's start (decision 0041, 15 frames). A drawing
 // that waited for the pen is listed and not graded (decision 0045). An object
 // with no word reads "not tied to a word". The excerpt's approved-start table
@@ -96,7 +98,10 @@ if (!result.ok) {
 console.log(`Wrote motion report to ${result.reportPath}`);
 const report = /** @type {any} */ (result.json);
 if (report.wholeVideo) {
-  console.log(`Whole video: ${report.wholeVideo.result === 'pass' ? 'Pass' : 'Fail'}`);
+  const result = report.wholeVideo.result === 'pass'
+    ? 'Pass'
+    : report.wholeVideo.result === 'not-graded' ? 'Not graded' : 'Fail';
+  console.log(`Whole video: ${result}`);
   for (const check of report.wholeVideo.checks) if (check.result !== 'pass') console.log(`  ${check.message}`);
 }
 if (report.reference) {

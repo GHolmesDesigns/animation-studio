@@ -210,6 +210,8 @@ export async function runMotionReport(input) {
   const stills = new Map();
   /** Scenes a whole-video run found no still for; it lists them instead of refusing. @type {string[]} */
   const missingStills = [];
+  /** 5:4 approved stills that do not match the video's exact size. @type {Array<{ id: string, width: number, height: number }>} */
+  const wrongSizeStills = [];
   for (const scene of windows.scenes) {
     const still = resolveStill(input.stillsDir, scene.id, scene.stillFile);
     if (!still.ok && input.wholeVideo && still.errors[0]?.code === 'still.missing') {
@@ -228,6 +230,10 @@ export async function runMotionReport(input) {
         ? png.data
         : rgbFromRgba(png.data, png.width, png.height);
       stills.set(scene.id, { width: png.width, height: png.height, rgb });
+      if (probed.width * 4 === probed.height * 5
+        && (png.width !== probed.width || png.height !== probed.height)) {
+        wrongSizeStills.push({ id: scene.id, width: png.width, height: png.height });
+      }
     } catch (e) {
       return {
         ok: false,
@@ -237,6 +243,16 @@ export async function runMotionReport(input) {
         }],
       };
     }
+  }
+  if (!input.wholeVideo && wrongSizeStills.length > 0) {
+    const wrong = wrongSizeStills[0];
+    return {
+      ok: false,
+      errors: [{
+        code: 'still.size-mismatch',
+        message: `Approved still for scene "${wrong.id}" is ${wrong.width}×${wrong.height}; the video is ${probed.width}×${probed.height}. The still was not resized.`,
+      }],
+    };
   }
 
   /** Optional project timeline metrics keyed by scene id. */
@@ -539,6 +555,8 @@ export async function runMotionReport(input) {
   const sceneReports = [];
   /** Final-frame ink against the still, on a whole-video run only (C167). @type {Map<string, { missing: number, extra: number }>} */
   const finalInk = new Map();
+  const frameSizeGraded = (probed.width * 9 === probed.height * 16)
+    || (probed.width * 4 === probed.height * 5);
 
   for (let sceneIndex = 0; sceneIndex < windows.scenes.length; sceneIndex += 1) {
     const scene = windows.scenes[sceneIndex];
@@ -554,7 +572,9 @@ export async function runMotionReport(input) {
 
     let finalSsim = null;
     const still = stills.get(scene.id) ?? null;
-    if (input.wholeVideo && still && bucket.lastRgb) {
+    const stillSizeMatches = still
+      && !wrongSizeStills.some((wrong) => wrong.id === scene.id);
+    if (input.wholeVideo && frameSizeGraded && stillSizeMatches && bucket.lastRgb) {
       finalInk.set(scene.id, finalInkDiff(
         bucket.lastRgb,
         probed.width,
@@ -562,9 +582,10 @@ export async function runMotionReport(input) {
         still.rgb,
         still.width,
         still.height,
+        { width: probed.width, height: probed.height },
       ));
     }
-    if (still && bucket.lastRgb) {
+    if (frameSizeGraded && stillSizeMatches && bucket.lastRgb) {
       finalSsim = frameStillSsim(
         bucket.lastRgb,
         probed.width,
@@ -572,7 +593,7 @@ export async function runMotionReport(input) {
         still.rgb,
         still.width,
         still.height,
-        { width: 1920, height: 1080 },
+        { width: probed.width, height: probed.height },
       );
     }
 
@@ -700,6 +721,7 @@ export async function runMotionReport(input) {
       handOnScreenShare: video.handOnScreenShare,
       speedSource,
       handByObject,
+      ...(!frameSizeGraded ? { gradeStatus: 'not-graded' } : {}),
       ...anchoredAdditions,
     });
   }
@@ -712,11 +734,14 @@ export async function runMotionReport(input) {
       projectSceneIds,
       narrationDurationTicks,
       missingStills,
+      wrongSizeStills,
       finalSsim: new Map(sceneReports.map((s) => [
         /** @type {any} */ (s).id,
         /** @type {any} */ (s).video.finalSsim,
       ])),
       finalInk,
+      videoWidth: probed.width,
+      videoHeight: probed.height,
     })
     : null;
 
@@ -797,6 +822,12 @@ export async function runMotionReport(input) {
   const json = {
     schemaVersion: 1,
     fps: FPS,
+    ...(!frameSizeGraded ? {
+      gradeStatus: {
+        result: 'not-graded',
+        reason: `The ${probed.width}×${probed.height} video size is not graded. No Pass is assigned.`,
+      },
+    } : {}),
     video: {
       path: basename(videoPath),
       width: probed.width,
@@ -819,6 +850,7 @@ export async function runMotionReport(input) {
       timeline: s.timeline,
       gates: s.gates,
       handByObject: s.handByObject,
+      ...(s.gradeStatus ? { gradeStatus: s.gradeStatus } : {}),
       measureWindow: /** @type {any} */ (s).measureWindow,
       objectStarts: /** @type {any} */ (s).objectStarts,
       // Only a scene with a word-anchored object carries these (decision 0045).
@@ -841,6 +873,9 @@ export async function runMotionReport(input) {
 
   const markdown = formatMarkdown({
     videoPath: basename(videoPath),
+    ...(!frameSizeGraded ? {
+      gradeStatus: `Frame size ${probed.width}×${probed.height} is not graded. No Pass is assigned.`,
+    } : {}),
     blankRuns: reportedBlanks,
     scenes: sceneReports.map((s) => ({
       id: s.id,

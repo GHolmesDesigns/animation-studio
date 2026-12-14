@@ -12,9 +12,9 @@ import {
 
 /**
  * @typedef {{
- *   id: 'starts-at-zero' | 'duration' | 'scenes-in-starts' | 'scenes-in-project' | 'stills' | 'final-frames' | 'final-ink',
+ *   id: 'starts-at-zero' | 'duration' | 'scenes-in-starts' | 'scenes-in-project' | 'stills' | 'final-frames' | 'final-ink' | 'frame-size',
  *   label: string,
- *   result: 'pass' | 'fail',
+ *   result: 'pass' | 'fail' | 'not-graded',
  *   message: string,
  *   scenes?: string[],
  *   detail?: Record<string, unknown>,
@@ -41,14 +41,18 @@ const list = (ids) => ids.join(', ');
  *   projectSceneIds: ReadonlyArray<string>,
  *   narrationDurationTicks: number | null,
  *   missingStills: ReadonlyArray<string>,
+ *   wrongSizeStills?: ReadonlyArray<{ id: string, width: number, height: number }>,
  *   finalSsim: ReadonlyMap<string, number | null>,
  *   finalInk: ReadonlyMap<string, { missing: number, extra: number }>,
+ *   videoWidth?: number,
+ *   videoHeight?: number,
  * }} args
- * @returns {{ result: 'pass' | 'fail', checks: WholeVideoCheck[] }}
+ * @returns {{ result: 'pass' | 'fail' | 'not-graded', checks: WholeVideoCheck[] }}
  */
 export function wholeVideoChecks(args) {
   /** @type {WholeVideoCheck[]} */
   const checks = [];
+  const wrongSizeStills = args.wrongSizeStills ?? [];
   const first = Math.min(...args.scenes.map((s) => s.startFrame));
   checks.push({
     id: 'starts-at-zero',
@@ -62,7 +66,7 @@ export function wholeVideoChecks(args) {
     checks.push({
       id: 'duration',
       label: 'The video runs as long as the narration',
-      result: 'fail',
+      result: 'not-graded',
       message: 'The project has no narration to compare the video with.',
       detail: { videoFrames: args.videoFrames, narrationFrames: null, toleranceFrames: WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES },
     });
@@ -106,16 +110,22 @@ export function wholeVideoChecks(args) {
   checks.push({
     id: 'stills',
     label: 'Every scene has its still',
-    result: args.missingStills.length === 0 ? 'pass' : 'fail',
-    message: args.missingStills.length === 0
+    result: args.missingStills.length === 0 && wrongSizeStills.length === 0 ? 'pass' : 'fail',
+    message: args.missingStills.length === 0 && wrongSizeStills.length === 0
       ? 'Every scene has its still.'
-      : `No still for: ${list([...args.missingStills])}.`,
-    scenes: [...args.missingStills],
+      : [
+        ...(args.missingStills.length > 0 ? [`No still for: ${list([...args.missingStills])}.`] : []),
+        ...(wrongSizeStills.length > 0 ? [
+          `Still size must match the ${args.videoWidth}×${args.videoHeight} video: ${wrongSizeStills
+            .map((s) => `${s.id} (${s.width}×${s.height})`).join(', ')}.`,
+        ] : []),
+      ].join(' '),
+    scenes: [...args.missingStills, ...wrongSizeStills.map((s) => s.id)],
   });
 
   const gate = /** @type {number} */ (GATES.finalSsim.min);
   const below = args.scenes
-    .filter((s) => !args.missingStills.includes(s.id))
+    .filter((s) => !args.missingStills.includes(s.id) && !wrongSizeStills.some((bad) => bad.id === s.id))
     .filter((s) => { const v = args.finalSsim.get(s.id); return v === null || v === undefined || v < gate; })
     .map((s) => s.id);
   checks.push({
@@ -129,7 +139,7 @@ export function wholeVideoChecks(args) {
   });
 
   const ink = args.scenes
-    .filter((s) => !args.missingStills.includes(s.id))
+    .filter((s) => !args.missingStills.includes(s.id) && !wrongSizeStills.some((bad) => bad.id === s.id))
     .map((s) => ({ id: s.id, ...(args.finalInk.get(s.id) ?? { missing: null, extra: null }) }));
   const wrong = ink.filter((s) => s.missing === null
     || s.missing > FINAL_INK_MAX_PIXELS || s.extra > FINAL_INK_MAX_PIXELS);
@@ -144,5 +154,19 @@ export function wholeVideoChecks(args) {
     detail: { tolerancePx: FINAL_INK_TOLERANCE_PX, maxPixels: FINAL_INK_MAX_PIXELS, scenes: ink },
   });
 
+  // Grade the supported formats by aspect ratio so small synthetic fixtures
+  // exercise the same policy as their production-size counterparts.
+  const supportedSize = args.videoWidth === undefined || args.videoHeight === undefined
+    || (args.videoWidth * 9 === args.videoHeight * 16)
+    || (args.videoWidth * 4 === args.videoHeight * 5);
+  if (!supportedSize) {
+    checks.push({
+      id: 'frame-size',
+      label: 'The video frame size is graded',
+      result: 'fail',
+      message: `The ${args.videoWidth}×${args.videoHeight} video size is not graded. No Pass is assigned.`,
+    });
+    return { result: 'not-graded', checks };
+  }
   return { result: checks.every((c) => c.result === 'pass') ? 'pass' : 'fail', checks };
 }

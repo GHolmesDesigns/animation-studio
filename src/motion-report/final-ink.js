@@ -7,18 +7,20 @@ import { dilateChebyshev } from './skin.js';
 import { rgbToLuma, scaleRgbNearest } from './ssim.js';
 import { FINAL_INK_LUMA_MAX, FINAL_INK_TOLERANCE_PX } from './targets.js';
 
-/** Both pictures are compared at the SSIM check's size. */
-const WIDTH = 1920;
-const HEIGHT = 1080;
-
 /**
- * 1 where the picture, scaled to 1920×1080, has ink.
+ * 1 where the picture, scaled to the comparison size, has ink.
  * @param {Uint8Array | Buffer} rgb
  * @param {number} width
  * @param {number} height
+ * @param {number} comparisonWidth
+ * @param {number} comparisonHeight
  */
-function inkMask(rgb, width, height) {
-  const luma = rgbToLuma(scaleRgbNearest(rgb, width, height, WIDTH, HEIGHT), WIDTH, HEIGHT);
+function inkMask(rgb, width, height, comparisonWidth, comparisonHeight) {
+  const luma = rgbToLuma(
+    scaleRgbNearest(rgb, width, height, comparisonWidth, comparisonHeight),
+    comparisonWidth,
+    comparisonHeight,
+  );
   const mask = new Uint8Array(luma.length);
   for (let i = 0; i < luma.length; i += 1) mask[i] = luma[i] < FINAL_INK_LUMA_MAX ? 1 : 0;
   return mask;
@@ -33,13 +35,16 @@ function inkMask(rgb, width, height) {
  * @param {Uint8Array | Buffer} stillRgb
  * @param {number} stillW
  * @param {number} stillH
+ * @param {{ width?: number, height?: number }} [size]
  * @returns {{ missing: number, extra: number }}
  */
-export function finalInkDiff(frameRgb, frameW, frameH, stillRgb, stillW, stillH) {
-  const frame = inkMask(frameRgb, frameW, frameH);
-  const still = inkMask(stillRgb, stillW, stillH);
-  const nearFrame = dilateChebyshev(frame, WIDTH, HEIGHT, FINAL_INK_TOLERANCE_PX);
-  const nearStill = dilateChebyshev(still, WIDTH, HEIGHT, FINAL_INK_TOLERANCE_PX);
+export function finalInkDiff(frameRgb, frameW, frameH, stillRgb, stillW, stillH, size = {}) {
+  const width = size.width ?? 1920;
+  const height = size.height ?? 1080;
+  const frame = inkMask(frameRgb, frameW, frameH, width, height);
+  const still = inkMask(stillRgb, stillW, stillH, width, height);
+  const nearFrame = dilateChebyshev(frame, width, height, FINAL_INK_TOLERANCE_PX);
+  const nearStill = dilateChebyshev(still, width, height, FINAL_INK_TOLERANCE_PX);
   let missing = 0;
   let extra = 0;
   for (let i = 0; i < frame.length; i += 1) {

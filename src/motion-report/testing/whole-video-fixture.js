@@ -192,16 +192,21 @@ export function writeSceneStarts(path, ids) {
  * "scn_<id>"),
  * each cued one segment after the last, and a silent narration of
  * `narrationFrames` frames.
- * @param {{ dir: string, fixtureScene: string, sceneIds: ReadonlyArray<string>, narrationFrames: number }} args
+ * @param {{ dir: string, fixtureScene: string, sceneIds: ReadonlyArray<string>, narrationFrames: number, size?: { width: number, height: number } }} args
  * @returns {string} the project folder
  */
-export function saveWholeVideoProject({ dir, fixtureScene, sceneIds, narrationFrames }) {
+export function saveWholeVideoProject({ dir, fixtureScene, sceneIds, narrationFrames, size }) {
   mkdirSync(dir, { recursive: true });
   const imported = importPreparedScene(fixtureScene);
   if (!imported.ok) throw new Error(JSON.stringify(imported.errors));
   const session = new ProjectSession();
   // Project scene ids start with a letter; the report pairs "scn_001" with "001".
-  const created = session.create('prj_whole_video', 'Whole video', sceneIds.map((id) => ({ scene: remasterScene(imported.scene, `scn_${id}`, `Scene ${id}`) })));
+  const created = session.create(
+    'prj_whole_video',
+    'Whole video',
+    sceneIds.map((id) => ({ scene: remasterScene(imported.scene, `scn_${id}`, `Scene ${id}`) })),
+    size ? { size } : {},
+  );
   if (!created.ok) throw new Error(JSON.stringify(created.errors));
   const wav = join(dir, 'voice.wav');
   writeFileSync(wav, buildPcmWav({ durationTicks: narrationFrames * TICKS_PER_FRAME, sampleRate: 44100, channels: 1 }));

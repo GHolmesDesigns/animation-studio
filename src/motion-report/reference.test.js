@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -11,6 +13,7 @@ import {
   BOXES, buildSceneCut, drawFrames, encodeCut, encodeFrames, holdFrames, H, HOLD_FRAMES, pictureRgb,
   solidRgb, W, WIPE_FRAMES, wipeFrames, DRAW_FRAMES, SEGMENT_FRAMES,
 } from './testing/whole-video-fixture.js';
+import { resolveBinary } from '../project/export-ffmpeg.js';
 
 // C069: --reference puts an approved cut beside the video. It is read only:
 // it never sets a result. The production here is a three-scene cut (scenes
@@ -70,6 +73,47 @@ test('the reference finds its blank runs, matches each segment to its still, pri
   assert.match(section, /## Approved-cut reference\n\nReference: `approved\.mp4`, 240 frames\. It is read only and sets no result/);
   assert.match(section, /\| 002 \| 120 \| 60 \| -60 \|  \|/);
   assert.match(section, /\| 002 \| reference \(segment 1\) \|/);
+});
+
+test('a 5:4 approved-video reference matches at native size and remains read-only', async (t) => {
+  const dir = temp(t);
+  const cut = buildSceneCut({ dir, scenes: SCENES });
+  const width = 1350;
+  const height = 1080;
+  const ffmpeg = resolveBinary('ffmpeg');
+  assert.ok(ffmpeg, 'ffmpeg is required for the 5:4 reference fixture');
+  const videoPath = join(dir, 'approved-5x4.mp4');
+  const scaledVideo = spawnSync(ffmpeg, [
+    '-y', '-v', 'error', '-i', cut.videoPath, '-vf', `scale=${width}:${height}:flags=neighbor`,
+    '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', videoPath,
+  ], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(scaledVideo.status, 0, scaledVideo.stderr);
+  const stillsDir = join(dir, 'stills-5x4');
+  mkdirSync(stillsDir);
+  for (const scene of SCENES) {
+    const scaledStill = spawnSync(ffmpeg, [
+      '-y', '-v', 'error', '-i', join(cut.stillsDir, `${scene.id}.png`),
+      '-vf', `scale=${width}:${height}:flags=neighbor`, join(stillsDir, `${scene.id}.png`),
+    ], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+    assert.equal(scaledStill.status, 0, scaledStill.stderr);
+  }
+  const before = createHash('sha256').update(readFileSync(videoPath)).digest('hex');
+  const report = await runMotionReport({
+    videoPath,
+    scenesPath: cut.scenesPath,
+    stillsDir,
+    outDir: join(dir, 'report'),
+    referencePath: videoPath,
+  });
+  assert.equal(report.ok, true, JSON.stringify(report.ok ? null : report.errors));
+  if (!report.ok) return;
+  assert.deepEqual([report.json.reference.width, report.json.reference.height], [width, height]);
+  assert.deepEqual(
+    report.json.reference.segments.map((segment) => [segment.match, segment.reason]),
+    [['001', 'matched'], ['002', 'matched'], ['003', 'matched']],
+  );
+  const after = createHash('sha256').update(readFileSync(videoPath)).digest('hex');
+  assert.equal(after, before, 'the approved reference must not be modified');
 });
 
 test('a segment that matches no still, and a still that two segments match, are listed, not guessed', async (t) => {
