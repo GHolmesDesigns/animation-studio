@@ -223,6 +223,12 @@ body {
   margin: 0 0 var(--space-1);
 }
 
+/* The longest frame size label has to be readable when the list is closed. */
+#new-project-size {
+  box-sizing: border-box;
+  width: 100%;
+}
+
 .new-project-actions {
   display: flex;
   flex-wrap: wrap;
