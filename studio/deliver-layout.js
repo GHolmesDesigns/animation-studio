@@ -33,11 +33,30 @@
  * @typedef {{ onOpenFolder?: (folder: string) => void }} ExportResultActions
  */
 
-/** Pilot output matrix. Language stays English. Only MP4 1080p30 is today. */
+/** Every export is 30 frames a second. */
+export const EXPORT_FPS = 30;
+
+/** An OutputRow resolution that is shown as the open project's size and frame rate. */
+export const PROJECT_RESOLUTION = 'project';
+
+/**
+ * The open project's size and frame rate, for example "1350×1080, 30 fps".
+ * Before a project is open there is no size to name.
+ * @param {{ width?: unknown, height?: unknown } | null | undefined} size
+ */
+export function outputResolutionText(size) {
+  const width = Number(size?.width);
+  const height = Number(size?.height);
+  return width > 0 && height > 0
+    ? `${width}×${height}, ${EXPORT_FPS} fps`
+    : `Project size, ${EXPORT_FPS} fps`;
+}
+
+/** Pilot output matrix. Language stays English. Only MP4 at the project's size is today. */
 export const OUTPUT_ROWS = /** @type {readonly OutputRow[]} */ ([
-  { format: 'MP4', resolution: '1080p30', language: 'English', state: 'today' },
+  { format: 'MP4', resolution: PROJECT_RESOLUTION, language: 'English', state: 'today' },
   { format: 'MP4', resolution: '4K', language: 'English', state: 'later' },
-  { format: 'Other', resolution: '1080p30', language: 'English', state: 'later' },
+  { format: 'Other', resolution: PROJECT_RESOLUTION, language: 'English', state: 'later' },
   { format: 'MP4', resolution: 'Multi-aspect', language: 'English', state: 'later' },
 ]);
 
@@ -52,8 +71,8 @@ export function narrationPreflightState(project) {
 }
 
 /**
- * Preflight lines the pilot can already know. 1080p30 is ready because
- * that is the only output this page encodes. 4K and multi-aspect are Later.
+ * Preflight lines the pilot can already know. The project's own size is ready
+ * because that is what this page encodes. 4K and multi-aspect are Later.
  * @param {Record<string, any> | null | undefined} project
  * @returns {PreflightItem[]}
  */
@@ -79,8 +98,8 @@ export function preflightItems(project) {
     },
     handItem,
     {
-      id: 'frame-1080p30',
-      label: '1080p30 frame',
+      id: 'frame-project',
+      label: `${outputResolutionText(project?.size)} frame`,
       state: 'ready',
       detail: 'Ready',
     },
@@ -125,18 +144,20 @@ export function renderPreflight(doc, list, project) {
 
 /**
  * Fill the output table. The passed export control is placed only on the
- * MP4 1080p30 row. Later rows are text and get no control.
+ * MP4 row at the project's size. Later rows are text and get no control.
  * @param {DeliverDom} doc
  * @param {{ replaceChildren: (...nodes: any[]) => void }} tbody
  * @param {any} [exportControl]
+ * @param {{ width?: unknown, height?: unknown } | null} [size] the open project's size
  */
-export function renderOutputMatrix(doc, tbody, exportControl) {
+export function renderOutputMatrix(doc, tbody, exportControl, size) {
   const rows = OUTPUT_ROWS.map((row) => {
     const tr = doc.createElement('tr');
     tr.setAttribute('data-format', row.format);
     tr.setAttribute('data-resolution', row.resolution);
     tr.setAttribute('data-state', row.state);
-    for (const text of [row.format, row.resolution, row.language]) {
+    const resolution = row.resolution === PROJECT_RESOLUTION ? outputResolutionText(size) : row.resolution;
+    for (const text of [row.format, resolution, row.language]) {
       const cell = doc.createElement('td');
       cell.textContent = text;
       tr.append(cell);

@@ -150,6 +150,12 @@ let composePreviewToken = 0;
 let currentTimingView = null;
 /** @type {Record<string, any> | null} */
 let currentProjectSummary = null;
+/**
+ * The hand as the server described it when the open project loaded. The answers
+ * to edits do not repeat it, and no edit can change it.
+ * @type {Record<string, any> | null}
+ */
+let currentHand = null;
 /** @type {string | null} */
 let selectedObjectSceneId = null;
 /** @type {string | null} */
@@ -702,8 +708,16 @@ function applyNarrationProject(project) {
   const view = sceneTimingView(project);
   applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
-  if (preflightList) renderPreflight(document, preflightList, project);
+  if (preflightList) renderPreflight(document, preflightList, withKnownHand(project));
   noteStudioHistory();
+}
+
+/**
+ * An edit's answer with the open project's hand named, which it does not repeat.
+ * @param {Record<string, any>} summary
+ */
+function withKnownHand(summary) {
+  return { ...summary, hand: summary.hand ?? currentHand };
 }
 
 /**
@@ -1841,7 +1855,9 @@ async function loadProject(projectId, options = {}) {
   setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
   setTimeToNarrationProgress('');
   if (animateTimeToNarrationResult) animateTimeToNarrationResult.replaceChildren();
+  currentHand = project.hand ?? null;
   if (preflightList) renderPreflight(document, preflightList, project);
+  if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport, project.size);
   if (projectName) projectName.textContent = project.name;
   if (!options.keepExport) currentFrame = 0;
   const view = sceneTimingView(project);
@@ -1883,7 +1899,7 @@ async function applyHistoryProject(project) {
   applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   applyComposeScenes(selectedComposeSceneId);
-  if (preflightList) renderPreflight(document, preflightList, project);
+  if (preflightList) renderPreflight(document, preflightList, withKnownHand(project));
   const id = routeProjectId();
   if (id) {
     syncModeTabHrefs(id);

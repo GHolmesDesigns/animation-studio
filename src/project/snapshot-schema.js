@@ -4,6 +4,7 @@
 // A snapshot is external input on load: nothing here trusts its shape.
 // Validation is pure and collects every problem it can find.
 
+import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
@@ -23,7 +24,10 @@ export const SNAPSHOT_LIMITS = Object.freeze({
   fonts: 64,
 });
 
-/** Default export settings for the pilot 1080p30 MP4. */
+/**
+ * Default export settings for the pilot MP4. A freeze replaces the width and
+ * height with the project's frame size (decision 0101).
+ */
 export const DEFAULT_EXPORT_SETTINGS = Object.freeze({
   width: 1920,
   height: 1080,
@@ -267,8 +271,8 @@ function validateExport(settings, fail) {
     fail('field.missing', '/export', 'export settings are required.');
     return;
   }
-  if (settings.width !== 1920 || settings.height !== 1080) {
-    fail('export.invalid', '/export', 'Pilot export size must be 1920×1080.');
+  if (!isFrameSize({ width: settings.width, height: settings.height })) {
+    fail('export.invalid', '/export', `Export size must be one of ${frameSizeChoices()}.`);
   }
   if (settings.fps !== 30) {
     fail('export.invalid', '/export/fps', 'fps must be 30.');

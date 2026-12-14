@@ -2,7 +2,7 @@
 // Compose project-absolute export frames from a frozen snapshot (decision 0011).
 //
 // Drawing always comes from renderFrame. This module only chooses the scene,
-// local frame, and 1080p scale so preview and export stay on one frame source.
+// local frame, and export size so preview and export stay on one frame source.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

@@ -2,7 +2,7 @@
 
 An original, AI-powered whiteboard animation studio: stroke-accurate drawing, a real timeline, one deterministic engine for preview and export, and cloud rendering. Built by G.Holmes Designs LLC.
 
-**Status:** Wave 1 internal production pilot is on `main`. The local pipeline covers prepared scene handoff, path proposal and stroke edits, frame-addressable preview, multi-scene project save and reopen, narration cues, frozen render snapshots, and narrated 1080p30 MP4 export. Not built yet: cloud rendering, the full editor shell, authentication and workspaces, AI generation, billing, a broad asset catalog, and 4K / multi-aspect export. Run the pilot from [`docs/pilot/README.md`](docs/pilot/README.md).
+**Status:** Wave 1 internal production pilot is on `main`. The local pipeline covers prepared scene handoff, path proposal and stroke edits, frame-addressable preview, multi-scene project save and reopen, narration cues, frozen render snapshots, and narrated 30 fps MP4 export at the project's frame size. Not built yet: cloud rendering, the full editor shell, authentication and workspaces, AI generation, billing, a broad asset catalog, 4K export, and copying a video to another frame size. Run the pilot from [`docs/pilot/README.md`](docs/pilot/README.md).
 
 ## Documentation
 

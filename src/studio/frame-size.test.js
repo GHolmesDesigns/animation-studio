@@ -1,5 +1,5 @@
 // The five project frame sizes (decision 0100): creation, the saved format,
-// scenes, PSD import and the export refusal that holds until C169.
+// scenes, PSD import and the size a freeze exports at.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -419,7 +419,7 @@ test('added and duplicated scenes have the project size', async () => {
   }
 });
 
-test('export is refused for any size but 1920×1080 until it follows the project size', () => {
+test('a freeze takes the export size from the project and refuses any other', () => {
   const imported = importPreparedScene(join(ROOT, 'fixtures', 'prepared-scene'));
   assert.equal(imported.ok, true);
   const { scene } = imported;
@@ -432,19 +432,28 @@ test('export is refused for any size but 1920×1080 until it follows the project
     reviewedRegions: [],
     revision: 1,
   };
-  for (const size of FRAME_SIZES.slice(1)) {
+  for (const size of FRAME_SIZES) {
     const dir = mkdtempSync(join(tmpdir(), 'frame-export-'));
     try {
       const session = new ProjectSession();
       assert.equal(session.create('prj_tall', 'Tall', [{ scene, approval }], { size: pick(size) }).ok, true);
       assert.equal(session.save(dir).ok, true);
       writeFileSync(join(dir, 'marker.txt'), 'kept');
+
+      const other = FRAME_SIZES.find((candidate) => candidate !== size);
       const before = fingerprint(dir);
-      const frozen = session.freeze('cut1');
-      assert.equal(frozen.ok, false);
-      assert.equal(frozen.errors[0].code, 'export.size-unsupported', JSON.stringify(frozen.errors));
-      assert.match(frozen.errors[0].message, new RegExp(`${size.width}×${size.height}.*1920×1080`));
+      const refused = session.freeze('cut1', { export: pick(other) });
+      assert.equal(refused.ok, false);
+      assert.equal(refused.errors[0].code, 'export.invalid', JSON.stringify(refused.errors));
+      assert.match(refused.errors[0].message, new RegExp(`${size.width}×${size.height}.*30 fps`));
       assert.equal(fingerprint(dir), before);
+
+      const frozen = session.freeze('cut1');
+      assert.equal(frozen.ok, true, JSON.stringify(frozen.ok ? '' : frozen.errors));
+      if (!frozen.ok) continue;
+      assert.equal(frozen.snapshot.document.export.width, size.width);
+      assert.equal(frozen.snapshot.document.export.height, size.height);
+      assert.equal(frozen.snapshot.document.export.fps, 30);
     } finally {
       cleanup(dir);
     }
