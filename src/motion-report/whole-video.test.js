@@ -52,14 +52,14 @@ test('a whole three-scene video passes when every scene is in the starts, the pr
   assert.equal(report.wholeVideo.result, 'pass');
   assert.deepEqual(report.wholeVideo.checks.map((/** @type {{ id: string, result: string }} */ c) => [c.id, c.result]), [
     ['starts-at-zero', 'pass'], ['duration', 'pass'], ['scenes-in-starts', 'pass'],
-    ['scenes-in-project', 'pass'], ['stills', 'pass'], ['final-frames', 'pass'],
+    ['scenes-in-project', 'pass'], ['stills', 'pass'], ['final-frames', 'pass'], ['final-ink', 'pass'],
   ]);
   assert.deepEqual(check(report, 'duration').detail, { videoFrames: 180, narrationFrames: 180, toleranceFrames: 1 });
   assert.ok(report.scenes.every((/** @type {any} */ s) => s.video.finalSsim >= 0.95));
   assert.ok(whole.stats.wallClockMs > 0 && whole.stats.peakRssBytes > 0);
   assert.ok(readFileSync(join(dir, 'whole', 'run-stats.json'), 'utf8').includes('peakRssBytes'));
 
-  // The six checks add a block and do not change scene gates or measurements.
+  // The seven checks add a block and do not change scene gates or measurements.
   // Object-start rows do change (decision 0052): this project ties no object
   // to a word, so each one reads "not tied to a word" and the excerpt's
   // approved-start columns are absent. Without the flag those rows stay
@@ -152,12 +152,12 @@ test('a video more than one frame off the narration fails the duration check', a
   // One frame either way is within the tolerance.
   const scenes = [{ id: '001', startFrame: 0 }];
   const at = (/** @type {number} */ narrationFrames) => wholeVideoChecks({
-    videoFrames: 180, scenes, projectSceneIds: ['scn_001'], narrationDurationTicks: narrationFrames * 20, missingStills: [], finalSsim: new Map([['001', 0.99]]),
+    videoFrames: 180, scenes, projectSceneIds: ['scn_001'], narrationDurationTicks: narrationFrames * 20, missingStills: [], finalSsim: new Map([['001', 0.99]]), finalInk: new Map(),
   }).checks.find((c) => c.id === 'duration')?.result;
   assert.deepEqual([at(179), at(181), at(178), at(182)], ['pass', 'pass', 'fail', 'fail']);
-  const noNarration = wholeVideoChecks({ videoFrames: 180, scenes, projectSceneIds: ['scn_001'], narrationDurationTicks: null, missingStills: [], finalSsim: new Map() });
+  const noNarration = wholeVideoChecks({ videoFrames: 180, scenes, projectSceneIds: ['scn_001'], narrationDurationTicks: null, missingStills: [], finalSsim: new Map(), finalInk: new Map() });
   assert.equal(noNarration.checks.find((c) => c.id === 'duration')?.message, 'The project has no narration to compare the video with.');
-  const late = wholeVideoChecks({ videoFrames: 180, scenes: [{ id: '001', startFrame: 12 }], projectSceneIds: ['scn_001'], narrationDurationTicks: 3600, missingStills: [], finalSsim: new Map([['001', 0.99]]) });
+  const late = wholeVideoChecks({ videoFrames: 180, scenes: [{ id: '001', startFrame: 12 }], projectSceneIds: ['scn_001'], narrationDurationTicks: 3600, missingStills: [], finalSsim: new Map([['001', 0.99]]), finalInk: new Map() });
   assert.equal(late.checks[0].message, 'The first scene starts at frame 12, not 0.');
 });
 

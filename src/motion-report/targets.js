@@ -91,6 +91,16 @@ export const BLANK_SCENE_MAX_DISTANCE_FRAMES = 45;
 export const WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES = 1;
 
 /**
+ * A whole-video report's final-ink check (C167, decision 0098). A pixel is ink
+ * when its luma is under the maximum; ink within the tolerance, in 1920×1080
+ * pixels, is the same ink; and a scene passes with at most this many missing
+ * pixels and at most this many extra.
+ */
+export const FINAL_INK_LUMA_MAX = 128;
+export const FINAL_INK_TOLERANCE_PX = 4;
+export const FINAL_INK_MAX_PIXELS = 100;
+
+/**
  * Approved-cut reference (C069). A segment's finished picture is the last frame
  * before its page clear whose blank-detector dark count has stayed within
  * REFERENCE_STEADY_TOLERANCE of its own for REFERENCE_STEADY_FRAMES frames. The

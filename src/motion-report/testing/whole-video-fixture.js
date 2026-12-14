@@ -157,15 +157,16 @@ export function encodeCut(mp4, segments) {
 
 /**
  * A cut of one segment per scene, its scene starts and a still per scene.
- * @param {{ dir: string, scenes: ReadonlyArray<{ id: string, boxes: ReadonlyArray<Box> }>, stills?: ReadonlyArray<string> }} args
- *   `stills` names the scenes that get a still (all of them by default).
+ * @param {{ dir: string, scenes: ReadonlyArray<{ id: string, boxes: ReadonlyArray<Box>, stillBoxes?: ReadonlyArray<Box> }>, stills?: ReadonlyArray<string> }} args
+ *   `stills` names the scenes that get a still (all of them by default). A
+ *   scene's `stillBoxes` makes its still differ from what the cut draws.
  */
 export function buildSceneCut({ dir, scenes, stills = scenes.map((s) => s.id) }) {
   mkdirSync(join(dir, 'stills'), { recursive: true });
   const videoPath = join(dir, 'cut.mp4');
   const frames = encodeCut(videoPath, scenes.map((s) => s.boxes));
   for (const scene of scenes) {
-    if (stills.includes(scene.id)) writeFileSync(join(dir, 'stills', `${scene.id}.png`), rgbPng(pictureRgb(scene.boxes, 1)));
+    if (stills.includes(scene.id)) writeFileSync(join(dir, 'stills', `${scene.id}.png`), rgbPng(pictureRgb(scene.stillBoxes ?? scene.boxes, 1)));
   }
   const scenesPath = join(dir, 'scenes.json');
   writeFileSync(scenesPath, `${JSON.stringify({

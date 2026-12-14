@@ -9,6 +9,7 @@ import { loadProject } from '../project/io.js';
 import { decodeMp4FrameRgb } from '../project/export-mp4.js';
 import { buildContactSheet, rgbToPng } from './contact-sheet.js';
 import { probeVideo, resolveTools, streamRgbFrames } from './decode-video.js';
+import { finalInkDiff } from './final-ink.js';
 import { formatMarkdown, stableStringify } from './format.js';
 import { scoreSceneGates } from './gates.js';
 import { handHeightGradingForScene } from './hand-height-grading.js';
@@ -536,6 +537,8 @@ export async function runMotionReport(input) {
 
   /** @type {object[]} */
   const sceneReports = [];
+  /** Final-frame ink against the still, on a whole-video run only (C167). @type {Map<string, { missing: number, extra: number }>} */
+  const finalInk = new Map();
 
   for (let sceneIndex = 0; sceneIndex < windows.scenes.length; sceneIndex += 1) {
     const scene = windows.scenes[sceneIndex];
@@ -551,6 +554,16 @@ export async function runMotionReport(input) {
 
     let finalSsim = null;
     const still = stills.get(scene.id) ?? null;
+    if (input.wholeVideo && still && bucket.lastRgb) {
+      finalInk.set(scene.id, finalInkDiff(
+        bucket.lastRgb,
+        probed.width,
+        probed.height,
+        still.rgb,
+        still.width,
+        still.height,
+      ));
+    }
     if (still && bucket.lastRgb) {
       finalSsim = frameStillSsim(
         bucket.lastRgb,
@@ -703,6 +716,7 @@ export async function runMotionReport(input) {
         /** @type {any} */ (s).id,
         /** @type {any} */ (s).video.finalSsim,
       ])),
+      finalInk,
     })
     : null;
 

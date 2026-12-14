@@ -2,14 +2,17 @@
 // Whole-video checks (C069, `--whole-video`). They sit beside the scene results
 // and change none of them: the video starts at frame 0, runs as long as the
 // narration, and every scene is in the starts, the project and the stills, with
-// its final frame at the existing SSIM gate.
+// its final frame at the existing SSIM gate and with its still's ink (C167,
+// decision 0098).
 
 import { TICKS_PER_FRAME } from '../scene/timeline.js';
-import { GATES, WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES } from './targets.js';
+import {
+  FINAL_INK_MAX_PIXELS, FINAL_INK_TOLERANCE_PX, GATES, WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES,
+} from './targets.js';
 
 /**
  * @typedef {{
- *   id: 'starts-at-zero' | 'duration' | 'scenes-in-starts' | 'scenes-in-project' | 'stills' | 'final-frames',
+ *   id: 'starts-at-zero' | 'duration' | 'scenes-in-starts' | 'scenes-in-project' | 'stills' | 'final-frames' | 'final-ink',
  *   label: string,
  *   result: 'pass' | 'fail',
  *   message: string,
@@ -39,6 +42,7 @@ const list = (ids) => ids.join(', ');
  *   narrationDurationTicks: number | null,
  *   missingStills: ReadonlyArray<string>,
  *   finalSsim: ReadonlyMap<string, number | null>,
+ *   finalInk: ReadonlyMap<string, { missing: number, extra: number }>,
  * }} args
  * @returns {{ result: 'pass' | 'fail', checks: WholeVideoCheck[] }}
  */
@@ -122,6 +126,22 @@ export function wholeVideoChecks(args) {
       ? `Every scene with a still ends at SSIM ${gate} or more.`
       : `Final frame below SSIM ${gate}: ${below.map((id) => { const v = args.finalSsim.get(id); return `${id} (${typeof v === 'number' ? v.toFixed(3) : 'not measured'})`; }).join(', ')}.`,
     scenes: below,
+  });
+
+  const ink = args.scenes
+    .filter((s) => !args.missingStills.includes(s.id))
+    .map((s) => ({ id: s.id, ...(args.finalInk.get(s.id) ?? { missing: null, extra: null }) }));
+  const wrong = ink.filter((s) => s.missing === null
+    || s.missing > FINAL_INK_MAX_PIXELS || s.extra > FINAL_INK_MAX_PIXELS);
+  checks.push({
+    id: 'final-ink',
+    label: `Every scene's final frame has its still's ink (at most ${FINAL_INK_MAX_PIXELS} pixels missing or extra)`,
+    result: wrong.length === 0 ? 'pass' : 'fail',
+    message: wrong.length === 0
+      ? `Every scene with a still has at most ${FINAL_INK_MAX_PIXELS} missing and ${FINAL_INK_MAX_PIXELS} extra ink pixels.`
+      : `Ink differs from the still: ${wrong.map((s) => (s.missing === null ? `${s.id} (not measured)` : `${s.id} (${s.missing} missing, ${s.extra} extra)`)).join(', ')}.`,
+    scenes: wrong.map((s) => s.id),
+    detail: { tolerancePx: FINAL_INK_TOLERANCE_PX, maxPixels: FINAL_INK_MAX_PIXELS, scenes: ink },
   });
 
   return { result: checks.every((c) => c.result === 'pass') ? 'pass' : 'fail', checks };
