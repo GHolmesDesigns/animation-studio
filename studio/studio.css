@@ -223,6 +223,12 @@ body {
   margin: 0 0 var(--space-1);
 }
 
+/* The longest frame size label has to be readable when the list is closed. */
+#new-project-size {
+  box-sizing: border-box;
+  width: 100%;
+}
+
 .new-project-actions {
   display: flex;
   flex-wrap: wrap;
@@ -951,6 +957,18 @@ body {
 
 .animate-preview .transport {
   margin-top: 0;
+}
+
+/* A preview frame is never taller than the window has room for (decision 0100).
+   The stage takes its width from that height and the frame's shape, so the
+   frame still fills the stage and the selection overlay stays on the drawing. */
+.compose-preview .preview-stage,
+.animate-preview .preview-stage {
+  width: min(
+    100%,
+    640px,
+    calc(max(12rem, 100vh - 16rem) * var(--frame-aspect, 1.7777778) + var(--space-3) * 2 + 2px)
+  );
 }
 
 .timing-surface {

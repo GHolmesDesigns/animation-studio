@@ -52,9 +52,10 @@ export class ProjectSession {
    * @param {string} id
    * @param {string} name
    * @param {ReadonlyArray<{ scene: Scene, approval?: SceneApproval }>} entries
+   * @param {{ size?: import('../scene/frame-sizes.js').FrameSize }} [options]
    */
-  create(id, name, entries) {
-    const result = createProject(id, name, entries);
+  create(id, name, entries, options = {}) {
+    const result = createProject(id, name, entries, options);
     if (result.ok) {
       this.#project = result.project;
       this.#lastFailure = null;
@@ -497,6 +498,7 @@ export function summarizeProject(project) {
     id: project.id,
     name: project.name,
     schemaVersion: project.schemaVersion,
+    size: { ...project.size },
     directory: project.directory,
     narration: project.narration === null
       ? null

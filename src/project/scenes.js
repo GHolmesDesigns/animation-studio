@@ -90,7 +90,7 @@ export function addBlankScene(project, options = {}) {
   const handoffDir = project.directory !== null
     ? join(project.directory, SCENES_DIR, sceneId)
     : (tempDir = mkdtempSync(join(tmpdir(), 'blank-scene-')));
-  const built = writeBlankSceneHandoff(handoffDir, sceneId, name);
+  const built = writeBlankSceneHandoff(handoffDir, sceneId, name, project.size);
   if (!built.ok) {
     if (tempDir !== null) rmSync(tempDir, { recursive: true, force: true });
     return failed(handoffErrors(built.errors));
