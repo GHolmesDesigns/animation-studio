@@ -584,6 +584,17 @@ export function composeRotationAfterDrag(start, pointer, options = {}) {
 }
 
 /**
+ * The overlay is an SVG element, which has no `hidden` property: only the
+ * attribute shows or hides it.
+ * @param {any} overlay
+ * @param {boolean} show
+ */
+function showComposeOverlay(overlay, show) {
+  if (show) overlay.removeAttribute?.('hidden');
+  else overlay.setAttribute?.('hidden', '');
+}
+
+/**
  * Draw or clear the selection overlay SVG for the current frame.
  * @param {any} overlay
  * @param {ComposePreviewImage | null | undefined} image
@@ -595,12 +606,12 @@ export function renderComposeSelectionOverlay(overlay, image, canvas, frame) {
   if (typeof overlay.replaceChildren === 'function') overlay.replaceChildren();
   else overlay.innerHTML = '';
   if (!frame || !image) {
-    if ('hidden' in overlay) overlay.hidden = true;
+    showComposeOverlay(overlay, false);
     return;
   }
   const mappedCorners = frame.corners.map((corner) => composeCssPointFromProject(image, canvas, corner));
   if (mappedCorners.some((point) => point == null)) {
-    if ('hidden' in overlay) overlay.hidden = true;
+    showComposeOverlay(overlay, false);
     return;
   }
   const doc = overlay.ownerDocument ?? globalThis.document;
@@ -668,7 +679,7 @@ export function renderComposeSelectionOverlay(overlay, image, canvas, frame) {
       }));
     }
   }
-  if ('hidden' in overlay) overlay.hidden = false;
+  showComposeOverlay(overlay, true);
 }
 
 /**

@@ -416,11 +416,27 @@ body {
   display: none;
 }
 
+/* Lists on the left, the frame in the middle, the selection on the right. The
+   frame gets whatever the two side columns leave. */
 .compose-layout {
   display: grid;
-  grid-template-columns: minmax(12rem, 16rem) minmax(12rem, 18rem) minmax(0, 1fr) minmax(11rem, 14rem);
+  grid-template-columns: minmax(16rem, 18rem) minmax(0, 1fr) minmax(11rem, 14rem);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "scenes preview facts"
+    "dock preview facts";
   gap: var(--space-5);
   align-items: start;
+}
+
+.compose-scenes-pane { grid-area: scenes; min-width: 0; }
+.compose-layout .compose-dock { grid-area: dock; }
+.compose-layout .compose-preview { grid-area: preview; }
+.compose-layout .compose-facts { grid-area: facts; }
+
+/* Compose arranges artwork, so it takes more of the window than a reading page. */
+.page:has(#view-project:not([hidden]) #mode-panel-compose:not([hidden])) {
+  max-width: 80rem;
 }
 
 .compose-dock {
@@ -923,7 +939,13 @@ body {
 
 @media (max-width: 52rem) {
   .compose-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "scenes"
+      "dock"
+      "preview"
+      "facts";
   }
 }
 
