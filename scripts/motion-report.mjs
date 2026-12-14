@@ -23,11 +23,13 @@
 // of its own is measured from its own start, not from another scene's blank page.
 //
 // --whole-video (C069, C075) checks a video of any number of scenes as a whole,
-// beside the scene results. The six checks (it starts at frame 0, it runs as
+// beside the scene results. The seven checks (it starts at frame 0, it runs as
 // long as the project's narration to within one frame, every project scene is
 // in the starts and every scene in the starts is in the project, every scene
-// has its still, and every final frame is at SSIM 0.95 or more) change none of
-// the scene rows. It also grades every object tied to a narration word, in
+// has its still, every final frame is at SSIM 0.95 or more, and every final
+// frame has its still's ink, with at most 100 pixels missing or extra at
+// 1920×1080 and ink within 4 px counted as the same, C167) change none of the
+// scene rows. It also grades every object tied to a narration word, in
 // every scene, against that word's start (decision 0041, 15 frames). A drawing
 // that waited for the pen is listed and not graded (decision 0045). An object
 // with no word reads "not tied to a word". The excerpt's approved-start table

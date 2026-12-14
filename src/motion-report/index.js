@@ -7,6 +7,7 @@ export {
   countInkPixels, coverageCurve, summarizeCoverage, median, percentile,
 } from './ink-coverage.js';
 export { frameStillSsim, meanSsim, rgbToLuma, scaleRgbNearest } from './ssim.js';
+export { finalInkDiff } from './final-ink.js';
 export {
   analyzeSceneTimeline, analyzeProjectScene, liftAndJumpMetrics, scoreCharacterFirst,
   isCharacterLayer, objectPenWindows, penTipSpeedsPxPerSec,
@@ -53,4 +54,5 @@ export {
   REFERENCE_MATCH_SCALE_STEP, REFERENCE_MATCH_OFFSET_MAX, REFERENCE_MATCH_OFFSET_STEP,
   REFERENCE_MATCH_MIN_OVERLAP, REFERENCE_MATCH_COARSE_WIDTH, REFERENCE_MATCH_COARSE_HEIGHT,
   REFERENCE_MATCH_INK_LUMA, REFERENCE_STEADY_TOLERANCE, WHOLE_VIDEO_DURATION_TOLERANCE_FRAMES,
+  FINAL_INK_LUMA_MAX, FINAL_INK_TOLERANCE_PX, FINAL_INK_MAX_PIXELS,
 } from './targets.js';
