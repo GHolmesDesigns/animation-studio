@@ -18,6 +18,7 @@ import {
   composeSelectionFrame,
   composeTranslateOffsetAfterDrag,
   normalizeComposeRotationDeg,
+  renderComposeSelectionOverlay,
   resolveComposeCanvasDrag,
   snapComposeRotationDeg,
 } from './compose-canvas.js';
@@ -315,6 +316,29 @@ test('on a 1080×1920 scene a drag moves the layer by what the pointer moved', (
   doc.frame.dispatch('pointermove', at(240, 475));
   doc.frame.dispatch('pointerup', at(240, 475));
   assert.deepEqual(writes, [['lyr_low', 60, -120]]);
+});
+
+test('the selection outline is shown by its attribute, as an SVG element needs', () => {
+  // A real <svg> has no `hidden` property, so setting one shows nothing.
+  const attrs = new Set(['hidden']);
+  const overlay = {
+    ownerDocument: {
+      createElementNS: () => ({ setAttribute() {}, append() {} }),
+    },
+    replaceChildren() {},
+    append() {},
+    setAttribute(name) { attrs.add(name); },
+    removeAttribute(name) { attrs.delete(name); },
+  };
+  const image = { naturalWidth: 320, naturalHeight: 180, clientWidth: 320, clientHeight: 180 };
+  const canvas = { width: 1920, height: 1080 };
+  const frame = composeSelectionFrame({
+    id: 'lyr_a', offsetX: 0, offsetY: 0, bounds: { x: 100, y: 100, width: 300, height: 200 },
+  });
+  renderComposeSelectionOverlay(overlay, image, canvas, frame);
+  assert.equal(attrs.has('hidden'), false);
+  renderComposeSelectionOverlay(overlay, image, canvas, null);
+  assert.equal(attrs.has('hidden'), true);
 });
 
 test('a locked layer selects and refuses canvas drag writes', () => {
