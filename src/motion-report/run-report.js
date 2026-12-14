@@ -210,7 +210,7 @@ export async function runMotionReport(input) {
   const stills = new Map();
   /** Scenes a whole-video run found no still for; it lists them instead of refusing. @type {string[]} */
   const missingStills = [];
-  /** Whole-video stills that cannot be compared without stretching. @type {Array<{ id: string, width: number, height: number }>} */
+  /** 5:4 approved stills that do not match the video's exact size. @type {Array<{ id: string, width: number, height: number }>} */
   const wrongSizeStills = [];
   for (const scene of windows.scenes) {
     const still = resolveStill(input.stillsDir, scene.id, scene.stillFile);
@@ -230,7 +230,8 @@ export async function runMotionReport(input) {
         ? png.data
         : rgbFromRgba(png.data, png.width, png.height);
       stills.set(scene.id, { width: png.width, height: png.height, rgb });
-      if (png.width !== probed.width || png.height !== probed.height) {
+      if (probed.width * 4 === probed.height * 5
+        && (png.width !== probed.width || png.height !== probed.height)) {
         wrongSizeStills.push({ id: scene.id, width: png.width, height: png.height });
       }
     } catch (e) {

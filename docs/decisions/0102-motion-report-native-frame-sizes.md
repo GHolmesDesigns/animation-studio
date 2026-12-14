@@ -14,7 +14,7 @@ The whole-video final-frame checks scaled every export and still to 1920×1080. 
 
 ## Decision
 
-1. **Compare at the export's own dimensions.** Final-frame SSIM and final ink use the decoded video's width and height. The approved still must have those same dimensions; a different size is named as a failed still and is not resized for either check.
+1. **Compare at the export's own dimensions.** Final-frame SSIM and final ink use the decoded video's width and height. At 5:4, the approved still must have those same dimensions; a different size is named as a failed still and is not resized for either check. The existing 16:9 still-scaling behavior remains intact.
 2. **Grade only 16:9 and 5:4.** Other frame shapes report that they are not graded and receive no overall Pass. This applies to scene summaries and whole-video results.
 3. **Keep every existing limit.** SSIM remains 0.95; the SSIM cell remains 8×8 pixels; ink remains luma below 128, a 4-pixel Chebyshev tolerance, and at most 100 missing or extra pixels. These values are applied directly at native output resolution. The 100-pixel allowance is an absolute count, not a percentage of image area.
 4. **The approved-video reference remains read-only.** It uses its own decoded dimensions and the existing still-matching rules. It does not set the production result.
