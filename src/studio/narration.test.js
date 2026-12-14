@@ -1,11 +1,12 @@
 // @ts-check
 // Studio narration upload (C127).
-// A short fixture WAV and a recorded whisper transcript. These tests never
-// start FFmpeg and never call a cloud transcriber.
+// A short fixture WAV, a generated MP3, and a recorded whisper transcript.
+// The transcription step is mocked and never calls a cloud transcriber.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { connect as connectTcp } from 'node:net';
 import {
@@ -19,6 +20,7 @@ import { loadProject, ProjectSession, remasterScene, secondsToTicks } from '../p
 import { createStudioServer } from './http.js';
 import { NARRATION_UPLOAD_BYTES } from './narration.js';
 import { clearStudioProjectCache } from './projects.js';
+import { resolveBinary } from '../project/export-ffmpeg.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = join(ROOT, 'fixtures', 'prepared-scene');
@@ -193,6 +195,29 @@ function pcmWav(durationTicks) {
   return buildPcmWav({ durationTicks, sampleRate: 44100, channels: 1 });
 }
 
+/** Create a short synthetic MP3 with the installed local FFmpeg binary. */
+function makeMp3(path, durationSeconds = 2) {
+  const ffmpeg = resolveBinary('ffmpeg');
+  assert.ok(ffmpeg, 'ffmpeg must be on PATH for MP3 upload tests');
+  const result = spawnSync(ffmpeg, [
+    '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+    `sine=frequency=440:sample_rate=44100:duration=${durationSeconds}`,
+    '-c:a', 'libmp3lame', '-q:a', '5', '-y', path,
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || 'could not create synthetic MP3');
+}
+
+function decodedMp3Duration(path) {
+  const ffprobe = resolveBinary('ffprobe');
+  assert.ok(ffprobe, 'ffprobe must be on PATH for MP3 upload tests');
+  const result = spawnSync(ffprobe, [
+    '-v', 'error', '-show_entries', 'format=duration',
+    '-of', 'default=noprint_wrappers=1:nokey=1', path,
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || 'could not probe synthetic MP3');
+  return Number(result.stdout.trim());
+}
+
 test('the narration upload cap is 64 MiB, the same ceiling importNarration already uses', () => {
   assert.equal(NARRATION_UPLOAD_BYTES, 64 * 1024 * 1024);
 });
@@ -263,6 +288,115 @@ test('uploading a PCM WAV transcribes its words and reopening the project shows 
       assert.equal(body.project.narration.words.length, 8);
       assert.equal(body.project.narration.words[1].text, 'The');
     });
+  } finally {
+    cleanup(projectsDir);
+    cleanup(scratch);
+  }
+});
+
+test('uploading an MP3 stores bounded PCM WAV narration and transcribes the converted file', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-narr-mp3-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'studio-narr-mp3-input-'));
+  try {
+    const projectDir = saveSceneProject(projectsDir, 'take');
+    const mp3Path = join(scratch, 'voice.mp3');
+    makeMp3(mp3Path);
+    const mp3 = readFileSync(mp3Path);
+    const expectedDuration = decodedMp3Duration(mp3Path);
+    const tempBefore = readdirSync(tmpdir()).filter((name) => name.startsWith('studio-narration-')).sort();
+    /** @type {string | null} */
+    let transcribedPath = null;
+
+    await withStudio({
+      projectsDir,
+      speech: {
+        env: { WHISPER_MODEL: modelFile(scratch) },
+        runFilter: (request) => {
+          const call = /** @type {{ audioPath: string }} */ (request);
+          transcribedPath = call.audioPath;
+          const wav = readFileSync(call.audioPath);
+          assert.equal(wav.subarray(0, 4).toString('ascii'), 'RIFF');
+          assert.equal(wav.subarray(8, 12).toString('ascii'), 'WAVE');
+          return { ok: true, output: '{"start":0,"end":500,"text":"hello"}\n' };
+        },
+      },
+    }, async (port) => {
+      const posted = await postRaw(port, '/api/projects/take/narration', mp3, {
+        'Content-Type': 'audio/mpeg',
+      });
+      assert.equal(posted.status, 200, posted.raw);
+      const events = eventsOf(posted.raw);
+      assert.equal(events[0].step, 'saved');
+      assert.ok(Math.abs(events[0].durationTicks / 600 - expectedDuration) <= 1 / 30);
+      assert.equal(events[2].transcription.ok, true);
+      assert.equal(events[2].project.narration.words[0].text, 'hello');
+      assert.equal(transcribedPath, join(projectDir, 'narration', events[0].file.split('/').at(-1)));
+      const stored = readFileSync(transcribedPath);
+      assert.equal(stored.readUInt16LE(22), 1, 'converted audio must preserve its channel count');
+      assert.equal(stored.readUInt32LE(24), 44100, 'converted audio must preserve its sample rate');
+      assert.equal(stored.readUInt16LE(34), 16, 'converted audio must use 16-bit PCM samples');
+      assert.ok(stored.length <= NARRATION_UPLOAD_BYTES);
+    });
+
+    assert.deepEqual(
+      readdirSync(tmpdir()).filter((name) => name.startsWith('studio-narration-')).sort(),
+      tempBefore,
+      'the upload and conversion staging directory must be removed after success',
+    );
+  } finally {
+    cleanup(projectsDir);
+    cleanup(scratch);
+  }
+});
+
+test('non-audio named MP3 and an over-limit converted WAV leave prior narration intact and clean temporary files', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-narr-refuse-mp3-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'studio-narr-refuse-mp3-input-'));
+  try {
+    const projectDir = saveSceneProject(projectsDir, 'take');
+    const initial = pcmWav(2 * 600);
+    const voice = join(scratch, 'voice.wav');
+    writeFileSync(voice, initial);
+    const session = new ProjectSession();
+    assert.equal(session.open(projectDir).ok, true);
+    assert.equal(session.importNarration(voice).ok, true);
+    assert.equal(session.save(projectDir).ok, true);
+    const before = fingerprint(projectDir);
+
+    const mp3Path = join(scratch, 'voice.mp3');
+    makeMp3(mp3Path);
+    const mp3 = readFileSync(mp3Path);
+    const mp3Limit = mp3.length + 128;
+    assert.ok(mp3Limit < 44_100 * 2 * 2, 'synthetic MP3 must fit while its PCM WAV exceeds the injected limit');
+    const tempBefore = readdirSync(tmpdir()).filter((name) => name.startsWith('studio-narration-')).sort();
+
+    await withStudio({ projectsDir, narrationUploadBytes: mp3Limit, speech: { env: {}, runFilter: forbidFilter } }, async (port) => {
+      const fake = await postRaw(port, '/api/projects/take/narration', Buffer.from('not audio, despite the .mp3 name'), {
+        'Content-Type': 'audio/mpeg',
+      });
+      assert.equal(fake.status, 400, fake.raw);
+      assert.equal(jsonOf(fake.raw).errors[0].code, 'narration.unsupported');
+      assert.equal(fingerprint(projectDir), before);
+
+      const oversized = await postRaw(port, '/api/projects/take/narration', mp3, {
+        'Content-Type': 'audio/mpeg',
+      });
+      assert.equal(oversized.status, 400, oversized.raw);
+      assert.equal(jsonOf(oversized.raw).errors[0].code, 'limit.exceeded');
+      assert.match(jsonOf(oversized.raw).errors[0].message, /converted WAV/);
+      assert.equal(fingerprint(projectDir), before);
+    });
+
+    assert.deepEqual(
+      readdirSync(tmpdir()).filter((name) => name.startsWith('studio-narration-')).sort(),
+      tempBefore,
+      'the upload and conversion staging directory must be removed after refusals',
+    );
+    clearStudioProjectCache();
+    const reopened = loadProject(projectDir);
+    assert.equal(reopened.ok, true);
+    assert.equal(reopened.project.narration?.durationTicks, 2 * 600);
+    assert.equal(createHash('sha256').update(reopened.project.narrationBytes).digest('hex'), createHash('sha256').update(initial).digest('hex'));
   } finally {
     cleanup(projectsDir);
     cleanup(scratch);
