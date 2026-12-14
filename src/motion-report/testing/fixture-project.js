@@ -39,6 +39,7 @@ export function readFixtureFlags(inputDir) {
  *   propGapTicks?: number,
  *   sceneCueTicks?: number,
  *   sceneId?: string,
+ *   size?: { width: number, height: number },
  * }} options `anchors` are word indexes. `words: false` saves a project with no
  *   narration at all (nothing can be anchored). `characterCueTicks` is where
  *   Character starts in the scene (Prop follows it); the default is 0.
@@ -55,6 +56,7 @@ export function saveFixtureProject(options) {
   const {
     inputDir, workDir, anchors = { character: null, prop: null }, words = true,
     characterCueTicks = 0, propGapTicks = 0, sceneCueTicks = 0, sceneId = 'scene',
+    size,
   } = options;
   const projectSceneId = sceneId === 'scene' ? 'scene' : `scn_${sceneId}`;
   mkdirSync(workDir, { recursive: true });
@@ -64,7 +66,7 @@ export function saveFixtureProject(options) {
   const projectDir = join(workDir, 'project');
 
   if (!words) {
-    const created = createProject('prj_no_words', 'No words', [{ scene }]);
+    const created = createProject('prj_no_words', 'No words', [{ scene }], size ? { size } : {});
     if (!created.ok) throw new Error(JSON.stringify(created.errors));
     const saved = saveProject(projectDir, created.project);
     if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
@@ -82,7 +84,7 @@ export function saveFixtureProject(options) {
     scene,
     objectCues,
     ...(sceneCueTicks === 0 ? {} : { cueTicks: sceneCueTicks }),
-  }]);
+  }], size ? { size } : {});
   if (!created.ok) throw new Error(JSON.stringify(created.errors));
 
   const wav = join(workDir, 'voice.wav');

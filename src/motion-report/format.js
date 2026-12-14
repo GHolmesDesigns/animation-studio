@@ -109,6 +109,10 @@ export function formatMarkdown(report) {
   lines.push('');
   lines.push(`Video: \`${report.videoPath}\``);
   lines.push('');
+  if (report.gradeStatus) {
+    lines.push(report.gradeStatus);
+    lines.push('');
+  }
   if (report.blankRuns && report.blankRuns.length > 0) {
     lines.push(`Blank runs: ${report.blankRuns.map((b) => `${b.startFrame}–${b.endFrame}`).join(', ')}`);
     lines.push('');
@@ -119,7 +123,9 @@ export function formatMarkdown(report) {
     const objectFail = (scene.objectStarts ?? []).some(
       (row) => row.result === 'fail' && row.gated !== false,
     );
-    const overall = scene.gates.some((g) => g.result === 'fail') || objectFail ? 'Fail' : 'Pass';
+    const overall = scene.gradeStatus === 'not-graded'
+      ? 'Not graded'
+      : scene.gates.some((g) => g.result === 'fail') || objectFail ? 'Fail' : 'Pass';
     const marks = scene.anchoredGrading ? summaryMarks(scene) : null;
     /** @param {string} id @param {string} text */
     const mark = (id, text) => (marks && marks.wouldFail.includes(id) ? `${text} (would fail)` : text);

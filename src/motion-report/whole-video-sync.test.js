@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runMotionReport, scoreObjectStarts } from './index.js';
 import { readFixtureFlags, saveFixtureProject } from './testing/fixture-project.js';
+import { resolveBinary } from '../project/export-ffmpeg.js';
 
 // C075, decision 0052: --whole-video grades every word-anchored object and does
 // not read the excerpt table. Without the flag the report is unchanged.
@@ -60,6 +62,77 @@ async function runCut(t, options) {
 }
 
 const row = (scene, name) => scene.objectStarts.find((r) => r.name === name);
+
+test('a 5:4 whole-video run compares native-size stills and keeps word-start grading; its reference stays read-only', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'whole-sync-5x4-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const width = 1350;
+  const height = 1080;
+  const ffmpeg = resolveBinary('ffmpeg');
+  assert.ok(ffmpeg, 'ffmpeg is required for the 5:4 motion-report fixture');
+  const videoPath = join(dir, 'cut-5x4.mp4');
+  const scaled = spawnSync(ffmpeg, [
+    '-y', '-v', 'error', '-i', join(INPUT, 'cut.mp4'), '-vf', `scale=${width}:${height}:flags=neighbor`,
+    '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', videoPath,
+  ], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(scaled.status, 0, scaled.stderr);
+
+  const stillsDir = join(dir, 'stills');
+  mkdirSync(stillsDir);
+  const scaledStill = spawnSync(ffmpeg, [
+    '-y', '-v', 'error', '-i', join(INPUT, 'stills', 'scene.png'),
+    '-vf', `scale=${width}:${height}:flags=neighbor`, join(stillsDir, '001.png'),
+  ], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  assert.equal(scaledStill.status, 0, scaledStill.stderr);
+  const scenesPath = join(dir, 'scenes.json');
+  writeFileSync(scenesPath, JSON.stringify({
+    scenes: [{ id: '001', startFrame: 0, characterLayerIds: ['lyr_character'] }],
+  }));
+  const projectPath = saveFixtureProject({
+    inputDir: INPUT,
+    workDir: join(dir, 'project-work'),
+    anchors: { character: null, prop: 1 },
+    sceneId: '001',
+    size: { width, height },
+  });
+  const base = {
+    videoPath,
+    scenesPath,
+    projectPath,
+    stillsDir,
+    wholeVideo: true,
+  };
+  const first = await runMotionReport({ ...base, outDir: join(dir, 'out-1') });
+  assert.equal(first.ok, true, JSON.stringify(first.ok ? null : first.errors));
+  if (!first.ok) return;
+  const prop = row(first.json.scenes[0], 'Prop');
+  assert.equal(prop.result, 'fail');
+  assert.equal(prop.wordDriftFrames, 16);
+  assert.equal(first.json.video.width, width);
+  assert.equal(first.json.video.height, height);
+  assert.equal(first.json.scenes[0].video.finalSsim >= 0.95, true);
+  assert.equal(first.json.wholeVideo.checks.find((c) => c.id === 'final-ink')?.result, 'pass');
+  const second = await runMotionReport({ ...base, outDir: join(dir, 'out-2') });
+  assert.equal(second.ok, true);
+  for (const file of ['motion-report.json', 'motion-report.md']) {
+    assert.equal(
+      readFileSync(join(dir, 'out-1', file)).equals(readFileSync(join(dir, 'out-2', file))),
+      true,
+      file,
+    );
+  }
+
+  // The report must name and fail a 5:4 scene when its approved still has the
+  // fixture's original 16:9 dimensions; it must not stretch that still.
+  writeFileSync(join(stillsDir, '001.png'), readFileSync(join(INPUT, 'stills', 'scene.png')));
+  const wrongSize = await runMotionReport({ ...base, outDir: join(dir, 'wrong-size') });
+  assert.equal(wrongSize.ok, true);
+  if (!wrongSize.ok) return;
+  const stillCheck = wrongSize.json.wholeVideo.checks.find((check) => check.id === 'stills');
+  assert.equal(stillCheck.result, 'fail');
+  assert.match(stillCheck.message, /Still size must match the 1350×1080 video: 001 \(320×180\)\./);
+  assert.equal(wrongSize.json.wholeVideo.checks.find((check) => check.id === 'final-ink')?.detail?.scenes.length, 0);
+});
 
 /** @param {string} name @param {number | null} startFrame */
 function video(name, startFrame) {

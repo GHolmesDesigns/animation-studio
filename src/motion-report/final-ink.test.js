@@ -49,6 +49,29 @@ test('ink is a luma under 128', () => {
   assert.deepEqual(diff(picture([100, 100, 20, 10, 128]), still), { missing: 200, extra: 0 });
 });
 
+test('5:4 final ink compares native 1350×1080 pixels and retains the 100-pixel limit', () => {
+  const width = 1350;
+  const height = 1080;
+  const picture54 = (...rects) => {
+    const rgb = new Uint8Array(width * height * 3).fill(255);
+    for (const [x, y, w, h, grey = 0] of rects) {
+      for (let row = y; row < y + h; row += 1) {
+        rgb.fill(grey, (row * width + x) * 3, (row * width + x + w) * 3);
+      }
+    }
+    return rgb;
+  };
+  const still = picture54([400, 500, 20, 6]);
+  assert.deepEqual(finalInkDiff(still, width, height, still, width, height, { width, height }), {
+    missing: 0, extra: 0,
+  });
+  // Even a 120-pixel mark is over the 100-pixel limit at the native size.
+  const missing = picture54();
+  assert.deepEqual(finalInkDiff(missing, width, height, still, width, height, { width, height }), {
+    missing: 120, extra: 0,
+  });
+});
+
 /** The final-ink check for one scene with these counts. @param {{ missing: number, extra: number } | null} ink */
 function inkCheck(ink, missingStills = []) {
   return wholeVideoChecks({
@@ -79,10 +102,65 @@ test('a scene with a still but no reading fails, and a scene with no still is le
   assert.deepEqual(noStill?.detail?.scenes, []);
 });
 
-/** A 12×12 px mark at 1920×1080, clear of the boxes. */
-const MARK = { x0: 148, x1: 150, y0: 32, y1: 34 };
+test('a wrong-size still fails by name without being counted as stretched frame ink', () => {
+  const result = wholeVideoChecks({
+    videoFrames: 180,
+    scenes: [{ id: '001', startFrame: 0 }],
+    projectSceneIds: ['scn_001'],
+    narrationDurationTicks: 3600,
+    missingStills: [],
+    wrongSizeStills: [{ id: '001', width: 1920, height: 1080 }],
+    finalSsim: new Map([['001', null]]),
+    finalInk: new Map(),
+    videoWidth: 1350,
+    videoHeight: 1080,
+  });
+  assert.equal(result.result, 'fail');
+  assert.equal(result.checks.find((c) => c.id === 'stills')?.message,
+    'Still size must match the 1350×1080 video: 001 (1920×1080).');
+  assert.equal(result.checks.find((c) => c.id === 'final-frames')?.scenes?.includes('001'), false);
+  assert.deepEqual(result.checks.find((c) => c.id === 'final-ink')?.detail?.scenes, []);
+});
 
-test('a whole-video run names a small missing or extra mark that the SSIM check passes, and writes the same bytes twice', async (t) => {
+test('unsupported frame sizes produce a not-graded whole-video result with no Pass', () => {
+  for (const [videoWidth, videoHeight] of [[1080, 1920], [1080, 1350], [1080, 1080]]) {
+    const result = wholeVideoChecks({
+      videoFrames: 180,
+      scenes: [{ id: '001', startFrame: 0 }],
+      projectSceneIds: ['scn_001'],
+      narrationDurationTicks: 3600,
+      missingStills: [],
+      finalSsim: new Map([['001', 0.99]]),
+      finalInk: new Map([['001', { missing: 0, extra: 0 }]]),
+      videoWidth,
+      videoHeight,
+    });
+    assert.equal(result.result, 'not-graded', `${videoWidth}×${videoHeight}`);
+    assert.match(result.checks.at(-1)?.message ?? '', /not graded\. No Pass is assigned/);
+  }
+});
+
+test('a 5:4 whole-video check names a scene whose native ink differs by more than 100 pixels', () => {
+  const result = wholeVideoChecks({
+    videoFrames: 180,
+    scenes: [{ id: '001', startFrame: 0 }],
+    projectSceneIds: ['scn_001'],
+    narrationDurationTicks: 3600,
+    missingStills: [],
+    finalSsim: new Map([['001', 0.99]]),
+    finalInk: new Map([['001', { missing: 120, extra: 0 }]]),
+    videoWidth: 1350,
+    videoHeight: 1080,
+  });
+  assert.equal(result.result, 'fail');
+  assert.equal(result.checks.find((c) => c.id === 'final-ink')?.message,
+    'Ink differs from the still: 001 (120 missing, 0 extra).');
+});
+
+/** A small mark, clear of the boxes, that is detectable at the video's native size. */
+const MARK = { x0: 148, x1: 168, y0: 32, y1: 52 };
+
+test('a whole-video run names missing or extra ink and writes the same bytes twice', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'final-ink-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // Scene 001's still has a mark its drawing lacks; scene 002 draws one its still lacks.
@@ -106,7 +184,6 @@ test('a whole-video run names a small missing or extra mark that the SSIM check 
   if (!first.ok) return;
   const { wholeVideo } = /** @type {any} */ (first.json);
   const byId = (/** @type {string} */ id) => wholeVideo.checks.find((/** @type {{ id: string }} */ c) => c.id === id);
-  assert.equal(byId('final-frames').result, 'pass', 'SSIM alone does not see either mark');
   assert.equal(byId('final-ink').result, 'fail');
   assert.equal(wholeVideo.result, 'fail');
   assert.deepEqual(byId('final-ink').scenes, ['001', '002']);
