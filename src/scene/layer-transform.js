@@ -331,6 +331,23 @@ export function untransformPointsAboutBounds(points, bounds, transform) {
 }
 
 /**
+ * Strokes placed on the canvas, back in their layer's own pixels, so they can be
+ * measured against the layer PNG. A layer with no flip, scale or rotation gets
+ * its strokes back as they are.
+ * @template {{ points: ReadonlyArray<readonly [number, number]> }} T
+ * @param {ReadonlyArray<T>} strokes strokes of this layer only
+ * @param {{ bounds: { x: number, y: number, width: number, height: number }, transform?: unknown }} layer
+ * @returns {T[]}
+ */
+export function strokesInLayerPixels(strokes, layer) {
+  const transform = normalizeLayerTransform(layer.transform);
+  return strokes.map((stroke) => {
+    const points = untransformPointsAboutBounds(stroke.points, layer.bounds, transform);
+    return points === stroke.points ? stroke : { ...stroke, points };
+  });
+}
+
+/**
  * Axis-aligned bounding box of the layer after flip + matrix about centre.
  * @param {{ x: number, y: number, width: number, height: number }} bounds
  * @param {LayerTransform} transform

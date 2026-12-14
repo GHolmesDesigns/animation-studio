@@ -12,6 +12,14 @@ import {
   PASS_WIDTH,
   accumulateStrokeCoverage,
 } from '../scene/render-frame.js';
+import {
+  flippedLocal,
+  hasAffineTransform,
+  isIdentityTransform,
+  normalizeLayerTransform,
+  strokesInLayerPixels,
+  transformPointAboutBounds,
+} from '../scene/layer-transform.js';
 
 /** Absolute new-pixel floor: fewer than this → zero draw time. */
 export const NEW_PIXEL_ABS_MAX = 50;
@@ -44,7 +52,9 @@ export function belowNewPixelThreshold(newPixels, footprintPx) {
  *
  * With a layer PNG that has opaque pixels: counts non-transparent PNG pixels
  * newly uncovered under the reveal brush, excluding pixels hidden by an upper
- * opaque layer. Fill sweeps use the fill brush and area clip.
+ * opaque layer. Fill sweeps use the fill brush and area clip. Paths and pixels
+ * are compared in the layer's own pixels, so a flip, scale or rotation does not
+ * change the answer; what hides a pixel is looked up where the pixel is shown.
  *
  * Without opaque PNG content (blank or missing raster): counts newly covered
  * canvas pixels under the stroke-only brush widths, so exact retraces still
@@ -72,14 +82,18 @@ export function redundantPathIds(strokes, canvas, raster, allRasters = null) {
 
   /** @type {Map<string, Uint8Array> | null} */
   let fillClips = null;
+  // The paths arrive placed on the canvas; the PNG is read in the layer's own pixels.
+  const measured = useRaster && raster ? strokesInLayerPixels(strokes, raster) : strokes;
+  const transform = useRaster && raster ? normalizeLayerTransform(raster.transform) : null;
+  const moved = transform !== null && !isIdentityTransform(transform);
   if (useRaster && raster) {
-    fillClips = fillClipsFor(strokes, canvas, raster, brush ?? DEFAULT_REVEAL_BRUSH_DIAMETER_PX);
+    fillClips = fillClipsFor(measured, canvas, raster, brush ?? DEFAULT_REVEAL_BRUSH_DIAMETER_PX);
   }
 
   const revealed = new Uint8Array(width * height);
   const coverage = new Float64Array(width * height);
 
-  for (const stroke of strokes) {
+  for (const stroke of measured) {
     coverage.fill(0);
     const diameter = useRaster
       ? (stroke.pass === 'fill' ? FILL_SWEEP_BRUSH_DIAMETER_PX : /** @type {number} */ (brush))
@@ -108,7 +122,16 @@ export function redundantPathIds(strokes, canvas, raster, allRasters = null) {
           if (tx < 0 || tx >= width) continue;
           const k = ty * width + tx;
           if (coverage[k] === 0) continue;
-          const cover = topOpaque[k];
+          let shown = k;
+          if (moved) {
+            const [px, py] = transformPointAboutBounds(tx, ty, raster.bounds, transform);
+            const cx = Math.round(px);
+            const cy = Math.round(py);
+            // Shown off the canvas: the pen uncovers nothing anyone sees.
+            if (cx < 0 || cy < 0 || cx >= width || cy >= height) continue;
+            shown = cy * width + cx;
+          }
+          const cover = topOpaque[shown];
           if (cover !== NO_OPAQUE_STACK && cover > stackIndex) continue;
           if (src[(y * bw + x) * 4 + 3] === 0) continue;
           if (revealed[k] === 0) {
@@ -155,6 +178,10 @@ function buildTopOpaqueStack(width, height, layerRasters) {
   const order = [...layerRasters.values()]
     .sort((a, b) => a.stackIndex - b.stackIndex || a.id.localeCompare(b.id));
   for (const raster of order) {
+    // As in renderFrame: a flipped layer hides what is under its flipped art,
+    // and a scaled or rotated one never fully hides anything.
+    const transform = normalizeLayerTransform(raster.transform);
+    if (hasAffineTransform(transform)) continue;
     const { x: ox, y: oy, width: bw, height: bh } = raster.bounds;
     const { data: src, stackIndex } = raster;
     for (let y = 0; y < bh; y += 1) {
@@ -163,7 +190,8 @@ function buildTopOpaqueStack(width, height, layerRasters) {
       for (let x = 0; x < bw; x += 1) {
         const tx = ox + x;
         if (tx < 0 || tx >= width) continue;
-        if (src[(y * bw + x) * 4 + 3] !== 255) continue;
+        const [sx, sy] = flippedLocal(x, y, bw, bh, transform);
+        if (src[(sy * bw + sx) * 4 + 3] !== 255) continue;
         top[ty * width + tx] = stackIndex;
       }
     }

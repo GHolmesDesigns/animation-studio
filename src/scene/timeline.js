@@ -226,13 +226,14 @@ export function assertFrame(timeline, frame) {
 }
 
 /**
- * Pen and hand follow flipped / scaled / rotated path points.
+ * Pen and hand follow flipped / scaled / rotated path points. A saved
+ * project's timing is rebuilt through this too, so a reopen places them alike.
  * Brush reveal with an affine transform still samples in layer pixels
  * (see render-frame.js); these points are the canvas-space tip route.
  * @param {ReadonlyArray<readonly [number, number]>} points
  * @param {import('./import-prepared-scene.js').SceneLayer | undefined} layer
  */
-function transformStrokePoints(points, layer) {
+export function transformStrokePoints(points, layer) {
   if (!layer) return points;
   const transform = normalizeLayerTransform(layer.transform);
   if (isIdentityTransform(transform)) return points;
