@@ -15,7 +15,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { findDuplicateDrawNumbers, parseDrawNumber } from '../scene/draw-order.js';
+import { findDuplicateDrawNumbers, parseDrawNumber, parseLetterDrawNumber } from '../scene/draw-order.js';
 import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { PSD_LIMITS, PsdError, readPsdLayerTree } from '../scene/psd-layers.js';
@@ -520,6 +520,9 @@ export function importStudioPsdScene(projectsDir, projectId, body, options = {})
       }
       const group = resolveTopLevelGroup(tree, body.group);
       if (!group.ok) return group;
+      // A completely lettered group carries its order in the single-letter
+      // names. Any other name keeps the established numeric-name behavior.
+      const letteredGroup = group.names.every((name) => parseLetterDrawNumber(name) !== null);
       const decoded = decodeGroup(upload.path, body.group, group.names);
       if (!decoded.ok) return decoded;
       if (decoded.width !== header.width || decoded.height !== header.height) {
@@ -543,7 +546,7 @@ export function importStudioPsdScene(projectsDir, projectId, body, options = {})
         kept.push({
           name: crop.name,
           hidden: crop.hidden,
-          drawNumber: parseDrawNumber(crop.name),
+          drawNumber: letteredGroup ? parseLetterDrawNumber(crop.name) : parseDrawNumber(crop.name),
           x: crop.x,
           y: crop.y,
           width: crop.width,
