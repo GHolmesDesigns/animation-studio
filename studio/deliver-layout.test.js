@@ -152,6 +152,7 @@ test('preflight chips follow narration on the project summary and still render w
   const present = {
     folderId: 'lesson',
     name: 'Week one',
+    size: { width: 1080, height: 1350 },
     narration: {
       status: 'present',
       file: 'audio/narration.wav',
@@ -161,11 +162,12 @@ test('preflight chips follow narration on the project summary and still render w
   };
   assert.doesNotThrow(() => renderPreflight(doc, list, present));
   const presentNarration = walk(list).find((el) => el.getAttribute?.('data-preflight') === 'narration');
-  const presentFrame = walk(list).find((el) => el.getAttribute?.('data-preflight') === 'frame-1080p30');
+  const presentFrame = walk(list).find((el) => el.getAttribute?.('data-preflight') === 'frame-project');
   assert.equal(presentNarration.getAttribute('data-state'), 'present');
   assert.equal(presentNarration.textContent, 'Present');
   assert.equal(presentFrame.getAttribute('data-state'), 'ready');
   assert.equal(presentFrame.textContent, 'Ready');
+  assert.match(textOf(list), /1080×1350, 30 fps frame/);
   assert.match(textOf(list), /4K frame/);
   assert.match(textOf(list), /Multi-aspect/);
   assert.equal(walk(list).some((el) => el.tag === 'button'), false);
@@ -183,7 +185,8 @@ test('preflight chips follow narration on the project summary and still render w
       renderExportQueueResult(doc, doc.createElement('div'), { ok: false, cancelled: true });
     });
     const narration = walk(list).find((el) => el.getAttribute?.('data-preflight') === 'narration');
-    const frame = walk(list).find((el) => el.getAttribute?.('data-preflight') === 'frame-1080p30');
+    const frame = walk(list).find((el) => el.getAttribute?.('data-preflight') === 'frame-project');
+    assert.match(textOf(list), /Project size, 30 fps frame/);
     assert.equal(narration.textContent, 'Missing');
     assert.equal(narration.getAttribute('data-state'), 'missing');
     assert.equal(frame.textContent, 'Ready');
@@ -199,13 +202,13 @@ test('preflight chips follow narration on the project summary and still render w
   assert.match(js, /renderPreflight\(document, preflightList, project\)/);
 });
 
-test('only the MP4 1080p30 row is tied to the export button and Later rows do not post', () => {
+test('only the MP4 row at the project size is tied to the export button and Later rows do not post', () => {
   assert.deepEqual(
     OUTPUT_ROWS.map((row) => [row.format, row.resolution, row.language, row.state]),
     [
-      ['MP4', '1080p30', 'English', 'today'],
+      ['MP4', 'project', 'English', 'today'],
       ['MP4', '4K', 'English', 'later'],
-      ['Other', '1080p30', 'English', 'later'],
+      ['Other', 'project', 'English', 'later'],
       ['MP4', 'Multi-aspect', 'English', 'later'],
     ],
   );
@@ -222,14 +225,15 @@ test('only the MP4 1080p30 row is tied to the export button and Later rows do no
     if (tag === 'button') mintedButtons += 1;
     return creating(tag);
   };
-  renderOutputMatrix(doc, tbody, exportButton);
+  renderOutputMatrix(doc, tbody, exportButton, { width: 1350, height: 1080 });
   assert.equal(mintedButtons, 0);
   assert.equal(tbody.children.length, OUTPUT_ROWS.length);
 
   const today = tbody.children.filter((row) => row.getAttribute('data-state') === 'today');
   assert.equal(today.length, 1);
   assert.equal(today[0].getAttribute('data-format'), 'MP4');
-  assert.equal(today[0].getAttribute('data-resolution'), '1080p30');
+  assert.equal(today[0].getAttribute('data-resolution'), 'project');
+  assert.match(textOf(today[0]), /1350×1080, 30 fps/);
   assert.equal(walk(today[0]).some((el) => el.id === 'btn-export'), true);
   assert.match(textOf(today[0]), /English/);
   assert.match(textOf(today[0]), /Today/);
@@ -263,7 +267,8 @@ test('only the MP4 1080p30 row is tied to the export button and Later rows do no
   const actionable = rows.filter((row) => row.includes('id="btn-export"'));
   assert.equal(actionable.length, 1);
   assert.match(actionable[0], /data-format="MP4"/);
-  assert.match(actionable[0], /data-resolution="1080p30"/);
+  assert.match(actionable[0], /data-resolution="project"/);
+  assert.match(actionable[0], />Project size, 30 fps</);
   assert.match(actionable[0], /data-state="today"/);
   assert.match(actionable[0], />Today</);
   for (const row of rows) {
@@ -278,6 +283,7 @@ test('only the MP4 1080p30 row is tied to the export button and Later rows do no
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /renderOutputMatrix\(document, outputMatrixBody, btnExport\)/);
+  assert.match(js, /renderOutputMatrix\(document, outputMatrixBody, btnExport, project\.size\)/);
   assert.equal(js.match(/await streamExport\(/g)?.length, 1);
   assert.equal(js.match(/JSON\.stringify\(\{ stream: true \}\)/g)?.length, 1);
   const exportClick = js.slice(
