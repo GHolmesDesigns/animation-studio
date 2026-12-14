@@ -1,46 +1,31 @@
 // @ts-check
-// Audio mix plan for preview and later export (decision record 0009).
-//
-// This card ships a single project voiceover clip. Music, fades, ducking and
-// multi-track mixing stay out of scope.
+// Shared preview/export audio plan (decisions 0009 and 0103).
 
 /**
- * @typedef {import('../project/project-schema.js').NarrationRef} NarrationRef
- * @typedef {{
- *   track: 'voice',
- *   file: string | null,
- *   startTicks: number,
- *   durationTicks: number,
- *   gain: number,
- *   sampleRate: number,
- *   channels: number,
- *   bitsPerSample: number,
- * }} MixClip
+ * @typedef {{ track: 'voice' | 'music', file: string | null, startTicks: number,
+ *   durationTicks: number, gain: number, sampleRate: number, channels: number,
+ *   bitsPerSample: number, loop?: boolean, fadeOutTicks?: number }} MixClip
  * @typedef {{ clips: ReadonlyArray<MixClip> }} MixPlan
  */
 
-/**
- * Build the mix plan for a project that may or may not have narration yet.
- * @param {{ narration: NarrationRef }} project
- * @returns {MixPlan}
- */
+/** @param {{ narration: import('../project/project-schema.js').NarrationRef | null,
+ * music?: import('../project/project-schema.js').MusicRef | null }} project */
 export function mixPlan(project) {
+  /** @type {MixClip[]} */
+  const clips = [];
   const narration = project.narration;
-  if (narration === null) {
-    return Object.freeze({ clips: Object.freeze([]) });
-  }
-  return Object.freeze({
-    clips: Object.freeze([
-      Object.freeze({
-        track: /** @type {const} */ ('voice'),
-        file: narration.file,
-        startTicks: 0,
-        durationTicks: narration.durationTicks,
-        gain: 1,
-        sampleRate: narration.sampleRate,
-        channels: narration.channels,
-        bitsPerSample: narration.bitsPerSample,
-      }),
-    ]),
-  });
+  if (narration !== null) clips.push(Object.freeze({
+    track: 'voice', file: narration.file, startTicks: 0,
+    durationTicks: narration.durationTicks, gain: 1,
+    sampleRate: narration.sampleRate, channels: narration.channels,
+    bitsPerSample: narration.bitsPerSample,
+  }));
+  const music = project.music ?? null;
+  if (music !== null) clips.push(Object.freeze({
+    track: 'music', file: music.file, startTicks: 0,
+    durationTicks: music.durationTicks, gain: 10 ** (music.gainDb / 20),
+    sampleRate: music.sampleRate, channels: music.channels,
+    bitsPerSample: music.bitsPerSample, loop: true, fadeOutTicks: 900,
+  }));
+  return Object.freeze({ clips: Object.freeze(clips) });
 }

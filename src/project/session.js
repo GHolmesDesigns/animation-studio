@@ -11,6 +11,7 @@ import {
   setLayerTranslate, setSceneLayerStack,
 } from './layers.js';
 import { importNarration, narrationOverrun } from './narration.js';
+import { importMusic, removeMusic, setMusicGain } from './music.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
 import { freezeRenderSnapshot, loadRenderSnapshot, preflightFreeze } from './snapshot.js';
@@ -140,6 +141,24 @@ export class ProjectSession {
       this.#lastFailure = { errors: result.errors };
     }
     return result;
+  }
+
+  /** @param {string} sourcePath */
+  importMusic(sourcePath) {
+    if (this.#project === null) return { ok: false, errors: [{ code: 'project.none', path: '', message: 'No project is open to receive music.' }] };
+    const result = importMusic(this.#project, sourcePath);
+    if (result.ok) { this.#project = result.project; this.#lastFailure = null; }
+    else this.#lastFailure = { errors: result.errors };
+    return result;
+  }
+
+  /** @param {number} gainDb */
+  setMusicGain(gainDb) {
+    return this.#editProject((project) => setMusicGain(project, gainDb));
+  }
+
+  removeMusic() {
+    return this.#editProject(removeMusic);
   }
 
   /**
@@ -507,6 +526,7 @@ export function summarizeProject(project) {
         durationTicks: project.narration.durationTicks,
         sampleRate: project.narration.sampleRate,
       },
+    music: project.music === null ? null : { ...project.music },
     narrationOverrun: narrationOverrun(project),
     scenes: project.scenes.map((entry, order) => ({
       id: entry.scene.id,

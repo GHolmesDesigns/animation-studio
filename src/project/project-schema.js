@@ -13,12 +13,16 @@ import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 9;
+export const PROJECT_SCHEMA_VERSION = 10;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
 export const RENDERS_DIR = 'renders';
 export const NARRATION_DIR = 'narration';
+export const MUSIC_DIR = 'music';
+export const MUSIC_GAIN_MIN_DB = -40;
+export const MUSIC_GAIN_MAX_DB = 0;
+export const DEFAULT_MUSIC_GAIN_DB = -18;
 
 export const PROJECT_LIMITS = Object.freeze({
   documentBytes: 4 * 1024 * 1024,
@@ -26,6 +30,7 @@ export const PROJECT_LIMITS = Object.freeze({
   nameLength: 200,
   errors: 50,
   narrationBytes: 64 * 1024 * 1024,
+  musicBytes: 64 * 1024 * 1024,
 });
 
 const ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -61,6 +66,8 @@ const TICKS_PER_FRAME = 20;
  *   words: ReadonlyArray<NarrationWord> | null,
  *   wordsSource: NarrationWordsSource | null,
  * }} NarrationRef
+ * @typedef {{ file: string, sha256: string, durationTicks: number, durationSamples: number,
+ *   sampleRate: number, channels: number, bitsPerSample: number, gainDb: number }} MusicRef
  * @typedef {{ text: string, startTicks: number, endTicks: number }} NarrationWord
  * @typedef {{ engine: string, model: string, narrationSha256: string }} NarrationWordsSource
  * @typedef {{
@@ -91,6 +98,7 @@ const TICKS_PER_FRAME = 20;
  *   ticksPerSecond: number,
  *   size: import('../scene/frame-sizes.js').FrameSize,
  *   narration: NarrationRef | null,
+ *   music: MusicRef | null,
  *   scenes: ReadonlyArray<ProjectSceneRef>,
  * }} ProjectDocument
  */
@@ -165,6 +173,11 @@ export function validateProjectDocument(document) {
   // versions are accepted here and filled by migrateProjectDocument.
   if (document.schemaVersion >= 2) {
     validateNarration(document.narration, document.schemaVersion, fail);
+  }
+  if (document.schemaVersion >= 10) {
+    if (!Object.prototype.hasOwnProperty.call(document, 'music')) {
+      fail('field.missing', '/music', 'music is required (null when no music track is attached).');
+    } else validateMusic(document.music, fail);
   }
   if (document.schemaVersion >= 9 && !isFrameSize(document.size)) {
     fail('field.invalid', '/size', `size must be {width, height} for one of ${frameSizeChoices()}.`);
@@ -271,6 +284,35 @@ function validateNarration(narration, schemaVersion, fail) {
     for (const error of narrationWordErrors(narration.words, narration.wordsSource, durationTicks, sha256)) {
       fail(error.code, error.path, error.message);
     }
+  }
+}
+
+/** @param {unknown} music @param {(code: string, path: string, message: string) => void} fail */
+function validateMusic(music, fail) {
+  if (music === null) return;
+  if (!isObject(music)) {
+    fail('field.invalid', '/music', 'music must be null or an object.');
+    return;
+  }
+  if (typeof music.file !== 'string' || !isSafeRelativeDirectory(music.file)
+    || !String(music.file).startsWith(`${MUSIC_DIR}/`) || !String(music.file).toLowerCase().endsWith('.wav')) {
+    fail('music.invalid', '/music/file', `music.file must be a relative .wav path under "${MUSIC_DIR}/".`);
+  }
+  if (typeof music.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(music.sha256)) {
+    fail('music.invalid', '/music/sha256', 'music.sha256 must be a lowercase SHA-256 digest.');
+  }
+  if (!Number.isInteger(music.sampleRate) || /** @type {number} */ (music.sampleRate) <= 0
+    || (music.channels !== 1 && music.channels !== 2) || music.bitsPerSample !== 16) {
+    fail('music.invalid', '/music/format', 'Music must be 16-bit PCM WAV with one or two channels and a valid sample rate.');
+  }
+  if (!Number.isInteger(music.durationTicks) || /** @type {number} */ (music.durationTicks) < TICKS_PER_FRAME
+    || /** @type {number} */ (music.durationTicks) % TICKS_PER_FRAME !== 0
+    || !Number.isInteger(music.durationSamples) || /** @type {number} */ (music.durationSamples) <= 0) {
+    fail('music.invalid', '/music/durationTicks', 'Music duration must be positive and frame aligned.');
+  }
+  if (!Number.isFinite(music.gainDb) || /** @type {number} */ (music.gainDb) < MUSIC_GAIN_MIN_DB
+    || /** @type {number} */ (music.gainDb) > MUSIC_GAIN_MAX_DB) {
+    fail('music.invalid', '/music/gainDb', `Music gain must be from ${MUSIC_GAIN_MIN_DB} to ${MUSIC_GAIN_MAX_DB} dB.`);
   }
 }
 

@@ -45,6 +45,7 @@ import {
  *   directory: string,
  *   scenes: ReadonlyArray<ProjectScene>,
  *   narrationBytes: Buffer | null,
+ *   musicBytes: Buffer | null,
  * }} RenderSnapshot
  */
 
@@ -128,6 +129,17 @@ export function preflightFreeze(project, fonts = []) {
       if (digest !== project.narration.sha256) {
         fail('narration.changed', '/narration/sha256',
           'Narration bytes do not match the saved digest.');
+      }
+    }
+  }
+  if (project.music !== null) {
+    const musicPath = project.directory === null ? null : join(project.directory, ...project.music.file.split('/'));
+    if (project.musicBytes === null && (musicPath === null || !existsSync(musicPath))) {
+      fail('music.missing', '/music/file', `Required music file "${project.music.file}" is missing.`);
+    } else {
+      const bytes = project.musicBytes ?? readFileSync(/** @type {string} */ (musicPath));
+      if (bytes.byteLength > 64 * 1024 * 1024 || createHash('sha256').update(bytes).digest('hex') !== project.music.sha256) {
+        fail('music.changed', '/music/sha256', 'Music bytes exceed the file limit or do not match the saved digest.');
       }
     }
   }
@@ -409,8 +421,24 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       };
     }
 
+    /** @type {import('./project-schema.js').MusicRef | null} */
+    let music = null;
+    if (project.music !== null) {
+      const name = project.music.file.split('/').pop() ?? 'track.wav';
+      const rel = `music/${name}`;
+      const dest = join(staging, ...rel.split('/'));
+      mkdirSync(dirname(dest), { recursive: true });
+      const bytes = project.musicBytes ?? readFileSync(join(projectRoot, ...project.music.file.split('/')));
+      writeFileSync(dest, bytes);
+      const digest = createHash('sha256').update(readFileSync(dest)).digest('hex');
+      if (digest !== project.music.sha256) {
+        rmSync(staging, { recursive: true, force: true });
+        return failed([{ code: 'music.changed', path: '/music/sha256', message: 'Music bytes do not match their digest after copy.' }]);
+      }
+      music = { ...project.music, file: rel, sha256: digest };
+    }
     const inputIdentities = buildInputIdentities(
-      sceneRefs, narration, frozenFonts, engine, exportSettings, frozenPen,
+      sceneRefs, narration, frozenFonts, engine, exportSettings, frozenPen, music,
     );
 
     /** @type {SnapshotDocument} */
@@ -426,6 +454,7 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       pen: frozenPen,
       export: exportSettings,
       narration,
+      music,
       scenes: sceneRefs,
       inputIdentities,
     };
@@ -618,6 +647,16 @@ export function loadRenderSnapshot(directory) {
     }
   }
 
+  let musicBytes = null;
+  if (document.music !== null) {
+    const musicPath = join(root, ...document.music.file.split('/'));
+    if (!existsSync(musicPath)) return failed([{ code: 'music.missing', path: '/music/file', message: `Required music file "${document.music.file}" is missing from the snapshot.` }]);
+    musicBytes = readFileSync(musicPath);
+    if (createHash('sha256').update(musicBytes).digest('hex') !== document.music.sha256) {
+      return failed([{ code: 'music.changed', path: '/music/sha256', message: 'Music file no longer matches the frozen snapshot (hash mismatch).' }]);
+    }
+  }
+
   for (let i = 0; i < document.fonts.length; i += 1) {
     const font = document.fonts[i];
     const fontPath = join(root, ...font.file.split('/'));
@@ -682,6 +721,7 @@ export function loadRenderSnapshot(directory) {
       directory: root,
       scenes,
       narrationBytes,
+      musicBytes,
     }),
   };
 }
@@ -694,9 +734,10 @@ export function loadRenderSnapshot(directory) {
  * @param {EngineIdentity} engine
  * @param {ExportSettings} exportSettings
  * @param {PenPin | null} [pen]
+ * @param {import('./project-schema.js').MusicRef | null} [music]
  * @returns {InputIdentities}
  */
-export function buildInputIdentities(scenes, narration, fonts, engine, exportSettings, pen = null) {
+export function buildInputIdentities(scenes, narration, fonts, engine, exportSettings, pen = null, music = null) {
   return Object.freeze({
     scenes: Object.freeze(scenes.map((scene) => Object.freeze({
       id: scene.id,
@@ -709,6 +750,7 @@ export function buildInputIdentities(scenes, narration, fonts, engine, exportSet
       objectCuesSha256: sha256Text(JSON.stringify(scene.objectCues)),
     }))),
     narrationSha256: narration === null ? null : narration.sha256,
+    musicSha256: music === null ? null : music.sha256,
     fontsSha256: sha256Text(JSON.stringify(fonts)),
     penSha256: pen === null ? null : pen.sha256,
     engine,

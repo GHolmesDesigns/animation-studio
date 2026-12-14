@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { composeExportFrame, exportFrameCount, snapshotMixPlan } from './export-compose.js';
+import { videoDurationTicks } from './cues.js';
 import {
   probeMedia, resolveBinary, runBinary, runBinaryWithFrames,
 } from './export-ffmpeg.js';
@@ -223,7 +224,17 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
     );
 
     const mix = snapshotMixPlan(snapshot);
-    if (mix.clips.length > 0 && snapshot.narrationBytes !== null) {
+    const music = snapshot.document.music;
+    if (music !== null) {
+      if (snapshot.musicBytes === null) return failed([{ code: 'music.missing', path: '/music', message: 'Snapshot music bytes are missing; cannot mix the soundtrack.' }]);
+      const musicPath = join(stagingRoot, 'music.wav');
+      writeFileSync(musicPath, snapshot.musicBytes);
+      audioPath = join(stagingRoot, 'mix.wav');
+      const mixed = await buildMusicMix(ffmpeg, musicPath, snapshot.narrationBytes, audioPath,
+        videoDurationTicks({ scenes: snapshot.scenes }) / 600, frameCount / settings.fps,
+        mix.clips.find((clip) => clip.track === 'music')?.gain ?? 10 ** (-18 / 20), options.signal ?? null);
+      if (!mixed.ok) return failed(mixed.errors);
+    } else if (mix.clips.length > 0 && snapshot.narrationBytes !== null) {
       audioPath = join(stagingRoot, 'voice.wav');
       writeFileSync(audioPath, snapshot.narrationBytes);
     } else if (snapshot.document.narration !== null && snapshot.narrationBytes === null) {
@@ -353,6 +364,22 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
   } finally {
     rmSync(stagingRoot, { recursive: true, force: true });
   }
+}
+
+/** Create the shared music+voice mix at the exact video duration. */
+async function buildMusicMix(ffmpeg, musicPath, voiceBytes, outputPath, musicDuration, outputDuration, gain, signal) {
+  const voicePath = voiceBytes === null ? null : `${outputPath}.voice.wav`;
+  if (voicePath !== null) writeFileSync(voicePath, voiceBytes);
+  const fadeStart = Math.max(0, musicDuration - 1.5);
+  const fadeDuration = Math.min(1.5, musicDuration);
+  const musicFilter = `volume=${gain},afade=t=out:st=${fadeStart}:d=${fadeDuration},atrim=duration=${musicDuration}[music]`;
+  const filters = voicePath === null
+    ? `[0:a]${musicFilter};[music]atrim=duration=${outputDuration},asetpts=PTS-STARTPTS[out]`
+    : `[0:a]${musicFilter};[1:a]aformat=sample_rates=44100:channel_layouts=stereo[voice];[music][voice]amix=inputs=2:duration=longest:normalize=0,atrim=duration=${outputDuration},asetpts=PTS-STARTPTS[out]`;
+  const args = ['-nostdin', '-y', '-v', 'error', '-stream_loop', '-1', '-i', musicPath];
+  if (voicePath !== null) args.push('-i', voicePath);
+  args.push('-filter_complex', filters, '-map', '[out]', '-t', String(outputDuration), '-ar', '44100', '-ac', '2', '-c:a', 'pcm_s16le', outputPath);
+  return runBinary(ffmpeg, args, { timeoutMs: ENCODE_TIMEOUT_MS, signal });
 }
 
 /**

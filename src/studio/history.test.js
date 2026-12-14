@@ -17,6 +17,7 @@ import { decodePng } from '../scene/png-decode.js';
 import { solidRgba, buildRgbaPsd } from '../scene/testing/psd-rgba-build.js';
 import { encodePng } from '../scene/testing/png-encode.js';
 import { loadProject, ProjectSession, remasterScene } from '../project/index.js';
+import { resolveBinary, runBinary } from '../project/export-ffmpeg.js';
 import { createStudioServer } from './http.js';
 import { hashStudioProjectState, HISTORY_KEEP_TICKS, HISTORY_STEP_CAP } from './history.js';
 import { clearStudioProjectCache } from './projects.js';
@@ -918,6 +919,73 @@ test('undo of a scene delete restores layers, paths and cues after a later add r
   } finally {
     cleanup(projectsDir);
   }
+});
+
+test('music upload, level, removal, reload, and history restore the project soundtrack', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-history-music-'));
+  try {
+    const dir = savePilot(projectsDir, 'music');
+    const before = hashProjectFolder(dir);
+    const track = buildPcmWav({ durationTicks: 5 * TICKS_PER_SECOND, sampleRate: 44100, channels: 2 });
+    await withStudio(projectsDir, () => 80, async (port) => {
+      const invalid = await postRaw(port, '/api/projects/music/music', Buffer.from('not audio'), {
+        'content-type': 'audio/wav', 'x-file-name': 'music.wav',
+      });
+      assert.equal(invalid.status, 400);
+      assert.equal(hashProjectFolder(dir), before, 'refusing a bad upload must leave the project byte-identical');
+
+      const added = await postRaw(port, '/api/projects/music/music', track, {
+        'content-type': 'audio/wav', 'x-file-name': 'brightwell-theme.wav',
+      });
+      assert.equal(added.status, 200, added.raw);
+      const addedBody = JSON.parse(added.raw);
+      assert.equal(addedBody.project.music.status, 'present');
+      assert.equal(addedBody.project.music.gainDb, -18);
+      assert.equal(existsSync(join(dir, 'music', 'brightwell-theme.wav')), true);
+      const audio = await fetch(`http://127.0.0.1:${port}/api/projects/music/music/audio`);
+      assert.equal(audio.status, 200);
+      assert.deepEqual(Buffer.from(await audio.arrayBuffer()), track);
+
+      const sourceWav = join(projectsDir, 'music-source.wav');
+      const mp3Path = join(projectsDir, 'music-source.mp3');
+      writeFileSync(sourceWav, track);
+      const ffmpeg = resolveBinary('ffmpeg');
+      assert.ok(ffmpeg);
+      const encoded = await runBinary(ffmpeg, ['-nostdin', '-y', '-v', 'error', '-i', sourceWav, '-codec:a', 'libmp3lame', '-q:a', '9', mp3Path]);
+      assert.equal(encoded.ok, true, JSON.stringify(encoded.errors));
+      const replaced = await postRaw(port, '/api/projects/music/music', readFileSync(mp3Path), {
+        'content-type': 'audio/mpeg', 'x-file-name': 'brightwell-theme.mp3',
+      });
+      assert.equal(replaced.status, 200, replaced.raw);
+      assert.equal(JSON.parse(replaced.raw).project.music.file, 'music/brightwell-theme.wav');
+      assert.equal(readFileSync(join(dir, 'music', 'brightwell-theme.wav')).subarray(0, 4).toString(), 'RIFF');
+
+      const level = await postJson(port, '/api/projects/music/music/level', { gainDb: -24 });
+      assert.equal(level.response.status, 200, JSON.stringify(level.body));
+      assert.equal(level.body.project.music.gainDb, -24);
+      const undoneLevel = await step(port, 'music', 'undo');
+      assert.equal(undoneLevel.response.status, 200, JSON.stringify(undoneLevel.body));
+      assert.equal(undoneLevel.body.project.music.gainDb, -18);
+      const redoneLevel = await step(port, 'music', 'redo');
+      assert.equal(redoneLevel.response.status, 200, JSON.stringify(redoneLevel.body));
+      assert.equal(redoneLevel.body.project.music.gainDb, -24);
+
+      const removed = await fetchJson(port, '/api/projects/music/music', { method: 'DELETE' });
+      assert.equal(removed.response.status, 200, JSON.stringify(removed.body));
+      assert.equal(removed.body.project.music.status, 'missing');
+      assert.equal(existsSync(join(dir, 'music')), false);
+      const undoneRemove = await step(port, 'music', 'undo');
+      assert.equal(undoneRemove.response.status, 200, JSON.stringify(undoneRemove.body));
+      assert.equal(undoneRemove.body.project.music.gainDb, -24);
+      assert.equal(existsSync(join(dir, 'music', 'brightwell-theme.wav')), true);
+      const redoneRemove = await step(port, 'music', 'redo');
+      assert.equal(redoneRemove.response.status, 200, JSON.stringify(redoneRemove.body));
+      assert.equal(redoneRemove.body.project.music.status, 'missing');
+    });
+    const reopened = loadProject(dir);
+    assert.equal(reopened.ok, true, JSON.stringify(reopened.ok ? null : reopened.errors));
+    if (reopened.ok) assert.equal(reopened.project.music, null);
+  } finally { cleanup(projectsDir); }
 });
 
 test('undo still works after a restart for a step younger than 24 hours', async () => {
