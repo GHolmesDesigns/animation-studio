@@ -10,6 +10,7 @@ import {
   cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
+import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
 import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { normalizeLayerTransform, serializeLayerTransform } from '../scene/layer-transform.js';
@@ -49,6 +50,7 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  *   name: string,
  *   fps: number,
  *   ticksPerSecond: number,
+ *   size: import('../scene/frame-sizes.js').FrameSize,
  *   directory: string | null,
  *   narration: NarrationRef | null,
  *   narrationBytes: Buffer | null,
@@ -84,9 +86,15 @@ export function remasterScene(scene, id, name) {
  *   objectCues?: ReadonlyArray<ObjectCue>,
  *   phrase?: string | null,
  * }>} entries
+ * @param {{ size?: import('../scene/frame-sizes.js').FrameSize }} [options]
+ *   size is the project's frame size; 16:9 when omitted (decision 0100).
  * @returns {{ ok: true, project: Project } | { ok: false, errors: ProjectError[] }}
  */
-export function createProject(id, name, entries) {
+export function createProject(id, name, entries, options = {}) {
+  const size = options.size ?? DEFAULT_FRAME_SIZE;
+  if (!isFrameSize(size)) {
+    return failed([{ code: 'field.invalid', path: '/size', message: `size must be {width, height} for one of ${frameSizeChoices()}.` }]);
+  }
   if (entries.length === 0) {
     return failed([{ code: 'field.missing', path: '/scenes', message: 'At least one scene is required.' }]);
   }
@@ -128,6 +136,7 @@ export function createProject(id, name, entries) {
       name,
       fps: 30,
       ticksPerSecond: 600,
+      size: { width: size.width, height: size.height },
       directory: null,
       narration: null,
       narrationBytes: null,
@@ -235,6 +244,7 @@ export function saveProject(directory, project) {
       name: project.name,
       fps: 30,
       ticksPerSecond: 600,
+      size: { width: project.size.width, height: project.size.height },
       narration,
       scenes: sceneRefs,
     };
@@ -433,6 +443,7 @@ export function loadProject(directory) {
       name: document.name,
       fps: document.fps,
       ticksPerSecond: document.ticksPerSecond,
+      size: { width: document.size.width, height: document.size.height },
       directory: root,
       narration,
       narrationBytes,

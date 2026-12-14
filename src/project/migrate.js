@@ -5,6 +5,7 @@
 // fixtures/archived-projects/vN/. Reading always migrates to the current
 // version before the session replaces an open project.
 
+import { DEFAULT_FRAME_SIZE } from '../scene/frame-sizes.js';
 import { PROJECT_SCHEMA_VERSION } from './project-schema.js';
 import { defaultObjectReveal } from './reveal.js';
 
@@ -135,6 +136,17 @@ export const MIGRATIONS = Object.freeze({
   8: (doc) => ({
     ...doc,
     schemaVersion: 8,
+  }),
+  /**
+   * Schema 9 stores the project's frame size (decision 0100 / C168). Every
+   * older project was made for 1920×1080, so that is what it opens as. Its
+   * scenes are not touched, so its frames are the same as before.
+   * @param {ProjectDocument} doc
+   */
+  9: (doc) => ({
+    ...doc,
+    schemaVersion: 9,
+    size: { ...DEFAULT_FRAME_SIZE },
   }),
 });
 

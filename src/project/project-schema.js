@@ -3,15 +3,17 @@
 // Schema 6 adds an optional word anchor on each object cue.
 // Schema 7 stores each scene's narration opening phrase (decision 0077 / C129).
 // Schema 8 records which word ties were picked by hand (decision 0089 / C154).
+// Schema 9 stores the project's frame size (decision 0100 / C168).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
 // project in one pass, and it never touches the file system.
 
+import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 8;
+export const PROJECT_SCHEMA_VERSION = 9;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -87,6 +89,7 @@ const TICKS_PER_FRAME = 20;
  *   name: string,
  *   fps: number,
  *   ticksPerSecond: number,
+ *   size: import('../scene/frame-sizes.js').FrameSize,
  *   narration: NarrationRef | null,
  *   scenes: ReadonlyArray<ProjectSceneRef>,
  * }} ProjectDocument
@@ -162,6 +165,9 @@ export function validateProjectDocument(document) {
   // versions are accepted here and filled by migrateProjectDocument.
   if (document.schemaVersion >= 2) {
     validateNarration(document.narration, document.schemaVersion, fail);
+  }
+  if (document.schemaVersion >= 9 && !isFrameSize(document.size)) {
+    fail('field.invalid', '/size', `size must be {width, height} for one of ${frameSizeChoices()}.`);
   }
 
   if (!Array.isArray(document.scenes) || document.scenes.length === 0) {
