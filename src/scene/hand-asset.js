@@ -5,18 +5,24 @@
 // 0021). A hand is a PSD with hand, tip, and optional shadow layers, or three
 // PNGs on one shared canvas (`*-arm.png`, `*-tip.png`, `*-shadow.png`). The
 // angle is fixed. Scale is 1/2 because the master is delivered at 2× the
-// 1080p size. The tip layer is not drawn; it only locates the marker tip.
+// 1080p size, and it is 1/2 at every frame size. The tip layer is not drawn; it
+// only locates the marker tip. The rest point and the reach rule follow the
+// frame the hand is drawn in (decision 0101).
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { DEFAULT_FRAME_SIZE } from './frame-sizes.js';
 import { decodePng } from './png-decode.js';
 import { PsdError, readPsdLayerCanvases } from './psd-rgba.js';
 import { encodePng } from './testing/png-encode.js';
 
-/** Export frame the intake rules are measured against. */
-export const HAND_FRAME_WIDTH = 1920;
-export const HAND_FRAME_HEIGHT = 1080;
+/**
+ * The 1080p frame the height rule is measured against, whatever size the project
+ * is: the hand keeps the same size in pixels at every frame size.
+ */
+export const HAND_FRAME_WIDTH = DEFAULT_FRAME_SIZE.width;
+export const HAND_FRAME_HEIGHT = DEFAULT_FRAME_SIZE.height;
 
 /**
  * Masters are delivered at 2× the 1080p size (marker tip to wrist about 500 px
@@ -28,11 +34,57 @@ export const HAND_RENDER_SCALE = 0.5;
 export const HAND_HEIGHT_SHARE_MIN = 0.45;
 export const HAND_HEIGHT_SHARE_MAX = 0.65;
 
-/** Tip rest just outside the bottom-right of the 1080p frame, so the hand enters from off screen. */
-export const HAND_REST = Object.freeze({
-  x: HAND_FRAME_WIDTH + 64,
-  y: HAND_FRAME_HEIGHT + 64,
-});
+/** How far past the bottom-right corner the tip rests, in frame pixels. */
+const HAND_REST_MARGIN_PX = 64;
+
+/**
+ * Tip rest just outside the bottom-right of a frame, so the hand enters from off screen.
+ * @param {import('./frame-sizes.js').FrameSize} [frame]
+ * @returns {Readonly<{ x: number, y: number }>}
+ */
+export function handRest(frame = DEFAULT_FRAME_SIZE) {
+  return Object.freeze({
+    x: frame.width + HAND_REST_MARGIN_PX,
+    y: frame.height + HAND_REST_MARGIN_PX,
+  });
+}
+
+/** The 16:9 rest point. */
+export const HAND_REST = handRest();
+
+/**
+ * Decision 0034's reach rule for one frame: with the tip at the top-left corner,
+ * the arm reaches the bottom or right edge. That position covers every other one.
+ * @param {{ belowTipPx: number, rightOfTipPx: number, scale: number }} hand
+ *   master pixels of opaque art below and to the right of the tip, and the render scale
+ * @param {import('./frame-sizes.js').FrameSize} frame
+ */
+export function handReach(hand, frame) {
+  const neededBelowPx = (frame.height - 1) / hand.scale;
+  const neededRightPx = (frame.width - 1) / hand.scale;
+  return {
+    neededBelowPx,
+    neededRightPx,
+    reachesEdge: hand.belowTipPx >= neededBelowPx || hand.rightOfTipPx >= neededRightPx,
+  };
+}
+
+/**
+ * The refusal for an arm too short for this frame, with the distance needed, or
+ * null when it reaches far enough.
+ * @param {{ belowTipPx: number, rightOfTipPx: number, scale: number }} hand
+ * @param {import('./frame-sizes.js').FrameSize} frame
+ * @returns {PenError | null}
+ */
+export function handReachError(hand, frame) {
+  const reach = handReach(hand, frame);
+  if (reach.reachesEdge) return null;
+  return {
+    code: 'pen.arm-short',
+    path: '/pen/reach',
+    message: `The arm does not reach the frame edge from the top-left corner of a ${frame.width}×${frame.height} frame. It extends ${Math.floor(hand.belowTipPx)} px below the tip and ${Math.floor(hand.rightOfTipPx)} px to the right; ${Math.ceil(reach.neededBelowPx)} px down or ${Math.ceil(reach.neededRightPx)} px across is required at this master.`,
+  };
+}
 
 /** Same lift as the placeholder pen, in canvas pixels. */
 export const HAND_LIFT_OFFSET = Object.freeze({ x: 0, y: -12 });
@@ -79,19 +131,31 @@ function isRgba(value) {
 }
 
 /**
+ * @typedef {{
+ *   frame?: import('./frame-sizes.js').FrameSize,
+ *   checkReach?: boolean,
+ * }} HandFrameOptions
+ *   frame is the frame the hand will be drawn in, 16:9 when omitted: the reach
+ *   rule is measured against it and the rest point sits outside it. checkReach
+ *   false leaves the reach rule to the caller (see handReachError); every other
+ *   intake rule still applies.
+ */
+
+/**
  * Run the intake rules on rasters that already share one canvas.
  * @param {{
  *   arm: Rgba,
  *   tip: Rgba,
  *   shadow?: Rgba | null,
  *   scale?: number,
- * }} input
+ * } & HandFrameOptions} input
  * @returns {{ ok: true, report: HandReport, tipAnchor: { x: number, y: number } } | { ok: false, errors: PenError[] }}
  */
 export function assessHandAsset(input) {
   /** @type {PenError[]} */
   const errors = [];
   const scale = input.scale ?? HAND_RENDER_SCALE;
+  const frame = input.frame ?? DEFAULT_FRAME_SIZE;
   if (!isRgba(input.arm) || !isRgba(input.tip) || (input.shadow != null && !isRgba(input.shadow))) {
     return failed([{
       code: 'pen.unsupported',
@@ -143,8 +207,8 @@ export function assessHandAsset(input) {
     transparentShare: background.transparentShare,
     belowTipPx: 0,
     rightOfTipPx: 0,
-    neededBelowPx: (HAND_FRAME_HEIGHT - 1) / scale,
-    neededRightPx: (HAND_FRAME_WIDTH - 1) / scale,
+    neededBelowPx: (frame.height - 1) / scale,
+    neededRightPx: (frame.width - 1) / scale,
     reachesEdge: false,
     medianHeightShare: 0,
     scale,
@@ -153,26 +217,17 @@ export function assessHandAsset(input) {
 
   if (tipDot.anchor) {
     const extent = opaqueExtent(arm, tipDot.anchor.x, tipDot.anchor.y);
-    const neededBelow = (HAND_FRAME_HEIGHT - 1) / scale;
-    const neededRight = (HAND_FRAME_WIDTH - 1) / scale;
-    const reachesEdge = extent.below >= neededBelow || extent.right >= neededRight;
+    const measured = { belowTipPx: extent.below, rightOfTipPx: extent.right, scale };
     const medianHeightShare = medianHeightShareOf(extent.above, extent.below, scale);
     report = {
       ...report,
+      ...handReach(measured, frame),
       belowTipPx: extent.below,
       rightOfTipPx: extent.right,
-      neededBelowPx: neededBelow,
-      neededRightPx: neededRight,
-      reachesEdge,
       medianHeightShare,
     };
-    if (!reachesEdge) {
-      errors.push({
-        code: 'pen.arm-short',
-        path: '/pen/reach',
-        message: `The arm does not reach the frame edge from the top-left corner. It extends ${extent.below} px below the tip and ${extent.right} px to the right; ${Math.ceil(neededBelow)} px down or ${Math.ceil(neededRight)} px across is required at this master.`,
-      });
-    }
+    const short = input.checkReach === false ? null : handReachError(measured, frame);
+    if (short) errors.push(short);
     if (medianHeightShare < HAND_HEIGHT_SHARE_MIN || medianHeightShare > HAND_HEIGHT_SHARE_MAX) {
       const pct = Math.round(medianHeightShare * 1000) / 10;
       errors.push({
@@ -190,13 +245,14 @@ export function assessHandAsset(input) {
 /**
  * Load a hand from a PSD or from the PNG trio named by any one of the three files.
  * @param {string} assetPath
+ * @param {HandFrameOptions} [options]
  * @returns {{ ok: true, pen: import('./pen.js').PenSprite, report: HandReport } | { ok: false, errors: PenError[] }}
  */
-export function loadHandAsset(assetPath) {
+export function loadHandAsset(assetPath, options = {}) {
   const lower = assetPath.toLowerCase();
   try {
-    if (lower.endsWith('.psd')) return loadHandPsd(assetPath);
-    if (lower.endsWith('.png')) return loadHandPngs(assetPath);
+    if (lower.endsWith('.psd')) return loadHandPsd(assetPath, options);
+    if (lower.endsWith('.png')) return loadHandPngs(assetPath, options);
   } catch (e) {
     const message = e instanceof PsdError
       ? e.message
@@ -212,9 +268,10 @@ export function loadHandAsset(assetPath) {
 
 /**
  * @param {string} assetPath
+ * @param {HandFrameOptions} options
  * @returns {{ ok: true, pen: import('./pen.js').PenSprite, report: HandReport } | { ok: false, errors: PenError[] }}
  */
-function loadHandPngs(assetPath) {
+function loadHandPngs(assetPath, options) {
   const files = trioFromPath(assetPath);
   if (!files) {
     return failed([{
@@ -250,6 +307,8 @@ function loadHandPngs(assetPath) {
     arm: arm.rgba,
     tip: tip.rgba,
     shadow: shadow && shadow.ok ? shadow.rgba : null,
+    frame: options.frame,
+    checkReach: options.checkReach,
   });
   if (!assessed.ok) return assessed;
   return {
@@ -264,15 +323,17 @@ function loadHandPngs(assetPath) {
       shadowFile: shadowBytes ? basename(files.shadow) : null,
       shadowBytes,
       shadow: shadow && shadow.ok ? shadow.rgba : null,
+      frame: options.frame,
     }),
   };
 }
 
 /**
  * @param {string} assetPath
+ * @param {HandFrameOptions} options
  * @returns {{ ok: true, pen: import('./pen.js').PenSprite, report: HandReport } | { ok: false, errors: PenError[] }}
  */
-function loadHandPsd(assetPath) {
+function loadHandPsd(assetPath, options) {
   if (!existsSync(assetPath)) {
     return failed([{
       code: 'pen.missing',
@@ -318,7 +379,9 @@ function loadHandPsd(assetPath) {
       message: 'A hand PSD needs a hand (or arm) layer and a tip layer. Shadow is optional.',
     }]);
   }
-  const assessed = assessHandAsset({ arm, tip, shadow });
+  const assessed = assessHandAsset({
+    arm, tip, shadow, frame: options.frame, checkReach: options.checkReach,
+  });
   if (!assessed.ok) return assessed;
   const armBytes = encodePng(arm.data, arm.width, arm.height);
   const shadowBytes = shadow ? encodePng(shadow.data, shadow.width, shadow.height) : null;
@@ -334,6 +397,7 @@ function loadHandPsd(assetPath) {
       shadowFile: shadowBytes ? `${id}-shadow.png` : null,
       shadowBytes,
       shadow,
+      frame: options.frame,
     }),
   };
 }
@@ -348,6 +412,7 @@ function loadHandPsd(assetPath) {
  *   shadowFile: string | null,
  *   shadowBytes: Buffer | null,
  *   shadow: Rgba | null,
+ *   frame?: import('./frame-sizes.js').FrameSize,
  * }} parts
  * @returns {import('./pen.js').PenSprite}
  */
@@ -372,7 +437,7 @@ function spriteFromRasters(parts) {
     data: parts.arm.data,
     pngBytes: parts.armBytes,
     tipAnchor: Object.freeze({ ...parts.tipAnchor }),
-    rest: Object.freeze({ ...HAND_REST }),
+    rest: handRest(parts.frame),
     liftOffset: Object.freeze({ ...HAND_LIFT_OFFSET }),
     scale: HAND_RENDER_SCALE,
     shadow,

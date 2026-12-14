@@ -168,11 +168,14 @@ function speechWaitAt(timeline, ticks) {
  * Load and validate a pen sprite from a manifest beside its PNG.
  * Refuses missing files, unsupported PNGs, and tip anchors outside the sprite.
  * @param {string} manifestPath
- * @returns {{ ok: true, pen: PenSprite } | { ok: false, errors: PenError[] }}
+ * @param {import('./hand-asset.js').HandFrameOptions} [options] the frame a hand
+ *   asset is drawn in; a manifest pen such as the placeholder keeps its own rest
+ *   point, which is outside every frame
+ * @returns {{ ok: true, pen: PenSprite, report?: import('./hand-asset.js').HandReport } | { ok: false, errors: PenError[] }}
  */
-export function loadPenAsset(manifestPath) {
+export function loadPenAsset(manifestPath, options = {}) {
   const lower = manifestPath.toLowerCase();
-  if (lower.endsWith('.psd') || lower.endsWith('.png')) return loadHandAsset(manifestPath);
+  if (lower.endsWith('.psd') || lower.endsWith('.png')) return loadHandAsset(manifestPath, options);
   if (!existsSync(manifestPath)) {
     return failed([{
       code: 'pen.missing',

@@ -46,6 +46,7 @@ export { parseDrawNumber, splitByDrawNumber, DRAW_NUMBER_MAX } from './draw-orde
 export { checkArtworkIntake, INTAKE_SSIM_MIN } from './artwork-intake.js';
 export {
   loadHandAsset, assessHandAsset, HAND_RENDER_SCALE, HAND_HEIGHT_SHARE_MIN, HAND_HEIGHT_SHARE_MAX,
+  handRest, handReach, handReachError,
 } from './hand-asset.js';
 export { meanSsim } from './ssim.js';
 export { analyzeLineArt, LINE_ART } from './line-art.js';
