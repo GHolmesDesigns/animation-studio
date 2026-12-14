@@ -23,6 +23,16 @@ export function parseDrawNumber(name) {
 }
 
 /**
+ * The alphabetic draw number for a layer named by exactly one ASCII letter.
+ * Names such as `A-head` are intentionally not included.
+ * @param {string} name
+ * @returns {number | null}
+ */
+export function parseLetterDrawNumber(name) {
+  return /^[A-Za-z]$/.test(name) ? name.toUpperCase().charCodeAt(0) - 64 : null;
+}
+
+/**
  * Layers sharing a draw number, each group with the names involved.
  * @param {ReadonlyArray<{ name: string, drawNumber?: number | null }>} layers
  * @returns {Array<{ drawNumber: number, names: string[] }>}

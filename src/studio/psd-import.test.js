@@ -140,6 +140,22 @@ function pixel(data, width, x, y, channels = 4) {
   return [data[i], data[i + 1], data[i + 2], channels === 4 ? data[i + 3] : 255];
 }
 
+/** A generated PSD group with one independently colored pixel per named layer. */
+function namedGroupPsd(group, names) {
+  return buildRgbaPsd({
+    width: 1920,
+    height: 1080,
+    nodes: [{
+      name: group,
+      children: names.map((name, index) => ({
+        name,
+        rect: { top: index, left: index, bottom: index + 1, right: index + 1 },
+        rgba: solidRgba(1, 1, 24 + index, 40 + index, 56 + index),
+      })),
+    }],
+  });
+}
+
 test('the committed fixture is the two-group PSD the studio import tests upload', () => {
   const bytes = readFileSync(FIXTURE);
   assert.deepEqual(bytes, studioTwoGroupPsd());
@@ -408,6 +424,74 @@ test('importing a group into an empty scene saves names, stacking, draw numbers 
       assert.equal(second.response.status, 400);
       assert.equal(second.body.errors[0].code, 'scene.not-empty');
       assert.equal(fingerprint(join(projectsDir, 'cut')), again);
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('lettered PSD groups draw A to Z while preserving names and PSD stacking', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'psd-letter-order-'));
+  try {
+    await withStudio(projectsDir, async (port) => {
+      await createProject(port, 'cut');
+      const names = ['F', 'e', 'D', 'c', 'B', 'a'];
+      const uploaded = await uploadPsd(port, 'cut', namedGroupPsd('Letters', names));
+      assert.equal(uploaded.response.status, 201, JSON.stringify(uploaded.body));
+      const imported = await importGroup(port, 'cut', {
+        sceneId: 'scn_001', uploadId: uploaded.body.uploadId, group: 'Letters',
+      });
+      assert.equal(imported.response.status, 200, JSON.stringify(imported.body));
+      const layers = imported.body.project.scenes[0].layers;
+      assert.deepEqual(layers.map((layer) => [layer.name, layer.stackIndex]), names.map((name, index) => [name, index]));
+      assert.deepEqual(
+        splitByDrawNumber(layers).numbered.map((layer) => [layer.name, layer.drawNumber]),
+        [['a', 1], ['B', 2], ['c', 3], ['D', 4], ['e', 5], ['F', 6]],
+      );
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('a non-letter in a PSD group keeps numeric-name ordering behavior', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'psd-mixed-order-'));
+  try {
+    await withStudio(projectsDir, async (port) => {
+      await createProject(port, 'cut');
+      const names = ['B', '02-title', 'A-head'];
+      const uploaded = await uploadPsd(port, 'cut', namedGroupPsd('Mixed', names));
+      assert.equal(uploaded.response.status, 201, JSON.stringify(uploaded.body));
+      const imported = await importGroup(port, 'cut', {
+        sceneId: 'scn_001', uploadId: uploaded.body.uploadId, group: 'Mixed',
+      });
+      assert.equal(imported.response.status, 200, JSON.stringify(imported.body));
+      const layers = imported.body.project.scenes[0].layers;
+      assert.deepEqual(layers.map((layer) => [layer.name, layer.drawNumber]), [
+        ['B', null], ['02-title', 2], ['A-head', null],
+      ]);
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('duplicate lettered names refuse PSD import without changing the project', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'psd-duplicate-letter-'));
+  try {
+    await withStudio(projectsDir, async (port) => {
+      await createProject(port, 'cut');
+      const uploaded = await uploadPsd(port, 'cut', namedGroupPsd('Duplicates', ['A', 'a']));
+      assert.equal(uploaded.response.status, 201, JSON.stringify(uploaded.body));
+      const projectDir = join(projectsDir, 'cut');
+      const before = fingerprint(projectDir);
+      const refused = await importGroup(port, 'cut', {
+        sceneId: 'scn_001', uploadId: uploaded.body.uploadId, group: 'Duplicates',
+      });
+      assert.equal(refused.response.status, 400, JSON.stringify(refused.body));
+      assert.equal(refused.body.errors[0].code, 'layer.duplicate-draw-number');
+      assert.match(refused.body.errors[0].message, /"A" and "a".*draw number 1/);
+      assert.equal(fingerprint(projectDir), before);
     });
   } finally {
     cleanup(projectsDir);
