@@ -20,7 +20,7 @@ C164 made the Flagship Explainer in the studio and graded it Pass (decision 0097
 ## Consequences
 
 - The Flagship Explainer production that began in decision 0082 is complete: graded Pass and accepted.
-- The observations decision 0097 left (Scene 002 frames 205–221, Scene 006 frames 1545–1628, and marks that appear without the pen tracing them) are accepted with the cut. They open no card from this record.
+- The observations decision 0097 left (Scene 002 frames 205–221, Scene 006 frames 1545–1628, and marks that appear without the pen tracing them) stay as recorded. The owner was not asked about them one by one, and this record opens no card for them.
 
 ## Not verified
 
