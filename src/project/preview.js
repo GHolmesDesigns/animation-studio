@@ -82,7 +82,7 @@ class AuthoredSceneSession {
 export function openProjectPreview(project, sceneId, options = {}) {
   const pen = options.pen !== undefined
     ? { ok: /** @type {const} */ (true), pen: options.pen }
-    : loadPenAsset(options.penPath ?? DEFAULT_PEN_MANIFEST);
+    : loadPenAsset(options.penPath ?? DEFAULT_PEN_MANIFEST, { frame: project.size });
   if (!pen.ok) return pen;
   try {
     return { ok: true, preview: new ProjectPreview(project, sceneId, pen.pen) };

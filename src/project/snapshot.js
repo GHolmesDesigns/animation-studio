@@ -174,29 +174,32 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
     }]);
   }
 
+  // An export is the size of its project (decisions 0100, 0101).
+  const { width, height } = project.size;
   const exportSettings = Object.freeze({
     ...DEFAULT_EXPORT_SETTINGS,
+    width,
+    height,
     ...(options.export ?? {}),
   });
-  if (exportSettings.width !== 1920 || exportSettings.height !== 1080
+  if (exportSettings.width !== width || exportSettings.height !== height
     || exportSettings.fps !== 30 || exportSettings.format !== 'mp4'
     || exportSettings.videoCodec !== 'h264' || exportSettings.audioCodec !== 'aac'
     || exportSettings.ticksPerSecond !== 600) {
     return failed([{
       code: 'export.invalid',
       path: '/export',
-      message: 'Pilot export settings must be 1920×1080, 30 fps, mp4/h264/aac.',
+      message: `Export settings must be ${width}×${height} (the project's size), 30 fps, mp4/h264/aac.`,
     }]);
   }
-  // Until export follows the project's size (C169), another size is refused
-  // rather than cropped or letterboxed into 1920×1080 (decision 0100).
-  if (project.size.width !== exportSettings.width || project.size.height !== exportSettings.height) {
-    return failed([{
-      code: 'export.size-unsupported',
-      path: '/size',
-      message: `This project is ${project.size.width}×${project.size.height}. Export is only ${exportSettings.width}×${exportSettings.height} for now.`,
-    }]);
-  }
+
+  // The pen is checked for this size before anything is written, so a hand whose
+  // arm is too short leaves the project and its earlier renders as they were.
+  const penManifest = options.penManifest === undefined
+    ? DEFAULT_PEN_MANIFEST
+    : options.penManifest;
+  const loadedPen = penManifest === null ? null : loadPenAsset(penManifest, { frame: project.size });
+  if (loadedPen !== null && !loadedPen.ok) return failed(loadedPen.errors);
 
   let projectRoot;
   try {
@@ -359,15 +362,7 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
 
     /** @type {PenPin | null} */
     let frozenPen = null;
-    const penManifest = options.penManifest === undefined
-      ? DEFAULT_PEN_MANIFEST
-      : options.penManifest;
-    if (penManifest !== null) {
-      const loadedPen = loadPenAsset(penManifest);
-      if (!loadedPen.ok) {
-        rmSync(staging, { recursive: true, force: true });
-        return failed(loadedPen.errors);
-      }
+    if (loadedPen !== null) {
       mkdirSync(join(staging, SNAPSHOT_PEN_DIR), { recursive: true });
       const penFileName = loadedPen.pen.file.split('/').pop() ?? 'pen.png';
       const pinnedRel = `${SNAPSHOT_PEN_DIR}/${penFileName}`;

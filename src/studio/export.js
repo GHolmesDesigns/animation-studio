@@ -21,7 +21,7 @@ import { studioError } from './paths.js';
  *   signal?: AbortSignal | null,
  *   onProgress?: (progress: import('../project/export-mp4.js').ExportProgress) => void,
  *   nowTicks?: number,
- *   hand?: { resolve: () => import('./hand.js').HandResolution } | null,
+ *   hand?: { resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution } | null,
  * }} [options]
  */
 export async function exportStudioProject(projectsDir, projectId, options = {}) {
@@ -30,9 +30,12 @@ export async function exportStudioProject(projectsDir, projectId, options = {}) 
   });
   if (!opened.ok) return opened;
 
-  // A refused hand stops the export before anything is written (decision 0086).
-  const hand = options.hand?.resolve() ?? { ok: /** @type {const} */ (true), hand: null };
+  // A refused hand stops the export before anything is written (decision 0086),
+  // and so does an arm too short for the project's size (decision 0101).
+  const hand = options.hand?.resolve(opened.project.size)
+    ?? { ok: /** @type {const} */ (true), hand: null };
   if (!hand.ok) return hand;
+  if (hand.hand?.shortArm) return { ok: /** @type {const} */ (false), errors: [hand.hand.shortArm] };
 
   const projectDir = opened.project.directory;
   if (projectDir === null) {

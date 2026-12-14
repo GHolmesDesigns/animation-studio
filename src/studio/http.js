@@ -924,7 +924,8 @@ export function createStudioServer(options = {}) {
             sendErrors(res, notFound ? 404 : 400, opened.errors);
             return;
           }
-          sendJson(res, 200, { ok: true, project: { ...opened.summary, hand: handStore.describe() } });
+          const hand = handStore.describe(opened.summary.size);
+          sendJson(res, 200, { ok: true, project: { ...opened.summary, hand } });
           return;
         }
 

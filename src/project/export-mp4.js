@@ -1,5 +1,6 @@
 // @ts-check
-// Export a narrated 1080p MP4 from a frozen render snapshot (decision 0011).
+// Export a narrated 30 fps MP4 at the project's frame size from a frozen render
+// snapshot (decisions 0011, 0101).
 
 import { createHash } from 'node:crypto';
 import {
@@ -7,6 +8,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { composeExportFrame, exportFrameCount, snapshotMixPlan } from './export-compose.js';
 import {
   probeMedia, resolveBinary, runBinary, runBinaryWithFrames,
@@ -157,12 +159,12 @@ export async function exportNarratedMp4(snapshot, outputPath, options = {}) {
   /** @type {ExportError[]} */
   const errors = [];
   const settings = snapshot.document.export;
-  if (settings.width !== 1920 || settings.height !== 1080 || settings.fps !== 30
+  if (!isFrameSize({ width: settings.width, height: settings.height }) || settings.fps !== 30
     || settings.format !== 'mp4' || settings.videoCodec !== 'h264' || settings.audioCodec !== 'aac') {
     return failed([{
       code: 'export.invalid',
       path: '/export',
-      message: 'Pilot export settings must be 1920×1080, 30 fps, mp4/h264/aac.',
+      message: `Export settings must be one of ${frameSizeChoices()}, 30 fps, mp4/h264/aac.`,
     }]);
   }
 
