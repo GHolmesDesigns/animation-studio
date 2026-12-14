@@ -247,7 +247,7 @@ test('Animate narration shell is labelled inside the timing surface', () => {
   assert.match(surface, /id="animate-narration-controls"/);
   assert.match(surface, /id="animate-narration-wav-input"[^>]*type="file"/);
   assert.match(surface, /id="animate-narration-words-input"[^>]*type="file"/);
-  assert.match(surface, /accept="\.wav,audio\/wav,audio\/x-wav"/);
+  assert.match(surface, /accept="[^"]*\.wav[^"]*\.mp3[^"]*audio\/mpeg[^"]*"/);
   assert.match(surface, /aria-labelledby="animate-narration-heading"/);
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');

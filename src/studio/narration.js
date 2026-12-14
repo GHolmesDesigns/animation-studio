@@ -20,7 +20,7 @@
 // (narration.anchored, listing those objects). It is allowed when nothing is
 // anchored. Every refusal leaves the project folder byte-identical.
 
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, readFileSync, statSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,12 +28,122 @@ import { WORDS_FILE_BYTES } from '../project/narration-words.js';
 import { PROJECT_LIMITS } from '../project/project-schema.js';
 import { ProjectSession } from '../project/session.js';
 import { transcribeToFile } from '../providers/stt.js';
+import { runBinary, resolveBinary } from '../project/export-ffmpeg.js';
+import { readWavHeader } from '../scene/wav.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { snapshotStudioTree } from './history.js';
 import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
 
 /** HTTP WAV upload cap. 64 MiB, same ceiling as importNarration. */
 export const NARRATION_UPLOAD_BYTES = PROJECT_LIMITS.narrationBytes;
+const MP3_PROBE_TIMEOUT_MS = 10_000;
+const MP3_CONVERT_TIMEOUT_MS = 120_000;
+
+/**
+ * Check the uploaded content and prepare a WAV for the existing import path.
+ * WAV bytes are passed through untouched. MP3 metadata is read from the
+ * decoded stream, and conversion is bounded by both time and the project file
+ * limit before it can replace saved narration.
+ * @param {string} uploadPath
+ * @param {string} convertedPath
+ * @param {number} maxBytes
+ * @returns {Promise<{ ok: true, wavPath: string } | { ok: false, errors: NarrationError[] }>}
+ */
+async function prepareUploadedNarration(uploadPath, convertedPath, maxBytes) {
+  const bytes = readFileSync(uploadPath);
+  if (bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+    && bytes.subarray(8, 12).toString('ascii') === 'WAVE') {
+    return { ok: true, wavPath: uploadPath };
+  }
+
+  const ffprobe = resolveBinary('ffprobe');
+  const ffmpeg = resolveBinary('ffmpeg');
+  if (!ffprobe || !ffmpeg) {
+    return {
+      ok: false,
+      errors: [studioError('narration.ffmpeg-missing', '/narration', 'FFmpeg and ffprobe are required to import MP3 narration.')],
+    };
+  }
+
+  const probed = await runBinary(ffprobe, [
+    '-v', 'error', '-select_streams', 'a:0',
+    '-show_entries', 'stream=codec_name,sample_rate,channels:format=duration',
+    '-of', 'json', uploadPath,
+  ], { timeoutMs: MP3_PROBE_TIMEOUT_MS });
+  if (!probed.ok) {
+    return {
+      ok: false,
+      errors: [studioError('narration.unsupported', '/narration', 'The upload is not a readable MP3 or PCM WAV file.')],
+    };
+  }
+
+  /** @type {{ streams?: Array<{ codec_name?: string, sample_rate?: string, channels?: number }>, format?: { duration?: string } }} */
+  let metadata;
+  try {
+    metadata = JSON.parse(probed.stdout.toString('utf8'));
+  } catch {
+    return {
+      ok: false,
+      errors: [studioError('narration.unsupported', '/narration', 'The upload is not a readable MP3 or PCM WAV file.')],
+    };
+  }
+  const stream = metadata.streams?.[0];
+  const sampleRate = Number(stream?.sample_rate);
+  const channels = stream?.channels;
+  const duration = Number(metadata.format?.duration);
+  if (stream?.codec_name !== 'mp3' || !Number.isInteger(sampleRate) || sampleRate < 8_000
+    || sampleRate > 192_000 || !Number.isInteger(channels) || channels < 1 || channels > 2
+    || !Number.isFinite(duration) || duration <= 0) {
+    return {
+      ok: false,
+      errors: [studioError('narration.unsupported', '/narration', 'The upload is not a readable MP3 or PCM WAV file.')],
+    };
+  }
+
+  const expectedBytes = Math.ceil(duration * sampleRate * channels * 2) + 44;
+  if (expectedBytes > maxBytes) {
+    return {
+      ok: false,
+      errors: [studioError('limit.exceeded', '/narration', `The converted WAV would be larger than ${maxBytes} bytes.`)],
+    };
+  }
+
+  const converted = await runBinary(ffmpeg, [
+    '-nostdin', '-v', 'error', '-i', uploadPath,
+    '-map', '0:a:0', '-vn', '-sn', '-dn',
+    '-c:a', 'pcm_s16le', '-ar', String(sampleRate), '-ac', String(channels),
+    '-f', 'wav', '-fs', String(maxBytes), convertedPath,
+  ], { timeoutMs: MP3_CONVERT_TIMEOUT_MS });
+  if (!converted.ok) {
+    return {
+      ok: false,
+      errors: [studioError('narration.conversion-failed', '/narration', 'FFmpeg could not convert this MP3 to PCM WAV.')],
+    };
+  }
+  let convertedBytes;
+  try {
+    if (statSync(convertedPath).size > maxBytes) {
+      return {
+        ok: false,
+        errors: [studioError('limit.exceeded', '/narration', `The converted WAV is larger than ${maxBytes} bytes.`)],
+      };
+    }
+    convertedBytes = readFileSync(convertedPath);
+  } catch {
+    return {
+      ok: false,
+      errors: [studioError('narration.conversion-failed', '/narration', 'FFmpeg did not produce a PCM WAV file.')],
+    };
+  }
+  const header = readWavHeader(convertedBytes);
+  if (!header.ok) {
+    return {
+      ok: false,
+      errors: [studioError('narration.conversion-failed', '/narration', `FFmpeg did not produce a valid PCM WAV file: ${header.reason}.`)],
+    };
+  }
+  return { ok: true, wavPath: convertedPath };
+}
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -483,11 +593,12 @@ function notFound(errors) {
  */
 export async function postStudioNarration(req, res, ctx) {
   const dir = mkdtempSync(join(tmpdir(), 'studio-narration-'));
-  const wavPath = join(dir, 'narration.wav');
+  const uploadPath = join(dir, 'narration.wav');
+  const convertedPath = join(dir, 'converted.wav');
   try {
     const received = await receiveBoundedUpload(
       req,
-      wavPath,
+      uploadPath,
       ctx.uploadBytes,
       '/narration',
       `Narration is larger than ${ctx.uploadBytes} bytes.`,
@@ -497,7 +608,12 @@ export async function postStudioNarration(req, res, ctx) {
       req.resume();
       return;
     }
-    const imported = importStudioNarration(ctx.projectsDir, ctx.projectId, wavPath, {
+    const prepared = await prepareUploadedNarration(uploadPath, convertedPath, ctx.uploadBytes);
+    if (!prepared.ok) {
+      ctx.sendErrors(res, 400, prepared.errors);
+      return;
+    }
+    const imported = importStudioNarration(ctx.projectsDir, ctx.projectId, prepared.wavPath, {
       nowTicks: ctx.nowTicks,
     });
     if (!imported.ok) {
