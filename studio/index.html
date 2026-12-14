@@ -53,6 +53,16 @@
                 <span class="type-body">Folder id</span>
                 <input id="new-project-folder" name="folderId" type="text" class="note-input" maxlength="128" autocomplete="off" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]*" title="Letters, numbers, underscore, dot, or hyphen. Must start with a letter or number.">
               </label>
+              <label class="frame-field" for="new-project-size">
+                <span class="type-body">Frame size</span>
+                <select id="new-project-size" name="size" class="note-input">
+                  <option value="1920x1080" selected>Presentation (16:9), 1920×1080</option>
+                  <option value="1080x1920">Instagram Story (9:16), 1080×1920</option>
+                  <option value="1080x1350">Instagram Post (4:5), 1080×1350</option>
+                  <option value="1350x1080">Instagram Feed (5:4), 1350×1080</option>
+                  <option value="1080x1080">Square (1:1), 1080×1080</option>
+                </select>
+              </label>
               <p id="new-project-error" class="type-body notice" hidden></p>
               <div class="new-project-actions">
                 <button type="button" id="new-project-cancel" class="control">Cancel</button>

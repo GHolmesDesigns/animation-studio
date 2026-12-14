@@ -1,4 +1,5 @@
 // @ts-check
+import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { TICKS_PER_FRAME } from '../scene/timeline.js';
 import { studioError } from './paths.js';
 
@@ -924,7 +925,7 @@ export function parseCreateProjectBody(body) {
   /** @type {Record<string, unknown>} */
   const record = /** @type {Record<string, unknown>} */ (body);
   for (const key of Object.keys(record)) {
-    if (key !== 'folderId' && key !== 'name' && key !== 'id') {
+    if (key !== 'folderId' && key !== 'name' && key !== 'id' && key !== 'size') {
       return {
         ok: false,
         errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
@@ -960,5 +961,15 @@ export function parseCreateProjectBody(body) {
     }
     id = projectId.id;
   }
-  return { ok: true, body: { folderId, name, id } };
+  let size = { ...DEFAULT_FRAME_SIZE };
+  if (record.size !== undefined) {
+    if (!isFrameSize(record.size)) {
+      return {
+        ok: false,
+        errors: [studioError('body.invalid', '/size', `size must be {width, height} for one of ${frameSizeChoices()}.`)],
+      };
+    }
+    size = { width: record.size.width, height: record.size.height };
+  }
+  return { ok: true, body: { folderId, name, id, size } };
 }

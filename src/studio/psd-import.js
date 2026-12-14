@@ -15,7 +15,6 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { BLANK_SCENE_HEIGHT, BLANK_SCENE_WIDTH } from '../scene/blank-scene.js';
 import { findDuplicateDrawNumbers, parseDrawNumber } from '../scene/draw-order.js';
 import { MANIFEST_FILE, SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { importPreparedScene } from '../scene/import-prepared-scene.js';
@@ -487,13 +486,14 @@ export function importStudioPsdScene(projectsDir, projectId, body, options = {})
           )],
         };
       }
-      if (entry.scene.canvas.width !== BLANK_SCENE_WIDTH || entry.scene.canvas.height !== BLANK_SCENE_HEIGHT) {
+      const { width: frameWidth, height: frameHeight } = project.size;
+      if (entry.scene.canvas.width !== frameWidth || entry.scene.canvas.height !== frameHeight) {
         return {
           ok: false,
           errors: [studioError(
             'psd.canvas',
             '/canvas',
-            `The scene canvas must be ${BLANK_SCENE_WIDTH}×${BLANK_SCENE_HEIGHT}.`,
+            `The scene canvas is ${entry.scene.canvas.width}×${entry.scene.canvas.height}. The project canvas is ${frameWidth}×${frameHeight}.`,
           )],
         };
       }
@@ -501,13 +501,13 @@ export function importStudioPsdScene(projectsDir, projectId, body, options = {})
       if (!upload.ok) return upload;
       const header = readHeader(upload.path);
       if (!header.ok) return { ok: false, errors: [studioError(header.code, '/file', header.message)] };
-      if (header.width !== BLANK_SCENE_WIDTH || header.height !== BLANK_SCENE_HEIGHT) {
+      if (header.width !== frameWidth || header.height !== frameHeight) {
         return {
           ok: false,
           errors: [studioError(
             'psd.canvas',
             '/canvas',
-            `The PSD canvas is ${header.width}×${header.height}. The project canvas is ${BLANK_SCENE_WIDTH}×${BLANK_SCENE_HEIGHT}.`,
+            `The PSD canvas is ${header.width}×${header.height}. The project canvas is ${frameWidth}×${frameHeight}.`,
           )],
         };
       }

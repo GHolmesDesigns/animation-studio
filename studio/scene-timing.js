@@ -4,6 +4,8 @@
 // (600 ticks per second at 30 fps). This file is served to the browser,
 // so it does not import from src/.
 
+import { frameSizeText } from './frame-size.js';
+
 /** @type {20} */
 export const TICKS_PER_FRAME = 20;
 
@@ -82,6 +84,7 @@ export function projectMetaRows(project) {
     ? project.sceneCount
     : (project.scenes?.length ?? 0);
   return {
+    Size: frameSizeText(project.size),
     Scenes: String(sceneCount),
     Duration: `${project.durationFrames} frames (${project.durationTicks} ticks)`,
     Narration: narration,

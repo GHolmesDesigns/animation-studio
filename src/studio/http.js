@@ -353,6 +353,7 @@ export function createStudioServer(options = {}) {
             parsed.body.folderId,
             parsed.body.id,
             parsed.body.name,
+            parsed.body.size,
           );
           if (!result.ok) {
             const exists = result.errors.some((e) => e.code === 'project.exists');

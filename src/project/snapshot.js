@@ -188,6 +188,15 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
       message: 'Pilot export settings must be 1920×1080, 30 fps, mp4/h264/aac.',
     }]);
   }
+  // Until export follows the project's size (C169), another size is refused
+  // rather than cropped or letterboxed into 1920×1080 (decision 0100).
+  if (project.size.width !== exportSettings.width || project.size.height !== exportSettings.height) {
+    return failed([{
+      code: 'export.size-unsupported',
+      path: '/size',
+      message: `This project is ${project.size.width}×${project.size.height}. Export is only ${exportSettings.width}×${exportSettings.height} for now.`,
+    }]);
+  }
 
   let projectRoot;
   try {

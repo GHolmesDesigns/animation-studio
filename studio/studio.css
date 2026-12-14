@@ -953,6 +953,18 @@ body {
   margin-top: 0;
 }
 
+/* A preview frame is never taller than the window has room for (decision 0100).
+   The stage takes its width from that height and the frame's shape, so the
+   frame still fills the stage and the selection overlay stays on the drawing. */
+.compose-preview .preview-stage,
+.animate-preview .preview-stage {
+  width: min(
+    100%,
+    640px,
+    calc(max(12rem, 100vh - 16rem) * var(--frame-aspect, 1.7777778) + var(--space-3) * 2 + 2px)
+  );
+}
+
 .timing-surface {
   border-top: 1px solid var(--rule);
   padding-top: var(--space-4);

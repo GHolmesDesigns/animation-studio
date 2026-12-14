@@ -376,6 +376,49 @@ test('New project dialog posts through hooks and navigates in Compose', async ()
   assert.match(errorBox.textContent, /Project id/);
 });
 
+test('New project dialog starts on 16:9 and posts the chosen frame size', async () => {
+  const doc = homeDocument();
+  const ids = [
+    'new-project', 'new-project-dialog', 'new-project-form', 'new-project-name',
+    'new-project-folder', 'new-project-size', 'new-project-error', 'new-project-cancel', 'new-project-submit',
+  ];
+  const elements = Object.fromEntries(ids.map((id) => [id, doc.createElement('div')]));
+  const form = elements['new-project-form'];
+  form.addEventListener = (type, fn) => {
+    if (type === 'submit') form.submitHandler = fn;
+  };
+  const button = elements['new-project'];
+  button.addEventListener = (type, fn) => {
+    if (type === 'click') button.clickHandler = fn;
+  };
+  const size = elements['new-project-size'];
+  size.value = '1350x1080';
+  doc.getElementById = (id) => elements[id] ?? null;
+
+  /** @type {any[]} */
+  const bodies = [];
+  bindNewProject(doc, {
+    async createProject(body) {
+      bodies.push(body);
+      return { ok: true };
+    },
+    navigateToCompose() {},
+  });
+  button.clickHandler({ preventDefault() {} });
+  assert.equal(size.value, '1920x1080');
+
+  size.value = '1080x1920';
+  elements['new-project-name'].value = 'Story';
+  elements['new-project-folder'].value = 'story';
+  await form.submitHandler({ preventDefault() {} });
+  assert.deepEqual(bodies, [{ name: 'Story', folderId: 'story', size: { width: 1080, height: 1920 } }]);
+
+  size.value = '640x480';
+  await form.submitHandler({ preventDefault() {} });
+  assert.equal(bodies.length, 1);
+  assert.match(elements['new-project-error'].textContent, /five frame sizes/);
+});
+
 test('a missing projects folder and an empty folder still explain themselves on home', () => {
   const missingDir = join(tmpdir(), `studio-home-missing-${Date.now()}-absent`);
   const emptyDir = mkdtempSync(join(tmpdir(), 'studio-home-empty-'));

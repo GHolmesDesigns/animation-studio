@@ -90,6 +90,7 @@ import {
   renderProposalLinks,
   showHomeNotice,
 } from './workspace-home.js';
+import { applyFrameAspect } from './frame-size.js';
 import {
   renderExportQueueResult,
   renderOutputMatrix,
@@ -567,6 +568,7 @@ function applyTimingView(view, options = {}) {
   currentTimingView = view;
   durationFrames = view.durationFrames;
   fillMeta(projectMetaRows(view));
+  applyFrameAspect(projectView, view.size);
   const maxFrame = scrubMaxFrame(durationFrames);
   scrub.min = '0';
   scrub.max = String(maxFrame);

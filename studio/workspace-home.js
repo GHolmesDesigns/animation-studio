@@ -5,6 +5,7 @@
 
 import { editorModeHref } from './editor-mode.js';
 import { composeSceneHref } from './compose-scenes.js';
+import { FRAME_SIZE_OPTIONS, frameSizeValue, parseFrameSizeValue } from './frame-size.js';
 
 /** Rail controls that are not pages. */
 export const LATER_RAIL_IDS = Object.freeze([
@@ -80,9 +81,10 @@ export function slugFolderIdFromName(name) {
 /**
  * @param {string} name
  * @param {string} folderId
- * @returns {{ ok: true, body: { folderId: string, name: string } } | { ok: false, message: string }}
+ * @param {string} [sizeValue] the frame size choice; the server uses 16:9 without one
+ * @returns {{ ok: true, body: { folderId: string, name: string, size?: { width: number, height: number } } } | { ok: false, message: string }}
  */
-export function validateNewProjectInput(name, folderId) {
+export function validateNewProjectInput(name, folderId, sizeValue) {
   const trimmedName = String(name ?? '').trim();
   if (trimmedName === '' || trimmedName.length > 200) {
     return { ok: false, message: 'Enter a project name of at most 200 characters.' };
@@ -94,7 +96,10 @@ export function validateNewProjectInput(name, folderId) {
       message: 'Project id must start with a letter or number and use only letters, numbers, underscore, dot, or hyphen.',
     };
   }
-  return { ok: true, body: { name: trimmedName, folderId: id } };
+  if (sizeValue === undefined) return { ok: true, body: { name: trimmedName, folderId: id } };
+  const size = parseFrameSizeValue(sizeValue);
+  if (size === null) return { ok: false, message: 'Choose one of the five frame sizes.' };
+  return { ok: true, body: { name: trimmedName, folderId: id, size } };
 }
 
 /**
@@ -250,7 +255,7 @@ export function bindLaterRail(document, location) {
 
 /**
  * @typedef {{
- *   createProject: (body: { folderId: string, name: string }) => Promise<{
+ *   createProject: (body: { folderId: string, name: string, size?: { width: number, height: number } }) => Promise<{
  *     ok: boolean,
  *     folderId?: string,
  *     sceneId?: string | null,
@@ -271,6 +276,7 @@ export function bindNewProject(document, hooks) {
   const form = document.getElementById('new-project-form');
   const nameInput = document.getElementById('new-project-name');
   const folderInput = document.getElementById('new-project-folder');
+  const sizeInput = document.getElementById('new-project-size');
   const errorBox = document.getElementById('new-project-error');
   const cancelBtn = document.getElementById('new-project-cancel');
   if (!control || !dialog || !form || !nameInput || !folderInput) return;
@@ -302,6 +308,7 @@ export function bindNewProject(document, hooks) {
     folderEdited = false;
     nameInput.value = '';
     folderInput.value = '';
+    if (sizeInput) sizeInput.value = frameSizeValue(FRAME_SIZE_OPTIONS[0]);
     showInlineError(errorBox, '');
     if (typeof dialog.showModal === 'function') dialog.showModal();
   };
@@ -322,7 +329,7 @@ export function bindNewProject(document, hooks) {
   form.addEventListener('submit', async (event) => {
     if (event && typeof event.preventDefault === 'function') event.preventDefault();
     if (saving) return;
-    const parsed = validateNewProjectInput(nameInput.value, folderInput.value);
+    const parsed = validateNewProjectInput(nameInput.value, folderInput.value, sizeInput?.value);
     if (!parsed.ok) {
       showInlineError(errorBox, parsed.message);
       return;

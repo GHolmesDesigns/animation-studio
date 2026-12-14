@@ -284,6 +284,39 @@ test('dragging persists translation through layer-translate', async () => {
   assert.equal(before.bounds.x, 80);
 });
 
+test('on a 1080×1920 scene a drag moves the layer by what the pointer moved', () => {
+  // A tall frame is shown narrowed to fit the window (decision 0100): the
+  // element is 360×640 CSS pixels for a 1080×1920 canvas, so 1 px is 3.
+  const scene = {
+    id: 'scn_tall',
+    canvas: { width: 1080, height: 1920 },
+    layers: [{
+      id: 'lyr_low', name: 'Low', stackIndex: 0, offsetX: 0, offsetY: 0,
+      bounds: { x: 600, y: 1500, width: 120, height: 90 },
+    }],
+  };
+  const doc = composeDocument();
+  Object.assign(doc.frame, { naturalWidth: 304, naturalHeight: 540, clientWidth: 360, clientHeight: 640 });
+  /** @type {any[]} */
+  const writes = [];
+  bindComposeCanvasPointer(doc.frame, {
+    project: { scenes: [scene] },
+    sceneId: 'scn_tall',
+    onSelect() {},
+    onTranslate(layerId, offsetX, offsetY) {
+      writes.push([layerId, offsetX, offsetY]);
+    },
+  });
+  // Press on the drawing (project 660, 1545), then move 20 px right and 40 px up.
+  const at = (/** @type {number} */ clientX, /** @type {number} */ clientY) => ({
+    button: 0, pointerId: 1, clientX, clientY, preventDefault() {},
+  });
+  doc.frame.dispatch('pointerdown', at(220, 515));
+  doc.frame.dispatch('pointermove', at(240, 475));
+  doc.frame.dispatch('pointerup', at(240, 475));
+  assert.deepEqual(writes, [['lyr_low', 60, -120]]);
+});
+
 test('a locked layer selects and refuses canvas drag writes', () => {
   const lockedScene = {
     ...sceneWithLayers,

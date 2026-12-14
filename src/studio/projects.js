@@ -5,6 +5,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
+import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import {
   hasAffineTransform,
   normalizeLayerTransform,
@@ -70,6 +71,7 @@ export function studioProjectSummary(project, folderId) {
     id: summary.id,
     name: summary.name,
     sceneCount: summary.scenes.length,
+    size: summary.size,
     durationTicks,
     durationFrames: ticksToFrame(durationTicks),
     narration: summary.narration === null
@@ -401,8 +403,15 @@ export function saveStudioSession(session, directory, before, options = {}) {
  * @param {string} folderId
  * @param {string} projectId
  * @param {string} name
+ * @param {import('../scene/frame-sizes.js').FrameSize} [size] one of the five frame sizes (decision 0100)
  */
-export function createStudioProject(projectsDir, folderId, projectId, name) {
+export function createStudioProject(projectsDir, folderId, projectId, name, size = DEFAULT_FRAME_SIZE) {
+  if (!isFrameSize(size)) {
+    return {
+      ok: false,
+      errors: [studioError('body.invalid', '/size', `size must be {width, height} for one of ${frameSizeChoices()}.`)],
+    };
+  }
   if (typeof folderId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(folderId)) {
     return {
       ok: false,
@@ -452,12 +461,12 @@ export function createStudioProject(projectsDir, folderId, projectId, name) {
 
   const staging = mkdtempSync(join(tmpdir(), 'blank-project-'));
   try {
-    const built = writeBlankSceneHandoff(staging, 'scn_001', 'Scene 1');
+    const built = writeBlankSceneHandoff(staging, 'scn_001', 'Scene 1', size);
     if (!built.ok) {
       return { ok: false, errors: asStudioErrors(built.errors) };
     }
     const session = new ProjectSession();
-    const created = session.create(projectId, name, [{ scene: built.scene }]);
+    const created = session.create(projectId, name, [{ scene: built.scene }], { size });
     if (!created.ok) {
       return { ok: false, errors: asStudioErrors(created.errors) };
     }
