@@ -1,7 +1,7 @@
 // @ts-check
 // Per-project undo history for studio writes (decision 0078).
 //
-// One successful save records one entry. The entry keeps the previous
+// Each save that changes the project records one entry. The entry keeps the previous
 // project.json, the previous handoff of each scene the write changed, and
 // any scene or narration file the write added, replaced, or removed. Bytes
 // are stored by SHA-256 under history/blobs so a deleted scene can be
@@ -315,6 +315,10 @@ function storeBlob(directory, sha256, bytes) {
 function pruneLog(log, nowTicks) {
   const beforeUndo = log.undo.length;
   const beforeRedo = log.redo.length;
+  // Older saves could record identical states. Removing these preserves the
+  // state chain and lets the next undo or redo reach a meaningful edit.
+  log.undo = log.undo.filter((entry) => entry.fromSha256 !== entry.stateSha256);
+  log.redo = log.redo.filter((entry) => entry.fromSha256 !== entry.stateSha256);
   while (log.undo.length > 0 && nowTicks - log.undo[0].atTicks >= HISTORY_KEEP_TICKS) {
     log.undo.shift();
   }
@@ -325,7 +329,7 @@ function pruneLog(log, nowTicks) {
 }
 
 /**
- * Drop steps older than 24 hours. No-op when nothing is expired.
+ * Drop steps older than 24 hours and empty steps from older saves.
  * @param {string} directory
  * @param {number} nowTicks
  * @returns {{ ok: true } | { ok: false, errors: StudioError[] }}
@@ -375,8 +379,8 @@ function diffTrees(before, after) {
 }
 
 /**
- * Record one successful write. `before` is the snapshot taken before the
- * write changed the folder. A new write clears redo and keeps at most 100 steps.
+ * Record one successful change. `before` is the snapshot taken before the
+ * write changed the folder. A new change clears redo and keeps at most 100 steps.
  * @param {string} directory
  * @param {StudioTreeSnapshot} before
  * @param {{ label?: string, nowTicks?: number }} [options]
@@ -384,6 +388,7 @@ function diffTrees(before, after) {
 export function commitStudioHistory(directory, before, options = {}) {
   const nowTicks = studioNowTicks(options.nowTicks);
   const after = readTrackedFiles(directory);
+  if (before.stateSha256 === after.stateSha256) return { ok: /** @type {const} */ (true) };
   const { restore, forward } = diffTrees(before, after);
   for (const file of restore.files) {
     const previous = before.files.get(file.path);
