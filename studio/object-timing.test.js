@@ -8,7 +8,7 @@ import {
   narrationWordRows,
   objectTimingSavedMessage,
   objectRowsForScene,
-  parseOptionalTicks,
+  parseOptionalTime,
   parseWordIndex,
   renderObjectTiming,
   showObjectTimingError,
@@ -218,12 +218,12 @@ function sampleView() {
   });
 }
 
-test('object cues use scene-local frames and a blank duration or anchor clears', () => {
+test('layer starts use scene-local time and a blank duration or word start clears', () => {
   assert.equal(TICKS_PER_FRAME, ENGINE_TICKS_PER_FRAME);
-  assert.deepEqual(parseOptionalTicks(''), { ok: true, ticks: null });
-  assert.deepEqual(parseOptionalTicks(' 7 '), { ok: true, ticks: 7 });
-  assert.equal(parseOptionalTicks('0').ok, false);
-  assert.equal(parseOptionalTicks('1.5').ok, false);
+  assert.deepEqual(parseOptionalTime(''), { ok: true, ticks: null });
+  assert.deepEqual(parseOptionalTime(' 1.5 s '), { ok: true, ticks: 900 });
+  assert.equal(parseOptionalTime('0').ok, false);
+  assert.equal(parseOptionalTime('abc').ok, false);
   assert.deepEqual(parseWordIndex(''), { ok: true, wordIndex: null });
   assert.deepEqual(parseWordIndex('0'), { ok: true, wordIndex: 0 });
   assert.equal(parseWordIndex('nope').ok, false);
@@ -258,31 +258,31 @@ test('the object table edits the selected scene and a refusal leaves the other f
 
   assert.equal(doc.getElementById('object-scene').value, 'scn_a');
   const heading = walk(root).find((el) => el.tag === 'h3');
-  assert.equal(heading.textContent, 'Objects in A');
+  assert.equal(heading.textContent, 'Layers in A');
   const cue = doc.getElementById('object-cue-scn_a-lyr_mark');
   const duration = doc.getElementById('object-duration-scn_a-lyr_mark');
   const anchor = doc.getElementById('object-anchor-scn_a-lyr_mark');
   const wipeAnchor = doc.getElementById('object-anchor-scn_a-lyr_wipe');
-  assert.equal(cue.value, '0');
-  assert.equal(cue.getAttribute('aria-label'), 'Cue for Mark (frames)');
-  assert.equal(duration.value, '7');
-  assert.equal(duration.getAttribute('aria-label'), 'Draw duration for Mark (ticks)');
+  assert.equal(cue.value, '0:00.00');
+  assert.equal(cue.getAttribute('aria-label'), 'Starts at for Mark');
+  assert.equal(duration.value, '0.01 s');
+  assert.equal(duration.getAttribute('aria-label'), 'Drawing time for Mark');
   assert.equal(anchor.value, '0');
-  assert.equal(anchor.getAttribute('aria-label'), 'Word anchor for Mark');
+  assert.equal(anchor.getAttribute('aria-label'), 'Starts on word for Mark');
   assert.equal(wipeAnchor.value, '');
-  assert.equal(wipeAnchor.getAttribute('aria-label'), 'Word anchor for Backdrop');
+  assert.equal(wipeAnchor.getAttribute('aria-label'), 'Starts on word for Backdrop');
   const wordOptions = walk(anchor).filter((el) => el.tag === 'option').map((el) => el.textContent);
   assert.deepEqual(wordOptions, ['None', '0 · mark', '1 · late']);
-  assert.equal(findAction(root, 'save-cue', 'lyr_mark').getAttribute('aria-label'), 'Save cue for Mark');
-  assert.equal(findAction(root, 'clear-duration', 'lyr_mark').getAttribute('aria-label'), 'Clear draw duration for Mark');
-  assert.equal(findAction(root, 'clear-anchor', 'lyr_mark').getAttribute('aria-label'), 'Clear word anchor for Mark');
+  assert.equal(findAction(root, 'save-cue', 'lyr_mark').getAttribute('aria-label'), 'Save start for Mark');
+  assert.equal(findAction(root, 'clear-duration', 'lyr_mark').getAttribute('aria-label'), 'Clear drawing time for Mark');
+  assert.equal(findAction(root, 'clear-anchor', 'lyr_mark').getAttribute('aria-label'), 'Clear word start for Mark');
   assert.equal(walk(root).some((el) => el.attrs?.['data-timing-action'] === 'clear-anchor'
     && el.attrs?.['data-layer-id'] === 'lyr_wipe'), false);
 
   cue.value = '4';
   duration.value = '40';
   findAction(root, 'save-cue', 'lyr_wipe').click();
-  assert.deepEqual(saves, [{ field: 'cue', sceneId: 'scn_a', layerId: 'lyr_wipe', raw: '0' }]);
+  assert.deepEqual(saves, [{ field: 'cue', sceneId: 'scn_a', layerId: 'lyr_wipe', raw: '0:00.00' }]);
   const entered = duration.dispatchKey({ key: 'Enter' });
   assert.equal(entered, true);
   assert.equal(saves[1].raw, '40');
@@ -342,19 +342,19 @@ test('a project with no narration words cannot choose an anchor', () => {
   assert.equal(doc.getElementById('object-anchor-scn_a-lyr_mark'), null);
   assert.equal(walk(root).some((el) => el.attrs?.['data-timing-action'] === 'save-anchor'), false);
   assert.ok(findAction(root, 'clear-anchor', 'lyr_mark'));
-  assert.equal(doc.getElementById('object-cue-scn_a-lyr_mark').value, '0');
-  assert.equal(doc.getElementById('object-duration-scn_a-lyr_mark').value, '7');
+  assert.equal(doc.getElementById('object-cue-scn_a-lyr_mark').value, '0:00.00');
+  assert.equal(doc.getElementById('object-duration-scn_a-lyr_mark').value, '0.01 s');
 });
 
 test('saving or clearing a word anchor says the drawing moves the next time the project is timed (C154)', () => {
   assert.equal(
     objectTimingSavedMessage('anchor', 'Mark', false),
-    'Saved the word anchor for Mark. The drawing moves the next time the project is timed to narration.',
+    'Saved the word start for Mark. The drawing moves the next time the project is timed to narration.',
   );
   assert.equal(
     objectTimingSavedMessage('anchor', 'Mark', true),
-    "Cleared the word anchor for Mark. The drawing returns to its scene's opening word the next time the project is timed to narration.",
+    "Cleared the word start for Mark. The drawing returns to its scene's opening word the next time the project is timed to narration.",
   );
-  assert.equal(objectTimingSavedMessage('cue', 'Mark', false), 'Saved the cue for Mark.');
-  assert.equal(objectTimingSavedMessage('duration', 'Mark', true), 'Cleared the draw duration for Mark.');
+  assert.equal(objectTimingSavedMessage('cue', 'Mark', false), 'Saved the start for Mark.');
+  assert.equal(objectTimingSavedMessage('duration', 'Mark', true), 'Cleared the drawing time for Mark.');
 });

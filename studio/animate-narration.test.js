@@ -296,7 +296,7 @@ test('Replace narration is disabled while any object is anchored', () => {
   assert.equal(replace.getAttribute('aria-describedby'), 'animate-narration-replace-reason');
   const reason = walk(doc.root).find((el) => el.id === 'animate-narration-replace-reason');
   assert.ok(reason);
-  assert.match(reason.textContent, /Cannot replace the narration while 1 object is anchored/);
+  assert.match(reason.textContent, /Cannot replace the narration while 1 layer starts on words/);
   replace.click();
   assert.equal(picks, 0);
 

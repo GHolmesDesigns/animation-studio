@@ -1,4 +1,5 @@
 // @ts-check
+import { formatLength, TICKS_PER_SECOND } from './time.js';
 // Deliver preflight, output matrix, and export-queue result.
 // This file does not fetch. Later rows are text. The existing export
 // button is the only control that can start an export, and it is passed in.
@@ -207,8 +208,7 @@ export function renderExportQueueResult(doc, container, result, actions = {}) {
   const durationSec = typeof artifact.durationSec === 'number' ? artifact.durationSec : 0;
   const lines = [
     `Output: ${artifact.path}`,
-    `Duration: ${durationSec.toFixed(3)} s`,
-    `Frames: ${artifact.frameCount}`,
+    `Length: ${formatLength(durationSec * TICKS_PER_SECOND)}`,
     `File size: ${artifact.fileSize} bytes`,
   ];
   for (const line of lines) {

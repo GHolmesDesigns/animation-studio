@@ -4,10 +4,7 @@
 // This file does not fetch and does not write the project.
 
 import { composeLayersFromScene, composeSceneRow } from './compose-layers.js';
-import { TICKS_PER_FRAME } from './scene-timing.js';
-
-/** Ticks per second at 30 fps with 20 ticks per frame. */
-const TICKS_PER_SECOND = TICKS_PER_FRAME * 30;
+import { formatLength } from './time.js';
 
 /**
  * @typedef {{
@@ -31,14 +28,7 @@ export function formatComposeSceneLength(durationTicks) {
   if (!Number.isInteger(durationTicks) || /** @type {number} */ (durationTicks) < 0) {
     return null;
   }
-  const ticks = /** @type {number} */ (durationTicks);
-  if (ticks % TICKS_PER_SECOND === 0) {
-    return `${ticks / TICKS_PER_SECOND} s`;
-  }
-  if (ticks % TICKS_PER_FRAME === 0) {
-    return `${ticks / TICKS_PER_FRAME} frames`;
-  }
-  return `${ticks} ticks`;
+  return formatLength(/** @type {number} */ (durationTicks));
 }
 
 /**

@@ -8,7 +8,6 @@ import {
   TICKS_PER_FRAME,
   clearSceneTimingError,
   cuePreviewFrame,
-  parseWholeFrames,
   projectMetaRows,
   renderSceneTimingList,
   sceneTimingView,
@@ -181,11 +180,6 @@ function sampleView() {
 
 test('scene cue frames use the same tick length as the scene engine', () => {
   assert.equal(TICKS_PER_FRAME, ENGINE_TICKS_PER_FRAME);
-  assert.deepEqual(parseWholeFrames('22'), { ok: true, frames: 22, ticks: 22 * TICKS_PER_FRAME });
-  assert.equal(parseWholeFrames(' 04 ').ok, true);
-  assert.equal(parseWholeFrames('').ok, false);
-  assert.equal(parseWholeFrames('1.5').ok, false);
-  assert.equal(parseWholeFrames('-3').ok, false);
   assert.equal(cuePreviewFrame(22), 22);
   assert.equal(scrubMaxFrame(40), 39);
   assert.equal(scrubMaxFrame(0), 0);
@@ -209,20 +203,18 @@ test('scene timing controls name each cue and hold, and a refusal leaves the oth
   const holdA = doc.getElementById('scene-hold-scn_a');
   const cueB = doc.getElementById('scene-cue-scn_b');
   const holdB = doc.getElementById('scene-hold-scn_b');
-  assert.equal(cueA.value, '0');
-  assert.equal(holdA.value, '1');
-  assert.equal(cueB.value, '15');
-  assert.equal(holdB.value, '0');
-  assert.equal(cueA.min, '0');
-  assert.equal(cueA.step, '1');
-  assert.equal(cueA.type, 'number');
+  assert.equal(cueA.value, '0:00.00');
+  assert.equal(holdA.value, '0.03 s');
+  assert.equal(cueB.value, '0:00.50');
+  assert.equal(holdB.value, '0 s');
+  assert.equal(cueA.type, 'text');
 
   const cueLabel = walk(list).find((el) => el.tag === 'label' && el.htmlFor === 'scene-cue-scn_a');
   const holdLabel = walk(list).find((el) => el.tag === 'label' && el.htmlFor === 'scene-hold-scn_b');
-  assert.equal(cueLabel.textContent, 'Cue for A (frames)');
-  assert.equal(holdLabel.textContent, 'Hold for B (frames)');
-  assert.equal(findAction(list, 'save-cue', 'scn_b').getAttribute('aria-label'), 'Save cue for B');
-  assert.equal(findAction(list, 'jump-cue', 'scn_a').getAttribute('aria-label'), 'Jump preview to A cue');
+  assert.equal(cueLabel.textContent, 'Starts at for A');
+  assert.equal(holdLabel.textContent, 'Pause at the end for B');
+  assert.equal(findAction(list, 'save-cue', 'scn_b').getAttribute('aria-label'), 'Save start for B');
+  assert.equal(findAction(list, 'jump-cue', 'scn_a').getAttribute('aria-label'), 'Go to the start of A');
 
   cueA.value = '9';
   cueB.value = '99';
@@ -243,7 +235,7 @@ test('scene timing controls name each cue and hold, and a refusal leaves the oth
   assert.equal(cueB.getAttribute('aria-invalid'), 'true');
   assert.equal(doc.activeElement, cueB);
   assert.equal(cueA.value, '9');
-  assert.equal(holdA.value, '1');
+  assert.equal(holdA.value, '0.03 s');
   assert.equal(holdB.value, '6');
   assert.equal(cueB.value, '99');
 
@@ -265,6 +257,7 @@ test('the project page mounts the scene list and only applies a successful timin
   assert.match(js, /scrubMaxFrame\(/);
   assert.match(js, /cuePreviewFrame\(/);
   const rows = projectMetaRows(sampleView());
-  assert.equal(rows.Duration, '40 frames (800 ticks)');
+  assert.equal(rows.Length, '0:01');
+  assert.equal(Object.hasOwn(rows, 'Freeze'), false);
   assert.equal(rows.Scenes, '2');
 });

@@ -4,6 +4,7 @@
 // It never owns Animate's playhead, scrub, or timing fields.
 
 import { cuePreviewFrame, TICKS_PER_FRAME } from './scene-timing.js';
+import { formatMoment } from './time.js';
 
 /**
  * @typedef {{
@@ -99,7 +100,7 @@ export async function fetchComposePreviewPng(options) {
       return {
         ok: false,
         status: response.status,
-        message: `Could not load the scene frame (preview frame ${frame}).`,
+        message: `Could not load the scene preview at ${formatMoment(frame * TICKS_PER_FRAME)}.`,
       };
     }
     const blob = await response.blob();
@@ -108,7 +109,7 @@ export async function fetchComposePreviewPng(options) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
     const message = error instanceof Error && error.message
       ? error.message
-      : `Could not load the scene frame (preview frame ${frame}).`;
+      : `Could not load the scene preview at ${formatMoment(frame * TICKS_PER_FRAME)}.`;
     return { ok: false, message };
   }
 }

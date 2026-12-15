@@ -31,6 +31,7 @@ import {
   postStudioNarrationWords,
 } from './narration.js';
 import { postStudioTimeToNarration } from './time-to-narration.js';
+import { studioTimeMessage } from './time-messages.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
@@ -214,16 +215,16 @@ function namedLayer(summary, sceneId, layerId) {
  * @param {Parameters<typeof namedScene>[0]} summary
  */
 function timingLabel(request, summary) {
-  if (request.action === 'scene-cue') return `Cue scene ${namedScene(summary, request.body.sceneId)}`;
-  if (request.action === 'scene-hold') return `Hold scene ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'scene-cue') return `Set start for ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'scene-hold') return `Set pause at the end for ${namedScene(summary, request.body.sceneId)}`;
   if (request.action === 'object-cue') {
-    return `Cue layer ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+    return `Set start for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
   }
   if (request.action === 'object-duration') {
-    return `Set draw time for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+    return `Set drawing time for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
   }
   const layer = namedLayer(summary, request.body.sceneId, request.body.layerId);
-  return request.body.wordIndex === null ? `Clear anchor for ${layer}` : `Anchor ${layer}`;
+  return request.body.wordIndex === null ? `Clear word start for ${layer}` : `Set start on word for ${layer}`;
 }
 
 /**
@@ -773,7 +774,11 @@ export function createStudioServer(options = {}) {
         if (!result.ok) {
           const notFound = result.errors.some((e) => e.code === 'project.not-found'
             || e.code === 'projects.missing');
-          sendErrors(res, notFound ? 404 : 400, result.errors);
+          const scenes = named.ok ? named.summary.scenes : [];
+          sendErrors(res, notFound ? 404 : 400, result.errors.map((error) => ({
+            ...error,
+            message: studioTimeMessage(error, scenes, request.body.sceneId),
+          })));
           return;
         }
         sendJson(res, 200, { ok: true, project: result.summary });

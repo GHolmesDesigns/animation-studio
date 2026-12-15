@@ -89,8 +89,8 @@ export function replaceNarrationDisabledReason(anchors) {
   const listed = anchors
     .map((anchor) => `${anchor.name} (word ${anchor.wordIndex})`)
     .join('; ');
-  const noun = anchors.length === 1 ? 'object is' : 'objects are';
-  return `Cannot replace the narration while ${anchors.length} ${noun} anchored to words: ${listed}.`;
+  const noun = anchors.length === 1 ? 'layer starts' : 'layers start';
+  return `Cannot replace the narration while ${anchors.length} ${noun} on words: ${listed}.`;
 }
 
 /**

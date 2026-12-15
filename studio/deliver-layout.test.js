@@ -335,8 +335,8 @@ test('the queue keeps progress and result, and a cancel does not list an artifac
   });
   assert.equal(result.hidden, false);
   assert.match(textOf(result), /Output: C:\/renders\/export\.mp4/);
-  assert.match(textOf(result), /Duration: 1\.500 s/);
-  assert.match(textOf(result), /Frames: 45/);
+  assert.match(textOf(result), /Length: 1\.5 s/);
+  assert.doesNotMatch(textOf(result), /Frames: 45/);
   assert.match(textOf(result), /File size: 1200 bytes/);
   const open = walk(result).find((el) => el.tag === 'button' && el.textContent === 'Open folder');
   const link = walk(result).find((el) => el.tag === 'a');

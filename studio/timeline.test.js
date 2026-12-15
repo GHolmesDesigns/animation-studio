@@ -254,12 +254,13 @@ test('the playhead stays on the preview frame while the preview scrubs or plays'
   });
   const playhead = doc.getElementById('timeline-playhead');
   assert.equal(playhead.value, '12');
-  assert.equal(playhead.getAttribute('aria-valuenow'), '12');
+  assert.equal(playhead.getAttribute('aria-valuenow'), String(12 / 30));
   assert.equal(playhead.step, '1');
 
   setTimelinePlayhead(doc, 15);
   assert.equal(playhead.value, '15');
-  assert.equal(playhead.getAttribute('aria-valuenow'), '15');
+  assert.equal(playhead.getAttribute('aria-valuenow'), String(15 / 30));
+  assert.equal(playhead.getAttribute('aria-valuetext'), '0:00.50');
   assert.equal(playheadFrame(15, view.durationFrames), 15);
 
   playhead.value = '18';
@@ -269,7 +270,7 @@ test('the playhead stays on the preview frame while the preview scrubs or plays'
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(
     js,
-    /currentFrame = clamped;\s*scrub\.value = String\(clamped\);\s*setTimelinePlayhead\(document, clamped\);/,
+    /currentFrame = clamped;\s*scrub\.value = String\(clamped\);\s*scrub\.setAttribute\('aria-valuetext'.*\);\s*setTimelinePlayhead\(document, clamped\);/,
   );
 });
 
@@ -308,15 +309,14 @@ test('a timeline drag snaps to a whole frame and matches the scene and object fo
   cue.dispatchPointer('pointerup', { offsetX: offset });
   assert.equal(edits.length, 1);
   assert.equal(edits[0].kind, 'scene-cue');
-  assert.equal(edits[0].raw, '10');
-  assert.match(edits[0].raw, /^\d+$/);
+  assert.equal(edits[0].raw, '0:00.33');
 
   const duration = doc.getElementById('timeline-object-duration-scn_a-lyr_mark');
-  assert.equal(duration.getAttribute('aria-valuenow'), '7');
+  assert.equal(duration.getAttribute('aria-valuenow'), String(7 / 600));
   const moved = duration.dispatchKey({ key: 'ArrowRight' });
   assert.equal(moved, true);
   assert.equal(edits[1].kind, 'object-duration');
-  assert.equal(edits[1].raw, String(TICKS_PER_FRAME));
+  assert.equal(edits[1].raw, '0.03 s');
 
   const savedCue = await saveSceneTiming(
     async (_path, init) => ({
@@ -350,8 +350,8 @@ test('a timeline drag snaps to a whole frame and matches the scene and object fo
     onEdit() {},
     onReject() {},
   });
-  assert.equal(doc.getElementById('scene-cue-scn_a').value, '10');
-  assert.equal(doc.getElementById('timeline-scene-cue-scn_a').getAttribute('aria-valuenow'), '10');
+  assert.equal(doc.getElementById('scene-cue-scn_a').value, '0:00.33');
+  assert.equal(doc.getElementById('timeline-scene-cue-scn_a').getAttribute('aria-valuenow'), String(10 / 30));
 
   const savedDuration = await saveObjectTiming(
     async () => ({
@@ -391,10 +391,10 @@ test('a timeline drag snaps to a whole frame and matches the scene and object fo
     onEdit() {},
     onReject() {},
   });
-  assert.equal(doc.getElementById('object-duration-scn_a-lyr_mark').value, String(TICKS_PER_FRAME));
+  assert.equal(doc.getElementById('object-duration-scn_a-lyr_mark').value, '0.03 s');
   assert.equal(
     doc.getElementById('timeline-object-duration-scn_a-lyr_mark').getAttribute('aria-valuenow'),
-    String(TICKS_PER_FRAME),
+    String(TICKS_PER_FRAME / 600),
   );
 
   const model = buildTimelineModel(view, 'scn_a');
@@ -406,7 +406,7 @@ test('a timeline drag snaps to a whole frame and matches the scene and object fo
     scene.endFrame + 2,
   );
   assert.equal(hold.ok, true);
-  if (hold.ok) assert.equal(hold.raw, '3');
+  if (hold.ok) assert.equal(hold.raw, '0.1 s');
   const beforeHold = resolveTimelineDrag(
     { cancelled: false, kind: 'scene-hold', sceneId: 'scn_a', layerId: null, raw: '1' },
     model,
@@ -487,7 +487,7 @@ test('a project with one scene or no objects still shows a timeline', () => {
     onReject() {},
   });
   const text = walk(root).map((el) => el.textContent).join('\n');
-  assert.match(text, /This scene has no objects/);
+  assert.match(text, /This scene has no layers/);
   assert.equal(doc.getElementById('timeline-scene-cue-scn_a').getAttribute('aria-valuenow'), '0');
   assert.equal(doc.getElementById('timeline-playhead').value, '0');
 

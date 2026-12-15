@@ -31,7 +31,7 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  * @typedef {import('./project-schema.js').AuthoredTiming} AuthoredTiming
  * @typedef {import('./project-schema.js').ObjectCue} ObjectCue
  * @typedef {import('./project-schema.js').ProjectError} ProjectError
- * @typedef {ProjectError & { minimumTicks?: number, availableTicks?: number }} CueError
+ * @typedef {ProjectError & { minimumTicks?: number, availableTicks?: number, missingTicks?: number }} CueError
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {'paced' | 'compressed'} FitMode
@@ -1662,6 +1662,7 @@ function revealWindowError(layerId, reveal, wordIndex, wordText, window, fit) {
   return {
     code: 'anchor.past-window',
     path: '/objectCues',
+    missingTicks: Math.max(0, TICKS_PER_FRAME - fit.availableTicks),
     message: `The ${reveal.mode} on "${layerId}" is anchored to word ${wordIndex} ("${wordText}") and runs to ${secondsText(runsTo)} s, past this scene's ${secondsText(window)} s window. It cannot be shortened to fit: a reveal lasts at least one frame (${secondsText(TICKS_PER_FRAME)} s) and the word leaves ${secondsText(Math.max(0, fit.availableTicks))} s before the window ends. The timing was left unchanged.`,
   };
 }
@@ -2528,6 +2529,7 @@ function waitTooLateError(info) {
   return {
     code: 'anchor.wait-too-late',
     path: '/objectCues',
+    missingTicks: Math.max(0, endTicks - info.deadline),
     message: `${lead} ${tail} The timing was left unchanged.`,
     minimumTicks: info.needTicks,
   };

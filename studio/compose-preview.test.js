@@ -220,10 +220,10 @@ test('a Compose preview error is visible and the scene list remains', async () =
   assert.equal(result.ok, false);
   if (!result.ok) {
     setComposePreviewStatus(doc.status, result.message);
-    assert.match(result.message, /preview frame 10/);
+    assert.match(result.message, /scene preview at 0:00\.33/);
   }
   assert.equal(doc.status.hidden, false);
-  assert.match(doc.status.textContent, /Could not load the scene frame/);
+  assert.match(doc.status.textContent, /Could not load the scene preview at 0:00\.33/);
 
   const buttonsAfter = walk(doc.list).filter((el) => el.className === 'compose-scene-button');
   assert.equal(buttonsAfter.length, 2);

@@ -1623,7 +1623,7 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
       assert.equal(sceneA.holdFrames, 1);
       assert.equal(sceneB.cueFrames, 15);
 
-      const savedCue = await saveSceneTiming(clientFetch, 'page_cut', 'cue', 'scn_b', '22', view);
+      const savedCue = await saveSceneTiming(clientFetch, 'page_cut', 'cue', 'scn_b', '0:00.73', view);
       assert.equal(savedCue.ok, true, savedCue.message);
       assert.equal(savedCue.posted, true);
       assert.notEqual(savedCue.view, view);
@@ -1635,8 +1635,8 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
       assert.equal(cueB?.holdFrames, sceneB.holdFrames);
       assert.equal(savedCue.view?.durationTicks, view.durationTicks + 7 * TICKS_PER_FRAME);
       assert.equal(
-        projectMetaRows(/** @type {Record<string, any>} */ (savedCue.view)).Duration,
-        `${savedCue.view?.durationFrames} frames (${savedCue.view?.durationTicks} ticks)`,
+        projectMetaRows(/** @type {Record<string, any>} */ (savedCue.view)).Length,
+        `0:01`,
       );
       assert.ok(scrubMaxFrame(/** @type {number} */ (savedCue.view?.durationFrames)) >= 22);
 
@@ -1645,7 +1645,7 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
         'page_cut',
         'hold',
         'scn_a',
-        '4',
+        '0.13 s',
         /** @type {any} */ (savedCue.view),
       );
       assert.equal(savedHold.ok, true, savedHold.message);
@@ -1671,17 +1671,17 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
       assert.match(module.headers.get('content-type') ?? '', /javascript/);
 
       const hash = sha256File(join(projectDir, 'project.json'));
-      const refused = await saveSceneTiming(clientFetch, 'page_cut', 'cue', 'scn_missing', '3', reloaded);
+      const refused = await saveSceneTiming(clientFetch, 'page_cut', 'cue', 'scn_missing', '0.10', reloaded);
       assert.equal(refused.ok, false);
       assert.equal(refused.posted, true);
       assert.match(refused.message, /no scene "scn_missing"/);
       assert.equal(refused.view, reloaded);
       assert.equal(sha256File(join(projectDir, 'project.json')), hash);
 
-      const typed = await saveSceneTiming(clientFetch, 'page_cut', 'hold', 'scn_b', '2.5', reloaded);
+      const typed = await saveSceneTiming(clientFetch, 'page_cut', 'hold', 'scn_b', 'abc', reloaded);
       assert.equal(typed.ok, false);
       assert.equal(typed.posted, false);
-      assert.match(typed.message, /whole number of frames/);
+      assert.match(typed.message, /5\.5 s/);
       assert.equal(typed.view, reloaded);
       assert.equal(sha256File(join(projectDir, 'project.json')), hash);
     });
@@ -1777,7 +1777,7 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
       assert.equal(typeof beforeSha, 'string');
 
       const savedCue = await saveObjectTiming(
-        clientFetch, 'object_cut', 'cue', 'scn_a', 'lyr_mark', '2', view,
+        clientFetch, 'object_cut', 'cue', 'scn_a', 'lyr_mark', '0:00.07', view,
       );
       assert.equal(savedCue.ok, true, savedCue.message);
       assert.equal(savedCue.posted, true);
@@ -1798,13 +1798,13 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
 
       const paced = sceneStrokeTicks(projectDir, 'scn_a');
       const savedDuration = await saveObjectTiming(
-        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', '7', /** @type {any} */ (savedCue.view),
+        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', '0.1 s', /** @type {any} */ (savedCue.view),
       );
       assert.equal(savedDuration.ok, true, savedDuration.message);
       assert.equal(
         savedDuration.view?.scenes.find((scene) => scene.id === 'scn_a')
           ?.objectCues.find((cue) => cue.layerId === 'lyr_mark')?.drawDurationTicks,
-        7,
+        60,
       );
       assert.notDeepEqual(sceneStrokeTicks(projectDir, 'scn_a'), paced);
 
@@ -1861,11 +1861,11 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
 
       const hash = sha256File(join(projectDir, 'project.json'));
       const typed = await saveObjectTiming(
-        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', '1.5', reloaded,
+        clientFetch, 'object_cut', 'duration', 'scn_a', 'lyr_mark', 'abc', reloaded,
       );
       assert.equal(typed.ok, false);
       assert.equal(typed.posted, false);
-      assert.match(typed.message, /positive whole number of ticks/);
+      assert.match(typed.message, /5\.5 s/);
       assert.equal(typed.view, reloaded);
       assert.equal(sha256File(join(projectDir, 'project.json')), hash);
 

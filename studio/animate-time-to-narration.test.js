@@ -358,7 +358,7 @@ test('success refresh returns the timed project, proposal table, and replaced ha
     scenes: [
       {
         id: 'scn_open',
-        cue: { frame: 0, step: 'first-scene', set: 'rule' },
+        cue: { ticks: 0, frame: 0, step: 'first-scene', set: 'rule' },
         openingWord: { index: 0, text: 'hello' },
         objects: [
           { layer: 'Mark', word: 0, text: 'hello', set: 'rule' },
@@ -366,7 +366,7 @@ test('success refresh returns the timed project, proposal table, and replaced ha
       },
       {
         id: 'scn_close',
-        cue: { frame: 396, step: 'after-narration', set: 'rule' },
+        cue: { ticks: 396 * TICKS_PER_FRAME, frame: 396, step: 'after-narration', set: 'rule' },
         openingWord: null,
         objects: [],
       },
@@ -421,15 +421,15 @@ test('success refresh returns the timed project, proposal table, and replaced ha
   if (!result.ok) return;
   assert.deepEqual(result.project.scenes.map((scene) => scene.cueTicks), after.scenes.map((scene) => scene.cueTicks));
   assert.deepEqual(steps, [
-    'Proposing cues and object words…',
+    'Proposing starts and layer words…',
     'Fitting scene drawing into its narration window (scn_open)…',
   ]);
   assert.equal(projectNarrationWordCount(before), 3);
   assert.deepEqual(overwrittenHandSetNames(result.overwrittenHandSet), ['Mark (scn_open)']);
   assert.deepEqual(formatProposalSceneCue(proposal.scenes[0]), {
     id: 'scn_open',
-    frame: 0,
-    setBy: 'first-scene',
+    time: '0:00.00',
+    setBy: 'First scene',
     openingText: 'word 0 “hello”',
   });
   assert.deepEqual(formatProposalObjectRow(proposal.scenes[0].objects[0], 'scn_open'), {
@@ -441,15 +441,16 @@ test('success refresh returns the timed project, proposal table, and replaced ha
 
   const doc = timeDocument();
   renderAnimateTimeToNarrationResult(doc, doc.resultRoot, {
+    project: result.project,
     proposal: result.proposal,
     overwrittenHandSet: result.overwrittenHandSet,
   });
   const text = walk(doc.resultRoot).map((el) => el.textContent).join(' ');
   assert.match(text, /Proposal/);
-  assert.match(text, /scn_open/);
+  assert.match(text, /Open/);
   assert.match(text, /Mark/);
   assert.match(text, /Hand-set values replaced/);
-  assert.match(text, /Mark \(scn_open\)/);
+  assert.match(text, /Mark \(Open\)/);
 });
 
 test('phrase-not-found shows the scene and the three nearest positions', async () => {
@@ -503,6 +504,7 @@ test('phrase-not-found shows the scene and the three nearest positions', async (
   const doc = timeDocument();
   const beforeCues = sampleProject().scenes.map((scene) => scene.cueTicks);
   renderAnimateTimeToNarrationResult(doc, doc.resultRoot, {
+    project: sampleProject(),
     refusal: {
       message: result.message,
       code: result.code,
@@ -513,7 +515,7 @@ test('phrase-not-found shows the scene and the three nearest positions', async (
   const text = walk(doc.resultRoot).map((el) => el.textContent).join(' ');
   assert.match(text, /Timing refused/);
   assert.match(text, /scn_close/);
-  assert.match(text, /Nearest positions for scn_close/);
+  assert.match(text, /Nearest positions for Close/);
   assert.match(text, /word 4 “bought”/);
   assert.match(text, /word 11 “So”/);
   assert.match(text, /word 18 “way”/);
