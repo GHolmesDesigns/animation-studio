@@ -1,0 +1,195 @@
+// @ts-check
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setImmediate as yieldToRequests } from 'node:timers/promises';
+import { resolveSceneFrame } from '../project/export-compose.js';
+import { videoDurationTicks } from '../project/cues.js';
+import { ticksToFrame } from '../scene/timeline.js';
+import { encodeStudioPreviewFrame } from './preview.js';
+
+/** Temporary, bounded preview pictures. The directory is removed with the studio server. */
+export const DEFAULT_PREVIEW_CACHE_LIMIT = 128 * 1024 * 1024;
+
+/** @typedef {{ path: string, bytes: number, sceneId: string, signature: string, used: number }} CacheEntry */
+
+export class PreviewPreparationCache {
+  #directory;
+  #limit;
+  /** @type {Map<string, CacheEntry>} */
+  #entries = new Map();
+  #bytes = 0;
+  #generation = 0;
+  #paused = false;
+  #closed = false;
+  #status = { ready: 0, total: 0 };
+  #jobKey = '';
+  #cursor = 0;
+  #running = false;
+  /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
+  #latest = null;
+
+  /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame>, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
+  constructor(options = {}) {
+    this.#limit = options.limitBytes ?? DEFAULT_PREVIEW_CACHE_LIMIT;
+    if (!Number.isInteger(this.#limit) || this.#limit < 1) throw new RangeError('Preview cache limit must be positive bytes.');
+    this.#directory = options.directory ?? mkdtempSync(join(tmpdir(), 'animation-studio-preview-'));
+    this.renderFrame = options.render ?? ((project, frame) => encodeStudioPreviewFrame(project, frame, 'png'));
+    this.identitySalt = options.identitySalt ?? (() => '');
+  }
+
+  /** @type {(project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame>} */
+  renderFrame;
+  /** @type {(project: import('../project/io.js').Project) => string} */
+  identitySalt;
+
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} startFrame */
+  prepare(projectId, project, startFrame = 0) {
+    if (this.#closed) return;
+    this.#paused = false;
+    const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, this.identitySalt(project)])).digest('hex')}`;
+    const total = ticksToFrame(videoDurationTicks(project));
+    this.#status = { ready: this.#countReady(projectId, project, total), total };
+    if (jobKey !== this.#jobKey) {
+      this.#jobKey = jobKey;
+      this.#cursor = Math.max(0, Math.min(total, startFrame));
+      this.#generation++;
+    } else if (this.#cursor >= total) {
+      if (this.#status.ready >= total) return;
+      this.#cursor = Math.max(0, Math.min(total, startFrame));
+      this.#generation++;
+    }
+    const generation = this.#generation;
+    this.#latest = { projectId, project, total, generation };
+    if (this.#running) return;
+    void this.#fill(generation, projectId, project, total);
+  }
+
+  /** Higher priority work pauses the next background frame. */
+  pause() {
+    this.#paused = true;
+    this.#generation++;
+  }
+
+  /** @param {string} projectId */
+  stop(projectId) {
+    if (this.#jobKey.startsWith(`${projectId}:`)) this.pause();
+  }
+
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame */
+  read(projectId, project, frame) {
+    const key = this.#key(projectId, frame);
+    const expected = this.#identity(project, frame);
+    const entry = this.#entries.get(key);
+    if (!entry || !expected || entry.sceneId !== expected.sceneId || entry.signature !== expected.signature) {
+      if (entry) this.#remove(key, entry);
+      return null;
+    }
+    entry.used = Date.now();
+    return readFileSync(entry.path);
+  }
+
+  /** @param {string} projectId @param {import('../project/io.js').Project} project */
+  status(projectId, project) {
+    const total = ticksToFrame(videoDurationTicks(project));
+    return { ...this.#status, ready: this.#countReady(projectId, project, total), total };
+  }
+
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame @param {Buffer} data */
+  store(projectId, project, frame, data) {
+    const identity = this.#identity(project, frame);
+    if (identity) this.#store(this.#key(projectId, frame), identity, data);
+  }
+
+  close() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#generation++;
+    this.#entries.clear();
+    this.#bytes = 0;
+    rmSync(this.#directory, { recursive: true, force: true });
+  }
+
+  get directory() { return this.#directory; }
+
+  async #fill(generation, projectId, project, total) {
+    this.#running = true;
+    try {
+      for (let frame = this.#cursor; frame < total; frame++) {
+        await yieldToRequests();
+        if (this.#closed || this.#paused || generation !== this.#generation) return;
+        this.#cursor = frame + 1;
+        const key = this.#key(projectId, frame);
+        const identity = this.#identity(project, frame);
+        if (!identity) continue;
+        const existing = this.#entries.get(key);
+        if (existing && existing.sceneId === identity.sceneId && existing.signature === identity.signature) continue;
+        const encoded = this.renderFrame(project, frame);
+        if (!encoded.ok) continue;
+        this.#store(key, identity, encoded.body);
+        this.#status = { ready: this.#countReady(projectId, project, total), total };
+      }
+    } finally {
+      this.#running = false;
+      const latest = this.#latest;
+      if (!this.#closed && !this.#paused && latest && latest.generation === this.#generation
+        && generation !== this.#generation) {
+        void this.#fill(latest.generation, latest.projectId, latest.project, latest.total);
+      }
+    }
+  }
+
+  /** @param {string} projectId @param {number} frame */
+  #key(projectId, frame) { return `${createHash('sha256').update(projectId).digest('hex')}-${frame}`; }
+
+  /** @param {import('../project/io.js').Project} project @param {number} frame */
+  #identity(project, frame) {
+    const resolved = resolveSceneFrame(project.scenes, frame);
+    if (!resolved) return null;
+    const scene = resolved.scene;
+    return {
+      sceneId: scene.scene.id,
+      signature: createHash('sha256').update(JSON.stringify([project.size, scene, this.identitySalt(project)])).digest('hex'),
+    };
+  }
+
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} total */
+  #countReady(projectId, project, total) {
+    let count = 0;
+    const signatures = new Map(project.scenes.map((scene) => [
+      scene.scene.id,
+      createHash('sha256').update(JSON.stringify([project.size, scene, this.identitySalt(project)])).digest('hex'),
+    ]));
+    const prefix = `${createHash('sha256').update(projectId).digest('hex')}-`;
+    for (const [key, entry] of this.#entries) {
+      if (!key.startsWith(prefix) || Number(key.slice(prefix.length)) >= total) continue;
+      if (signatures.get(entry.sceneId) === entry.signature) count++;
+    }
+    return count;
+  }
+
+  /** @param {string} key @param {{ sceneId: string, signature: string }} identity @param {Buffer} data */
+  #store(key, identity, data) {
+    if (data.byteLength > this.#limit) return;
+    const old = this.#entries.get(key);
+    if (old) this.#remove(key, old);
+    while (this.#bytes + data.byteLength > this.#limit && this.#entries.size > 0) {
+      const oldest = [...this.#entries.entries()].sort((a, b) => a[1].used - b[1].used)[0];
+      if (!oldest) break;
+      this.#remove(oldest[0], oldest[1]);
+    }
+    const path = join(this.#directory, `${key}.png`);
+    writeFileSync(path, data);
+    const bytes = statSync(path).size;
+    this.#entries.set(key, { path, bytes, ...identity, used: Date.now() });
+    this.#bytes += bytes;
+  }
+
+  /** @param {string} key @param {CacheEntry} entry */
+  #remove(key, entry) {
+    this.#entries.delete(key);
+    this.#bytes -= entry.bytes;
+    rmSync(entry.path, { force: true });
+  }
+}

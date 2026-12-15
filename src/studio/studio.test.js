@@ -5,7 +5,7 @@ import {
   createServer,
 } from 'node:http';
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,7 +22,7 @@ import { SUPPORTED_SCHEMA_VERSION } from '../scene/handoff-schema.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { createStudioServer } from './http.js';
 import {
-  fitStudioPreviewBitmap, renderStudioPreviewFrame, STUDIO_PREVIEW_BUDGET_MS,
+  encodeStudioPreviewFrame, fitStudioPreviewBitmap, renderStudioPreviewFrame, STUDIO_PREVIEW_BUDGET_MS,
 } from './preview.js';
 import { clearStudioProjectCache } from './projects.js';
 import {
@@ -34,6 +34,7 @@ import { DEFAULT_PORT, resolveStudioConfig } from './config.js';
 import { fitToExportSize } from '../project/export-compose.js';
 import { exportStudioProject } from './export.js';
 import { createHandStore } from './hand.js';
+import { PreviewPreparationCache } from './preview-preparation.js';
 import { loadPenAsset } from '../scene/pen.js';
 import { writeSyntheticHand } from '../scene/testing/hand-fixture.js';
 
@@ -379,6 +380,11 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
     }
 
     await withStudio({ projectsDir }, async (port) => {
+      const opened = await fetchJson(port, '/api/projects/preview_cut');
+      assert.equal(opened.response.status, 200);
+      const preparation = await fetchJson(port, '/api/projects/preview_cut/preview-status');
+      assert.equal(preparation.response.status, 200);
+      assert.ok(preparation.body.total > 0, 'the transport can read its preparation progress');
       const response = await fetch(
         `http://127.0.0.1:${port}/api/projects/preview_cut/preview?frame=5&format=rgba`,
       );
@@ -389,8 +395,77 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
       assert.equal(sha, studioFrame.sha256);
       const bytes = new Uint8Array(await response.arrayBuffer());
       assert.equal(createHash('sha256').update(bytes).digest('hex'), studioFrame.sha256);
+      const closed = await fetchJson(port, '/api/projects/preview_cut/preview/close', { method: 'POST' });
+      assert.equal(closed.response.status, 200, 'closing a project stops its active preparation job');
     });
   } finally {
+    clearStudioProjectCache();
+    cleanup(projectsDir);
+  }
+});
+
+test('prepared pictures match direct preview, invalidate only changed scenes, stay bounded, and clean up', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-preview-preparation-'));
+  clearStudioProjectCache();
+  const rendered = { first: 0, second: 0 };
+  const cache = new PreviewPreparationCache({ render: (project, frame) => {
+    rendered[frame < 15 ? 'first' : 'second']++;
+    return encodeStudioPreviewFrame(project, frame, 'png');
+  } });
+  const limited = new PreviewPreparationCache({ limitBytes: 128, render: (_project, frame) => ({
+    ok: true, contentType: 'image/png', body: Buffer.alloc(64, frame % 255),
+    frame: /** @type {any} */ ({}),
+  }) });
+  try {
+    savePilotProject(projectsDir, 'prepared_cut', 24);
+    const session = new ProjectSession();
+    assert.equal(session.open(join(projectsDir, 'prepared_cut')).ok, true);
+    const project = /** @type {any} */ (session.project);
+    const total = ticksToFrame(videoDurationTicks(project));
+
+    cache.prepare('prepared_cut', project, 0);
+    cache.pause();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(cache.status('prepared_cut', project).ready, 0, 'scrub priority pauses queued work');
+    cache.prepare('prepared_cut', project, 0);
+    for (let attempt = 0; attempt < 500 && cache.status('prepared_cut', project).ready < total; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(cache.status('prepared_cut', project).ready, total, 'background work prepares every fixture frame');
+
+    const prepared = cache.read('prepared_cut', project, 5);
+    const direct = encodeStudioPreviewFrame(project, 5, 'png');
+    assert.ok(prepared && direct.ok);
+    assert.equal(createHash('sha256').update(prepared).digest('hex'), createHash('sha256').update(direct.body).digest('hex'));
+
+    const revisedSession = new ProjectSession();
+    assert.equal(revisedSession.open(join(projectsDir, 'prepared_cut')).ok, true);
+    assert.equal(revisedSession.setObjectCue('scn_b', 'lyr_mark', TICKS_PER_FRAME).ok, true);
+    const revised = /** @type {any} */ (revisedSession.project);
+    const firstSceneRenders = rendered.first;
+    cache.prepare('prepared_cut', revised, 15);
+    assert.ok(cache.read('prepared_cut', revised, 0), 'the unchanged scene keeps its prepared frames');
+    assert.equal(cache.read('prepared_cut', revised, 20), null, 'a changed layer start cannot serve its old picture');
+    for (let attempt = 0; attempt < 500 && cache.status('prepared_cut', revised).ready < total; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(rendered.first, firstSceneRenders, 'the unchanged scene is not drawn again');
+    assert.ok(rendered.second > 0, 'the edited scene is prepared again');
+
+    limited.prepare('limited_cut', project, 0);
+    for (let attempt = 0; attempt < 500 && limited.status('limited_cut', project).ready < 2; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const fileBytes = readdirSync(limited.directory).reduce((sum, name) => sum + statSync(join(limited.directory, name)).size, 0);
+    assert.ok(fileBytes <= 128, `temporary pictures use ${fileBytes} bytes under a 128-byte limit`);
+    assert.ok(readdirSync(limited.directory).length <= 2, 'eviction keeps the cache within its byte cap');
+  } finally {
+    const cacheDirectory = cache.directory;
+    const limitedDirectory = limited.directory;
+    cache.close();
+    limited.close();
+    assert.equal(existsSync(cacheDirectory), false, 'closing the studio cache removes its temporary folder');
+    assert.equal(existsSync(limitedDirectory), false);
     clearStudioProjectCache();
     cleanup(projectsDir);
   }

@@ -137,6 +137,8 @@ let exportBusy = false;
 let exportAbort = null;
 /** @type {string | null} */
 let previewObjectUrl = null;
+/** @type {number | null} */
+let previewStatusTimer = null;
 /** @type {AbortController | null} */
 let composePreviewAbort = null;
 /** @type {string | null} */
@@ -501,8 +503,13 @@ function updatePlayhead(frame, playing) {
 const frameQueue = new PreviewFrameQueue({
   async load(frame) {
     if (currentProjectId === null) throw new Error('No project is open.');
-    const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${frame}&format=png`;
+    const priority = playback.playing ? '&priority=playback' : '';
+    const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${frame}&format=png${priority}`;
     const response = await fetch(url, { headers: { Accept: 'image/png' } });
+    const ready = Number(response.headers.get('X-Preview-Ready'));
+    const total = Number(response.headers.get('X-Preview-Total'));
+    updatePreviewPreparationStatus(ready, total);
+    if (response.status === 204) return null;
     if (!response.ok) return;
     return response.blob();
   },
@@ -511,12 +518,45 @@ const frameQueue = new PreviewFrameQueue({
     if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
     previewObjectUrl = URL.createObjectURL(blob);
     previewFrame.src = previewObjectUrl;
-    if (previewImageStatus) previewImageStatus.textContent = '';
   },
   onError() {
     if (previewImageStatus) previewImageStatus.textContent = 'Could not load the preview frame.';
   },
 });
+
+function updatePreviewPreparationStatus(ready, total) {
+  if (!previewImageStatus || !Number.isFinite(ready) || !Number.isFinite(total)) return;
+  previewImageStatus.textContent = ready < total ? `Preparing preview pictures: ${ready} of ${total}.` : '';
+}
+
+function stopPreviewStatusPolling() {
+  if (previewStatusTimer !== null) window.clearInterval(previewStatusTimer);
+  previewStatusTimer = null;
+  if (previewImageStatus) previewImageStatus.textContent = '';
+}
+
+function closePreviewPreparation(projectId) {
+  if (!projectId) return;
+  void fetch(`/api/projects/${encodeURIComponent(projectId)}/preview/close`, { method: 'POST' }).catch(() => {});
+}
+
+function startPreviewStatusPolling() {
+  stopPreviewStatusPolling();
+  const projectId = currentProjectId;
+  if (projectId === null) return;
+  const refresh = async () => {
+    if (projectId !== currentProjectId) return;
+    try {
+      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/preview-status`);
+      if (!response.ok || projectId !== currentProjectId) return;
+      const status = await response.json();
+      updatePreviewPreparationStatus(status.ready, status.total);
+    } catch { /* A transient status failure does not interrupt playback. */ }
+  };
+  void refresh();
+  previewStatusTimer = window.setInterval(() => { void refresh(); }, 1000);
+}
+
 const playback = new PreviewPlayback({
   clock: new PreviewAudioClock({
     now: () => performance.now(),
@@ -1826,6 +1866,8 @@ function selectEditorMode(mode) {
 
 async function loadHome() {
   timingGeneration += 1;
+  closePreviewPreparation(currentProjectId);
+  stopPreviewStatusPolling();
   historyControls?.clear();
   stopPlayback();
   frameQueue.clear();
@@ -1910,6 +1952,8 @@ async function loadHome() {
  */
 async function loadProject(projectId, options = {}) {
   timingGeneration += 1;
+  if (currentProjectId !== projectId) closePreviewPreparation(currentProjectId);
+  stopPreviewStatusPolling();
   const generation = timingGeneration;
   historyControls?.clear();
   stopPlayback();
@@ -1970,6 +2014,7 @@ async function loadProject(projectId, options = {}) {
     composeTraceWipeByScene.clear();
   }
   currentProjectId = project.folderId;
+  startPreviewStatusPolling();
   currentProjectSummary = project;
   offerNarrationWordsFile = false;
   timeToNarrationBusy = false;

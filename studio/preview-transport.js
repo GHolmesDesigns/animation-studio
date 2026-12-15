@@ -179,6 +179,7 @@ export class PreviewFrameQueue {
     this.#attempt = frame;
     Promise.resolve().then(() => this.#load(frame)).then((image) => {
       if (epoch !== this.#epoch) return;
+      if (image === null) return;
       this.#display(image, frame);
       this.#displayed = frame;
       if (this.#desired === frame) { this.#settle?.(true); this.#settle = null; }
