@@ -28,10 +28,12 @@ The four comps show the product screens from PRD section 8.2. They are reference
 |---|---|---|
 | [`ui/workspace-home.html`](ui/workspace-home.html) | Workspace home | Stage 1 workspace and project list in the product shell |
 | [`ui/compose.html`](ui/compose.html) | Editor — Compose, including the asset dock | Stage 2 core scene editor. The AI dock on that screen is Stage 4 |
-| [`ui/animate.html`](ui/animate.html) | Animate: stroke editor and timeline focus | Stroke editor in Stage 6; pro timeline in Stage 5 |
+| [`ui/animate.html`](ui/animate.html) | Animate: selected-scene layers, preview and time-based timeline | Wave 21 builds the Animate layout and timing controls. The full pro timeline remains Stage 5 and the stroke editor Stage 6 |
 | [`ui/deliver.html`](ui/deliver.html) | Deliver | Narrated export grows in Stage 5 (4K and other formats) and Stage 6 (multi-aspect output) |
 
 Compose as an editor, the AI dock, 4K and other formats, and multi-aspect output are later stages. The comps draw them so the layout is on record. They do not mean those capabilities ship in the pilot.
+
+Wave 21 builds Animate to the reference in decision [0105](../decisions/0105-editor-time-names-and-animate-layout.md). The reference shows the selected scene’s layers, the picture and Play, and a full-width timeline with a time ruler and Scenes, Layers, Voice and Music rows. Ink, Fill and Shading remain a later stage and are omitted from this reference.
 
 ## Provisional values
 
