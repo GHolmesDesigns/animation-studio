@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <title>Animate — Animation Studio reference layout</title>
   <link rel="stylesheet" href="comps.css">
+  <link rel="stylesheet" href="animate.css">
 </head>
 <body>
   <div class="editor animate">
@@ -12,7 +13,7 @@
         <a href="workspace-home.html" aria-label="Workspace home">
           <img src="../system/logo-icon.svg" width="32" height="32" alt="">
         </a>
-        <p class="project">Week one lesson</p>
+        <p class="project">Sample lesson</p>
         <p class="save">Saved</p>
       </div>
       <nav class="modes" aria-label="Editor">
@@ -23,52 +24,69 @@
       <div class="cluster">
         <span class="pill">Undo</span>
         <span class="pill">Redo</span>
-        <span class="button">Play</span>
       </div>
     </header>
-    <aside class="dock" aria-label="Stroke editor">
-      <h2>Strokes</h2>
-      <div class="passes" aria-label="Passes">
-        <span aria-current="true">Ink</span>
-        <span>Fill</span>
-        <span>Shading</span>
+    <aside class="dock" aria-label="Selected scene layers">
+      <div class="scene-heading">
+        <h2>Layers</h2>
+        <p class="caption">Selected scene · Introduction</p>
       </div>
       <ul class="list">
-        <li aria-current="true">01 Frame</li>
-        <li>02 Play symbol</li>
-        <li>03 Title</li>
+        <li aria-current="true">Title card <span>Selected</span></li>
+        <li>Play symbol</li>
+        <li>Outline</li>
       </ul>
-      <p class="field"><span>Direction</span><span>Forward</span></p>
-      <p class="caption">Stroke editor is a later stage. This layout shows the list, passes, and direction control.</p>
+      <section class="timing-fields" aria-label="Layer timing">
+        <h2>Layer timing</h2>
+        <p class="field"><span>Starts at</span><span>0:00.00</span></p>
+        <p class="field"><span>Drawing time</span><span>1.64 s</span></p>
+        <p class="field"><span>Pause at the end</span><span>0.40 s</span></p>
+        <p class="field"><span>Starts on word</span><span>Welcome</span></p>
+        <p class="caption">Match to narration</p>
+      </section>
     </aside>
     <main class="canvas">
-      <h2>Scrub preview</h2>
+      <h2>Preview</h2>
       <div class="frame">
-        <svg viewBox="0 0 640 360" role="img" aria-label="Preview of the frame drawing on">
-          <rect x="70" y="48" width="500" height="250" fill="none" stroke="#141820" stroke-width="8"></rect>
-          <path d="M70 48 H320" fill="none" stroke="#6C3BFF" stroke-width="8"></path>
+        <svg viewBox="0 0 640 360" role="img" aria-label="Geometric title card with a play symbol">
+          <rect x="64" y="40" width="512" height="280" rx="4" fill="#FFFFFF" stroke="#141820" stroke-width="4"></rect>
+          <rect x="88" y="64" width="280" height="232" rx="4" fill="#6C3BFF"></rect>
+          <polygon points="184,120 184,240 280,180" fill="#FFFFFF"></polygon>
+          <path d="M400 128 H540 M400 160 H516 M400 192 H540 M400 224 H492" fill="none" stroke="#141820" stroke-width="8"></path>
         </svg>
       </div>
-      <div class="row">
-        <span class="pill">Step back</span>
+      <div class="playback" aria-label="Playback position">
         <span class="button">Play</span>
-        <span class="pill">Step forward</span>
-        <span class="caption">Frame 42</span>
+        <span class="time-readout">0:01.40</span>
+        <span class="caption">of 0:20</span>
       </div>
     </main>
-    <footer class="timeline" aria-label="Pro timeline">
-      <p class="caption">Tracks for the scene, the object, voice, and music. Pro timeline is a later stage.</p>
-      <div class="lanes">
-        <span class="caption">Scene</span>
-        <div class="lane"><div class="bar mid"></div></div>
-        <span class="caption">Object</span>
-        <div class="lane"><div class="bar short"></div></div>
-        <span class="caption">Voice</span>
-        <div class="lane"><div class="bar mid"></div></div>
-        <span class="caption">Music</span>
-        <div class="lane"><div class="bar" style="width: 88%"></div></div>
+    <section class="timeline" aria-label="Timeline">
+      <h2>Timeline</h2>
+      <div class="time-grid">
+        <div class="track-label ruler-label">Time</div>
+        <div class="ruler" aria-label="Time ruler">
+          <span>0:00</span><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span>
+        </div>
+        <div class="track-label">Scenes</div>
+        <div class="track-row scenes-row">
+          <div class="clip selected">Introduction</div>
+          <div class="clip">Steps</div>
+          <div class="clip">Recap</div>
+        </div>
+        <div class="track-label">Layers</div>
+        <div class="track-row layers-row">
+          <div class="clip layer-clip">Title card</div>
+          <div class="clip symbol-clip">Play symbol</div>
+          <div class="clip outline-clip">Outline</div>
+        </div>
+        <div class="track-label">Voice</div>
+        <div class="track-row"><div class="clip audio-clip">Narration</div></div>
+        <div class="track-label">Music</div>
+        <div class="track-row"><div class="clip music-clip">Music</div></div>
+        <div class="playhead" aria-hidden="true"></div>
       </div>
-    </footer>
+    </section>
   </div>
 </body>
 </html>
