@@ -1127,6 +1127,98 @@ test('a project changed outside the studio refuses undo with history.stale and i
   }
 });
 
+test('saving the current scene cue preserves the undo label, count and project', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-history-unchanged-'));
+  try {
+    const dir = savePilot(projectsDir, 'unchanged');
+    await withStudio(projectsDir, () => 3, async (port) => {
+      const changed = await postJson(port, '/api/projects/unchanged/timing/scene-cue', {
+        sceneId: 'scn_b', cueTicks: 20 * TICKS_PER_FRAME,
+      });
+      assert.equal(changed.response.status, 200, JSON.stringify(changed.body));
+      const history = (await historyOf(port, 'unchanged')).body;
+      assert.equal(history.undoCount, 1);
+      assert.equal(history.undoLabel, 'Set start for Scene 2');
+      const before = hashStudioProjectState(dir);
+      const saved = await postJson(port, '/api/projects/unchanged/timing/scene-cue', {
+        sceneId: 'scn_b', cueTicks: 20 * TICKS_PER_FRAME,
+      });
+      assert.equal(saved.response.status, 200, JSON.stringify(saved.body));
+      assert.equal(hashStudioProjectState(dir), before);
+      const after = (await historyOf(port, 'unchanged')).body;
+      assert.equal(after.undoCount, history.undoCount);
+      assert.equal(after.undoLabel, history.undoLabel);
+      const undone = await step(port, 'unchanged', 'undo');
+      assert.equal(undone.body.label, history.undoLabel);
+      assert.notEqual(hashStudioProjectState(dir), before);
+    });
+  } finally { cleanup(projectsDir); }
+});
+
+test('saving an unchanged cue after undo preserves redo', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-history-unchanged-redo-'));
+  try {
+    const dir = savePilot(projectsDir, 'unchanged');
+    const initial = hashStudioProjectState(dir);
+    await withStudio(projectsDir, () => 3, async (port) => {
+      const changed = await postJson(port, '/api/projects/unchanged/timing/scene-cue', {
+        sceneId: 'scn_b', cueTicks: 20 * TICKS_PER_FRAME,
+      });
+      assert.equal(changed.response.status, 200, JSON.stringify(changed.body));
+      const changedState = hashStudioProjectState(dir);
+      assert.notEqual(changedState, initial);
+      assert.equal((await step(port, 'unchanged', 'undo')).response.status, 200);
+      assert.equal(hashStudioProjectState(dir), initial);
+      const saved = await postJson(port, '/api/projects/unchanged/timing/scene-cue', {
+        sceneId: 'scn_b', cueTicks: 15 * TICKS_PER_FRAME,
+      });
+      assert.equal(saved.response.status, 200, JSON.stringify(saved.body));
+      const history = (await historyOf(port, 'unchanged')).body;
+      assert.equal(history.undoCount, 0);
+      assert.equal(history.redoCount, 1);
+      assert.equal(history.redoLabel, 'Set start for Scene 2');
+      assert.equal((await step(port, 'unchanged', 'redo')).response.status, 200);
+      assert.equal(hashStudioProjectState(dir), changedState);
+    });
+  } finally { cleanup(projectsDir); }
+});
+
+test('undo and redo pass over existing empty history steps', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-history-legacy-empty-'));
+  try {
+    const dir = savePilot(projectsDir, 'legacy');
+    const initial = hashStudioProjectState(dir);
+    await withStudio(projectsDir, () => 3, async (port) => {
+      const changed = await postJson(port, '/api/projects/legacy/timing/scene-cue', {
+        sceneId: 'scn_b', cueTicks: 20 * TICKS_PER_FRAME,
+      });
+      assert.equal(changed.response.status, 200, JSON.stringify(changed.body));
+      const changedState = hashStudioProjectState(dir);
+      const logPath = join(dir, 'history', 'log.json');
+      const log = JSON.parse(readFileSync(logPath, 'utf8'));
+      const real = log.undo[0];
+      const empty = (/** @type {string} */ hash) => ({
+        label: 'Empty save', atTicks: 3, fromSha256: hash, stateSha256: hash,
+        restore: { files: [], remove: [] }, forward: { files: [], remove: [] },
+      });
+      log.undo.push(empty(real.stateSha256), empty(real.stateSha256), empty(real.stateSha256));
+      writeFileSync(logPath, JSON.stringify(log));
+      const undone = await step(port, 'legacy', 'undo');
+      assert.equal(undone.response.status, 200, JSON.stringify(undone.body));
+      assert.equal(undone.body.label, 'Set start for Scene 2');
+      assert.equal(hashStudioProjectState(dir), initial);
+      const afterUndo = JSON.parse(readFileSync(logPath, 'utf8'));
+      afterUndo.redo.unshift(empty(real.fromSha256), empty(real.fromSha256), empty(real.fromSha256));
+      writeFileSync(logPath, JSON.stringify(afterUndo));
+      const redone = await step(port, 'legacy', 'redo');
+      assert.equal(redone.response.status, 200, JSON.stringify(redone.body));
+      assert.equal(redone.body.label, 'Set start for Scene 2');
+      assert.equal(hashStudioProjectState(dir), changedState);
+      assert.equal(redone.body.redoCount, 0);
+    });
+  } finally { cleanup(projectsDir); }
+});
+
 test('a new write clears redo', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-history-redo-'));
   try {
