@@ -1,13 +1,11 @@
 // @ts-check
 // Scene cue and hold controls for the local studio project page.
-// Whole frames only. One frame is 20 ticks, matching the scene engine
-// (600 ticks per second at 30 fps). This file is served to the browser,
-// so it does not import from src/.
+// Stored values remain in ticks. Time fields use the shared time formatter.
 
 import { frameSizeText } from './frame-size.js';
+import { formatClock, formatLength, formatMoment, parseTime, TICKS_PER_FRAME } from './time.js';
 
-/** @type {20} */
-export const TICKS_PER_FRAME = 20;
+export { TICKS_PER_FRAME };
 
 /**
  * @typedef {'cue' | 'hold'} SceneTimingField
@@ -36,22 +34,6 @@ export const TICKS_PER_FRAME = 20;
  */
 
 /**
- * @param {unknown} raw
- * @returns {{ ok: true, frames: number, ticks: number } | { ok: false, message: string }}
- */
-export function parseWholeFrames(raw) {
-  const text = typeof raw === 'string' ? raw.trim() : '';
-  if (!/^\d+$/.test(text)) {
-    return { ok: false, message: 'Enter a whole number of frames, 0 or more.' };
-  }
-  const frames = Number(text);
-  if (!Number.isSafeInteger(frames)) {
-    return { ok: false, message: 'Enter a whole number of frames, 0 or more.' };
-  }
-  return { ok: true, frames, ticks: frames * TICKS_PER_FRAME };
-}
-
-/**
  * @param {number} durationFrames
  */
 export function scrubMaxFrame(durationFrames) {
@@ -74,21 +56,16 @@ export function cuePreviewFrame(cueFrames) {
  */
 export function projectMetaRows(project) {
   const narration = project.narration?.status === 'present'
-    ? `Present (${project.narration.durationTicks} ticks)`
+    ? `Present (${formatLength(project.narration.durationTicks)})`
     : 'Missing';
-  const snapshots = project.freeze?.snapshots;
-  const freeze = Array.isArray(snapshots) && snapshots.length > 0
-    ? snapshots.join(', ')
-    : 'None';
   const sceneCount = typeof project.sceneCount === 'number'
     ? project.sceneCount
     : (project.scenes?.length ?? 0);
   return {
     Size: frameSizeText(project.size),
     Scenes: String(sceneCount),
-    Duration: `${project.durationFrames} frames (${project.durationTicks} ticks)`,
+    Length: formatClock(project.durationTicks),
     Narration: narration,
-    Freeze: freeze,
   };
 }
 
@@ -152,9 +129,14 @@ export function timingErrorMessage(body) {
  * @param {SceneTimingView | null} view
  */
 export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw, view) {
-  const parsed = parseWholeFrames(raw);
+  const scene = view?.scenes.find((row) => row.id === sceneId);
+  const originalTicks = field === 'cue' ? scene?.cueTicks : scene?.holdTicks;
+  const parsed = parseTime(raw, { originalTicks, length: field === 'hold' });
   if (!parsed.ok) {
     return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
+  }
+  if (parsed.ticks === originalTicks) {
+    return { ok: /** @type {const} */ (true), posted: false, message: '', view };
   }
   const action = field === 'cue' ? 'scene-cue' : 'scene-hold';
   const body = field === 'cue'
@@ -211,13 +193,6 @@ export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw,
 }
 
 /**
- * @param {number} frames
- */
-function formatFrameField(frames) {
-  return Number.isInteger(frames) ? String(frames) : '';
-}
-
-/**
  * @param {Document} document
  * @param {HTMLElement} parent
  * @param {{ id: string, label: string, value: string, describedBy: string }} spec
@@ -229,11 +204,9 @@ function appendFrameField(document, parent, spec) {
   label.textContent = spec.label;
   const input = document.createElement('input');
   input.id = spec.id;
-  input.type = 'number';
-  input.min = '0';
-  input.step = '1';
+  input.type = 'text';
   input.value = spec.value;
-  input.setAttribute('inputmode', 'numeric');
+  input.setAttribute('inputmode', 'text');
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('aria-describedby', spec.describedBy);
   label.append(input);
@@ -358,14 +331,14 @@ export function renderSceneTimingList(document, list, view, handlers) {
     const errorId = `scene-timing-error-${scene.id}`;
     const cueInput = appendFrameField(document, grid, {
       id: cueId,
-      label: `Cue for ${scene.name} (frames)`,
-      value: formatFrameField(scene.cueFrames),
+      label: `Starts at for ${scene.name}`,
+      value: formatMoment(scene.cueTicks),
       describedBy: errorId,
     });
     const holdInput = appendFrameField(document, grid, {
       id: holdId,
-      label: `Hold for ${scene.name} (frames)`,
-      value: formatFrameField(scene.holdFrames),
+      label: `Pause at the end for ${scene.name}`,
+      value: formatLength(scene.holdTicks),
       describedBy: errorId,
     });
     fields.append(grid);
@@ -381,22 +354,22 @@ export function renderSceneTimingList(document, list, view, handlers) {
     actions.className = 'scene-timing-actions';
     const saveCue = actionButton(
       document,
-      'Save cue',
-      `Save cue for ${scene.name}`,
+      'Save start',
+      `Save start for ${scene.name}`,
       'save-cue',
       scene.id,
     );
     const saveHold = actionButton(
       document,
-      'Save hold',
-      `Save hold for ${scene.name}`,
+      'Save pause',
+      `Save pause at the end for ${scene.name}`,
       'save-hold',
       scene.id,
     );
     const jump = actionButton(
       document,
-      'Jump to cue',
-      `Jump preview to ${scene.name} cue`,
+      'Go to start',
+      `Go to the start of ${scene.name}`,
       'jump-cue',
       scene.id,
     );

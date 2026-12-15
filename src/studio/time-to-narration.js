@@ -10,6 +10,7 @@ import { ProjectSession } from '../project/session.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { snapshotStudioTree } from './history.js';
 import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
+import { studioTimeMessage } from './time-messages.js';
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -71,7 +72,7 @@ function validateSceneList(project, scenes) {
       errors.push(studioError(
         'body.invalid',
         `/scenes/${i}/sceneId`,
-        `scenes must follow project order: expected "${want}" at index ${i}, got "${got}".`,
+        `Scenes must follow project order. Expected ${project.scenes[i].scene.name} in position ${i + 1}.`,
       ));
     }
   }
@@ -80,9 +81,10 @@ function validateSceneList(project, scenes) {
 
 /**
  * @param {ReadonlyArray<TimeSceneInput>} scenes
+ * @param {import('../project/io.js').Project} project
  * @returns {StudioError[]}
  */
-function validatePhrases(scenes) {
+function validatePhrases(scenes, project) {
   /** @type {StudioError[]} */
   const errors = [];
   for (let i = 0; i < scenes.length; i += 1) {
@@ -93,7 +95,7 @@ function validatePhrases(scenes) {
       errors.push(studioError(
         'plan.phrase-short',
         `/scenes/${i}/phrase`,
-        `Scene ${scenes[i].sceneId}: the phrase "${phrase}" has ${tokens.length} word${tokens.length === 1 ? '' : 's'}; a phrase needs at least ${PHRASE_MIN_WORDS}.`,
+        `Scene ${project.scenes[i].scene.name}: the phrase "${phrase}" has ${tokens.length} word${tokens.length === 1 ? '' : 's'}, and needs at least ${PHRASE_MIN_WORDS}.`,
       ));
     }
   }
@@ -156,7 +158,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
 
   const sceneErrors = validateSceneList(project, body.scenes);
   if (sceneErrors.length > 0) return { ok: /** @type {const} */ (false), errors: sceneErrors };
-  const phraseErrors = validatePhrases(body.scenes);
+  const phraseErrors = validatePhrases(body.scenes, project);
   if (phraseErrors.length > 0) return { ok: /** @type {const} */ (false), errors: phraseErrors };
 
   const wordsSha256 = project.narration.wordsSource?.narrationSha256
@@ -203,7 +205,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
         const mapped = studioError(
           error.code,
           error.path ?? '/',
-          error.message,
+          studioTimeMessage(error, project.scenes.map((entry) => entry.scene), timed.stoppedAt.scene),
         );
         // Preserve nearest phrase positions for Animate (C130).
         if (Array.isArray(/** @type {{ candidates?: unknown }} */ (error).candidates)) {

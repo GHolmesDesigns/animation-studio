@@ -36,7 +36,8 @@ test('studio names the scene and layer and preserves the saved project on a one-
     assert.equal(result.ok, false);
     if (result.ok) return;
     const message = animateTimeToNarrationErrorMessage(result);
-    assert.match(message, /Scene scn_wait:.*lyr_24 needs .*1034 ticks required, 1033 ticks available/);
+    assert.match(message, /Scene Wait:.*24 needs .*0\.002 s more/);
+    assert.doesNotMatch(message, /scn_wait|lyr_24|ticks|frames/);
     assert.match(message, /No layer was wiped inside the scene/);
     assert.equal(readFileSync(join(projectDir, 'project.json'), 'utf8'), before);
   } finally {

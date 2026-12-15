@@ -434,7 +434,7 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
       const cases = [
         {
           name: 'timing scene-cue',
-          label: 'Cue scene Scene 2',
+          label: 'Set start for Scene 2',
           added: 1,
           run: async () => {
             const dir = savePilot(projectsDir, 'timing_cue');
@@ -444,12 +444,12 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
                 cueTicks: 20 * TICKS_PER_FRAME,
               });
               assert.equal(result.response.status, 200, JSON.stringify(result.body));
-            }, { label: 'Cue scene Scene 2', added: 1 });
+            }, { label: 'Set start for Scene 2', added: 1 });
           },
         },
         {
           name: 'timing scene-hold',
-          label: 'Hold scene Scene 1',
+          label: 'Set pause at the end for Scene 1',
           added: 1,
           run: async () => {
             const dir = savePilot(projectsDir, 'timing_hold');
@@ -459,12 +459,12 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
                 holdTicks: 2 * TICKS_PER_FRAME,
               });
               assert.equal(result.response.status, 200, JSON.stringify(result.body));
-            }, { label: 'Hold scene Scene 1', added: 1 });
+            }, { label: 'Set pause at the end for Scene 1', added: 1 });
           },
         },
         {
           name: 'timing object-cue',
-          label: 'Cue layer 01-head',
+          label: 'Set start for 01-head',
           added: 1,
           run: async () => {
             const dir = savePilot(projectsDir, 'timing_object');
@@ -475,12 +475,12 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
                 cueTicks: TICKS_PER_FRAME,
               });
               assert.equal(result.response.status, 200, JSON.stringify(result.body));
-            }, { label: 'Cue layer 01-head', added: 1 });
+            }, { label: 'Set start for 01-head', added: 1 });
           },
         },
         {
           name: 'timing object-duration',
-          label: 'Set draw time for 01-head',
+          label: 'Set drawing time for 01-head',
           added: 1,
           run: async () => {
             const dir = savePilot(projectsDir, 'timing_duration');
@@ -491,12 +491,12 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
                 durationTicks: 40,
               });
               assert.equal(result.response.status, 200, JSON.stringify(result.body));
-            }, { label: 'Set draw time for 01-head', added: 1 });
+            }, { label: 'Set drawing time for 01-head', added: 1 });
           },
         },
         {
           name: 'timing object-anchor',
-          label: 'Anchor 01-head',
+          label: 'Set start on word for 01-head',
           added: 1,
           run: async () => {
             const dir = savePilot(projectsDir, 'timing_anchor');
@@ -507,7 +507,7 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
                 wordIndex: 0,
               });
               assert.equal(result.response.status, 200, JSON.stringify(result.body));
-            }, { label: 'Anchor 01-head', added: 1 });
+            }, { label: 'Set start on word for 01-head', added: 1 });
           },
         },
         {
@@ -1007,7 +1007,7 @@ test('undo still works after a restart for a step younger than 24 hours', async 
     await withStudio(projectsDir, () => ticks.value, async (port) => {
       const listed = await historyOf(port, 'restart');
       assert.equal(listed.body.undoCount, 1);
-      assert.equal(listed.body.undoLabel, 'Cue scene Scene 2');
+      assert.equal(listed.body.undoLabel, 'Set start for Scene 2');
       const undone = await step(port, 'restart', 'undo');
       assert.equal(undone.response.status, 200, JSON.stringify(undone.body));
       assert.equal(hashProjectFolder(dir), before);
@@ -1146,7 +1146,7 @@ test('a new write clears redo', async () => {
       assert.equal(second.response.status, 200, JSON.stringify(second.body));
       const listed = await historyOf(port, 'redo');
       assert.equal(listed.body.redoCount, 0);
-      assert.equal(listed.body.undoLabel, 'Hold scene Scene 1');
+      assert.equal(listed.body.undoLabel, 'Set pause at the end for Scene 1');
       const refused = await step(port, 'redo', 'redo');
       assert.equal(refused.response.status, 400);
       assert.equal(refused.body.errors[0].code, 'history.empty');

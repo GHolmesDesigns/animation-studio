@@ -1687,7 +1687,14 @@ textarea:focus-visible {
 
 .timeline-ruler {
   position: relative;
-  height: 2rem;
+  height: 3rem;
+}
+
+.timeline-mark {
+  position: absolute;
+  bottom: 0;
+  font-size: 0.75rem;
+  pointer-events: none;
 }
 
 .timeline-lane-track::before,

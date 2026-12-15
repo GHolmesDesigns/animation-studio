@@ -158,7 +158,7 @@ test('scene name and length match the project summary durationTicks', () => {
       layers: [],
     }],
   };
-  assert.equal(composeSelectionFacts(framesOnly, 'scn_short', null).length, '45 frames');
+  assert.equal(composeSelectionFacts(framesOnly, 'scn_short', null).length, '1.5 s');
 });
 
 test('selected layer name matches that layer and clears when selection is absent', () => {

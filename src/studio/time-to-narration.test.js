@@ -567,7 +567,7 @@ test('a pick that no longer fits its scene is refused by name and the project fo
       const last = refused.events.at(-1);
       assert.equal(last?.type, 'error', JSON.stringify(last));
       assert.equal(last.errors[0].code, 'anchor.before-cue');
-      assert.match(last.errors[0].message, /Scene scn_004 "Laptop"/);
+      assert.match(last.errors[0].message, /Scene 004 "Laptop"/);
       assert.match(last.errors[0].message, /picked word 19/);
       assert.equal(fingerprint(projectDir), before, 'a refusal writes nothing');
     });

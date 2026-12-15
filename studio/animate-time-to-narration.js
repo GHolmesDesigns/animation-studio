@@ -1,4 +1,5 @@
 // @ts-check
+import { formatMoment } from './time.js';
 // Time the open project to its narration from Animate (decision 0077 / C130).
 // Calls POST /api/projects/:id/time-to-narration. Progress is NDJSON. A refusal
 // leaves the timing surface as it was.
@@ -143,12 +144,12 @@ export function animateTimeToNarrationErrorMessage(body) {
  */
 export function timeToNarrationProgressLabel(step, scene) {
   const sceneLabel = typeof scene === 'string' && scene.length > 0 ? ` (${scene})` : '';
-  if (step === 'propose') return 'Proposing cues and object words…';
-  if (step === 'cues') return 'Setting scene cues…';
-  if (step === 'objects') return 'Setting object words…';
+  if (step === 'propose') return 'Proposing starts and layer words…';
+  if (step === 'cues') return 'Setting scene starts…';
+  if (step === 'objects') return 'Setting layer words…';
   if (step === 'fit') return `Fitting scene drawing into its narration window${sceneLabel}…`;
   if (step === 'save') return 'Saving timed project…';
-  return 'Timing to narration…';
+  return 'Matching to narration…';
 }
 
 /**
@@ -192,15 +193,17 @@ export function readScenePhrasesFromDom(doc, scenes) {
 export function formatProposalSceneCue(scene, fallbackId = '') {
   const id = typeof scene?.id === 'string' ? scene.id : fallbackId;
   const cue = scene?.cue ?? {};
-  const frame = typeof cue.frame === 'number' ? cue.frame : '—';
-  const setBy = typeof cue.step === 'string'
+  const time = typeof cue.ticks === 'number' ? formatMoment(cue.ticks) : '—';
+  const step = typeof cue.step === 'string'
     ? cue.step
     : (typeof cue.set === 'string' ? cue.set : '—');
+  const setBy = ({ 'first-scene': 'First scene', lead: 'Before opening word',
+    'after-narration': 'After narration', cueWord: 'Word', cueTicks: 'Manual' })[step] ?? step;
   const opening = scene?.openingWord;
   const openingText = opening && typeof opening.index === 'number'
     ? `word ${opening.index}${typeof opening.text === 'string' ? ` “${opening.text}”` : ''}`
     : 'none';
-  return { id, frame, setBy, openingText };
+  return { id, time, setBy, openingText };
 }
 
 /**
@@ -443,7 +446,7 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
   actions.append(
     actionButton(
       doc,
-      'Time to narration',
+      'Match to narration',
       'animate-time-to-narration-action',
       () => handlers.onTime?.(),
       {
@@ -471,6 +474,7 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
  * @param {AnimateTimeDom} doc
  * @param {{ replaceChildren: (...nodes: any[]) => void }} root
  * @param {{
+ *   project?: Record<string, any> | null,
  *   proposal?: Record<string, any> | null,
  *   overwrittenHandSet?: ReadonlyArray<Record<string, any>> | null,
  *   refusal?: {
@@ -489,6 +493,8 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
 
   /** @type {any[]} */
   const nodes = [];
+  /** @param {string | null | undefined} id */
+  const sceneName = (id) => result.project?.scenes?.find((scene) => scene.id === id)?.name ?? 'Scene';
 
   if (result.refusal) {
     const refusal = doc.createElement('div');
@@ -508,7 +514,7 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
       const listHeading = doc.createElement('p');
       listHeading.className = 'type-caption';
       const sceneLabel = typeof result.refusal.sceneId === 'string' && result.refusal.sceneId.length > 0
-        ? ` for ${result.refusal.sceneId}`
+        ? ` for ${sceneName(result.refusal.sceneId)}`
         : '';
       listHeading.textContent = positions.length > 0
         ? `Nearest positions${sceneLabel}:`
@@ -546,7 +552,7 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
     table.setAttribute('aria-labelledby', 'animate-time-to-narration-proposal-heading');
     const thead = doc.createElement('thead');
     const headRow = doc.createElement('tr');
-    for (const label of ['Scene', 'Cue frame', 'Cue set by', 'Opening word', 'Object', 'Object word', 'Object set by']) {
+    for (const label of ['Scene', 'Starts at', 'Start set by', 'Opening word', 'Layer', 'Layer word', 'Layer set by']) {
       const th = doc.createElement('th');
       th.scope = 'col';
       th.textContent = label;
@@ -560,7 +566,7 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
       const objects = Array.isArray(scene.objects) ? scene.objects : [];
       if (objects.length === 0) {
         const row = doc.createElement('tr');
-        for (const value of [cue.id, String(cue.frame), cue.setBy, cue.openingText, '—', '—', '—']) {
+        for (const value of [sceneName(cue.id), cue.time, cue.setBy, cue.openingText, '—', '—', '—']) {
           const td = doc.createElement('td');
           td.textContent = value;
           row.append(td);
@@ -572,7 +578,7 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
         const props = formatProposalObjectRow(/** @type {Record<string, any>} */ (object), cue.id);
         const row = doc.createElement('tr');
         const cells = index === 0
-          ? [cue.id, String(cue.frame), cue.setBy, cue.openingText, props.name, props.word, props.setBy]
+          ? [sceneName(cue.id), cue.time, cue.setBy, cue.openingText, props.name, props.word, props.setBy]
           : ['', '', '', '', props.name, props.word, props.setBy];
         for (const value of cells) {
           const td = doc.createElement('td');
@@ -600,7 +606,9 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
     list.setAttribute('aria-labelledby', 'animate-time-to-narration-replaced-heading');
     for (const name of replaced) {
       const item = doc.createElement('li');
-      item.textContent = name;
+      let label = name;
+      for (const scene of result.project?.scenes ?? []) label = label.replace(`(${scene.id})`, `(${scene.name})`);
+      item.textContent = label;
       list.append(item);
     }
     block.append(heading, list);

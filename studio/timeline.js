@@ -6,6 +6,7 @@
 
 import { objectRowsForScene } from './object-timing.js';
 import { scrubMaxFrame, TICKS_PER_FRAME } from './scene-timing.js';
+import { formatClock, formatLength, formatMoment, TICKS_PER_SECOND } from './time.js';
 
 /** At least this many pixels per frame, so a cue stays grabbable. */
 export const TIMELINE_MIN_PX_PER_FRAME = 8;
@@ -116,15 +117,15 @@ export function playheadFrame(previewFrame, durationFrames) {
 export function snapFrame(offsetX, trackWidth, spanFrames) {
   if (!Number.isFinite(offsetX) || !Number.isFinite(trackWidth) || trackWidth <= 0
     || !Number.isInteger(spanFrames) || spanFrames < 1) {
-    return { ok: false, message: 'That drag did not land on a frame.' };
+    return { ok: false, message: 'That time is outside the timeline.' };
   }
   if (offsetX < 0 || offsetX > trackWidth) {
-    return { ok: false, message: 'That drag did not land on a frame.' };
+    return { ok: false, message: 'That time is outside the timeline.' };
   }
   const max = Math.max(spanFrames - 1, 0);
   const frame = Math.round((offsetX / trackWidth) * max);
   if (!Number.isInteger(frame) || frame < 0 || frame > max) {
-    return { ok: false, message: 'That drag did not land on a frame.' };
+    return { ok: false, message: 'That time is outside the timeline.' };
   }
   return { ok: true, frame };
 }
@@ -202,33 +203,33 @@ export function timelineHandleId(kind, sceneId, layerId) {
 export function timelineEditAtFrame(model, target, frame) {
   const max = Math.max(model.spanFrames - 1, 0);
   if (!Number.isInteger(frame) || frame < 0 || frame > max) {
-    return { ok: false, message: 'That drag did not land on a frame.' };
+    return { ok: false, message: 'That time is outside the timeline.' };
   }
   const scene = model.scenes.find((row) => row.id === target.sceneId);
-  if (!scene) return { ok: false, message: 'That drag did not land on a frame.' };
-  if (target.kind === 'scene-cue') return { ok: true, raw: String(frame) };
+  if (!scene) return { ok: false, message: 'That time is outside the timeline.' };
+  if (target.kind === 'scene-cue') return { ok: true, raw: formatMoment(frame * TICKS_PER_FRAME) };
   if (target.kind === 'scene-hold') {
     const holdFrames = frame - scene.holdStart;
     if (!Number.isInteger(holdFrames) || holdFrames < 0) {
-      return { ok: false, message: 'That drag did not land on a frame.' };
+      return { ok: false, message: 'That time is outside the timeline.' };
     }
-    return { ok: true, raw: String(holdFrames) };
+    return { ok: true, raw: formatLength(holdFrames * TICKS_PER_FRAME) };
   }
   const object = model.objects.find((row) => row.sceneId === target.sceneId && row.layerId === target.layerId);
-  if (!object) return { ok: false, message: 'That drag did not land on a frame.' };
+  if (!object) return { ok: false, message: 'That time is outside the timeline.' };
   if (target.kind === 'object-cue') {
     const local = frame - scene.cueFrames;
     if (!Number.isInteger(local) || local < 0) {
-      return { ok: false, message: 'That drag did not land on a frame.' };
+      return { ok: false, message: 'That time is outside the timeline.' };
     }
-    return { ok: true, raw: String(local) };
+    return { ok: true, raw: formatMoment(local * TICKS_PER_FRAME) };
   }
   const frames = frame - object.startFrame;
   const ticks = frames * TICKS_PER_FRAME;
   if (!Number.isInteger(frames) || !Number.isInteger(ticks) || ticks < 1) {
-    return { ok: false, message: 'That drag did not land on a frame.' };
+    return { ok: false, message: 'That time is outside the timeline.' };
   }
-  return { ok: true, raw: String(ticks) };
+  return { ok: true, raw: formatLength(ticks) };
 }
 
 /**
@@ -267,14 +268,15 @@ function leftPercent(frame, spanFrames) {
  */
 function nudgeEdit(model, target, delta) {
   const scene = model.scenes.find((row) => row.id === target.sceneId);
-  if (!scene) return { ok: false, message: 'That drag did not land on a frame.' };
-  if (target.kind === 'scene-cue') return timelineEditAtFrame(model, target, scene.cueFrames + delta);
-  if (target.kind === 'scene-hold') return timelineEditAtFrame(model, target, scene.endFrame + delta);
+  if (!scene) return { ok: false, message: 'That time is outside the timeline.' };
+  const nextFrame = (/** @type {number} */ frame) => delta > 0 ? Math.floor(frame) + delta : Math.ceil(frame) + delta;
+  if (target.kind === 'scene-cue') return timelineEditAtFrame(model, target, nextFrame(scene.cueFrames));
+  if (target.kind === 'scene-hold') return timelineEditAtFrame(model, target, nextFrame(scene.endFrame));
   const object = model.objects.find((row) => row.sceneId === target.sceneId && row.layerId === target.layerId);
-  if (!object) return { ok: false, message: 'That drag did not land on a frame.' };
-  if (target.kind === 'object-cue') return timelineEditAtFrame(model, target, object.startFrame + delta);
+  if (!object) return { ok: false, message: 'That time is outside the timeline.' };
+  if (target.kind === 'object-cue') return timelineEditAtFrame(model, target, nextFrame(object.startFrame));
   if (object.drawDurationTicks === null) {
-    return { ok: false, message: 'That drag did not land on a frame.' };
+    return { ok: false, message: 'That time is outside the timeline.' };
   }
   const end = object.startFrame + object.drawDurationTicks / TICKS_PER_FRAME;
   const next = delta > 0 ? Math.floor(end) + delta : Math.ceil(end) + delta;
@@ -300,8 +302,8 @@ export function setTimelinePlayhead(document, previewFrame, durationFrames, span
   const frame = playheadFrame(previewFrame, duration);
   if (input) {
     input.value = String(frame);
-    input.setAttribute('aria-valuenow', String(frame));
-    input.setAttribute('aria-valuetext', `Frame ${frame}`);
+    input.setAttribute('aria-valuenow', String(frame / 30));
+    input.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
   }
   const line = document.getElementById('timeline-playhead-line');
   const percent = `${leftPercent(frame, span)}%`;
@@ -386,15 +388,15 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
   playhead.value = String(frame);
   playhead.setAttribute('aria-label', 'Playhead');
   playhead.setAttribute('aria-valuemin', '0');
-  playhead.setAttribute('aria-valuemax', String(maxFrame));
-  playhead.setAttribute('aria-valuenow', String(frame));
-  playhead.setAttribute('aria-valuetext', `Frame ${frame}`);
+  playhead.setAttribute('aria-valuemax', String(maxFrame / 30));
+  playhead.setAttribute('aria-valuenow', String(frame / 30));
+  playhead.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
   playhead.setAttribute('data-span', String(model.spanFrames));
   playhead.setAttribute('data-duration', String(model.durationFrames));
   playhead.addEventListener('input', () => {
     const next = Number(playhead.value);
     if (!Number.isInteger(next)) {
-      handlers.onReject('That drag did not land on a frame.');
+      handlers.onReject('That time is outside the timeline.');
       return;
     }
     handlers.onSeek(next);
@@ -403,6 +405,15 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
     if (event.key === 'Escape') event.preventDefault();
   });
   ruler.append(playhead);
+  const secondsPerMark = model.spanFrames / 30 > 120 ? 10 : model.spanFrames / 30 > 30 ? 5 : 1;
+  for (let tick = 0; tick < model.spanFrames * TICKS_PER_FRAME; tick += secondsPerMark * TICKS_PER_SECOND) {
+    const mark = document.createElement('span');
+    mark.className = 'timeline-mark';
+    mark.style.left = `${leftPercent(tick / TICKS_PER_FRAME, model.spanFrames)}%`;
+    mark.textContent = formatClock(tick);
+    mark.setAttribute('aria-hidden', 'true');
+    ruler.append(mark);
+  }
   const line = document.createElement('div');
   line.id = 'timeline-playhead-line';
   line.className = 'timeline-playhead-line';
@@ -441,8 +452,8 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
     handle.setAttribute('aria-orientation', 'horizontal');
     handle.setAttribute('aria-label', label);
     handle.setAttribute('aria-valuemin', '0');
-    handle.setAttribute('aria-valuemax', String(maxFrame));
-    handle.setAttribute('aria-valuenow', raw);
+    handle.setAttribute('aria-valuemax', String(maxFrame / 30));
+    handle.setAttribute('aria-valuenow', String(atFrame * TICKS_PER_FRAME / TICKS_PER_SECOND));
     handle.setAttribute('aria-valuetext', label);
     handle.setAttribute('data-timeline-kind', kind);
     handle.setAttribute('data-scene-id', sceneId);
@@ -471,7 +482,7 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
         : pointerFrame(parent, event, model.spanFrames));
       if (!decision.write) {
         handle.style.left = current.originLeft;
-        if (decision.reason === 'invalid') handlers.onReject('That drag did not land on a frame.');
+        if (decision.reason === 'invalid') handlers.onReject('That time is outside the timeline.');
         return;
       }
       handlers.onEdit({ ...target, raw: decision.edit.raw, input: handle });
@@ -543,7 +554,7 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
     select.className = 'timeline-lane-label';
     select.id = `timeline-scene-${scene.id}`;
     select.textContent = scene.name;
-    select.setAttribute('aria-label', `Show objects in ${scene.name}`);
+    select.setAttribute('aria-label', `Show layers in ${scene.name}`);
     if (scene.selected) select.setAttribute('aria-current', 'true');
     select.addEventListener('click', () => handlers.onSelectScene(scene.id));
     const track = document.createElement('div');
@@ -565,8 +576,8 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
       'scene-cue',
       scene.id,
       null,
-      String(scene.cueFrames),
-      `Cue for ${scene.name}, frame ${scene.cueFrames}`,
+      formatMoment(scene.cueFrames * TICKS_PER_FRAME),
+      `Starts at for ${scene.name}, ${formatMoment(scene.cueFrames * TICKS_PER_FRAME)}`,
       scene.cueFrames,
     );
     addHandle(
@@ -574,8 +585,8 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
       'scene-hold',
       scene.id,
       null,
-      String(scene.holdFrames),
-      `Hold for ${scene.name}, ${scene.holdFrames} frames`,
+      formatLength(scene.holdFrames * TICKS_PER_FRAME),
+      `Pause at the end for ${scene.name}, ${formatLength(scene.holdFrames * TICKS_PER_FRAME)}`,
       scene.endFrame,
     );
     lane.append(select, track);
@@ -586,12 +597,12 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
     const heading = document.createElement('p');
     heading.className = 'type-label timeline-object-heading';
     const selected = model.scenes.find((scene) => scene.id === model.selectedSceneId);
-    heading.textContent = `Objects in ${selected?.name ?? model.selectedSceneId}`;
+    heading.textContent = `Layers in ${selected?.name ?? model.selectedSceneId}`;
     scroll.append(heading);
     if (model.emptyObjects) {
       const empty = document.createElement('p');
       empty.className = 'type-body timeline-empty';
-      empty.textContent = 'This scene has no objects.';
+      empty.textContent = 'This scene has no layers.';
       scroll.append(empty);
     }
   }
@@ -613,8 +624,8 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
       'object-cue',
       object.sceneId,
       object.layerId,
-      String(object.cueFrames),
-      `Cue for ${object.name}, frame ${object.cueFrames}`,
+      formatMoment(object.cueFrames * TICKS_PER_FRAME),
+      `Starts at for ${object.name}, ${formatMoment(object.cueFrames * TICKS_PER_FRAME)}`,
       object.startFrame,
     );
     if (object.drawDurationTicks !== null) {
@@ -623,8 +634,8 @@ export function renderTimeline(document, root, view, selectedSceneId, previewFra
         'object-duration',
         object.sceneId,
         object.layerId,
-        String(object.drawDurationTicks),
-        `Draw duration for ${object.name}, ${object.drawDurationTicks} ticks`,
+        formatLength(object.drawDurationTicks),
+        `Drawing time for ${object.name}, ${formatLength(object.drawDurationTicks)}`,
         object.endFrame,
       );
     }

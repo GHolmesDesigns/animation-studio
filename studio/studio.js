@@ -91,6 +91,7 @@ import {
   showHomeNotice,
 } from './workspace-home.js';
 import { applyFrameAspect } from './frame-size.js';
+import { formatExportProgress, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
   renderOutputMatrix,
@@ -517,9 +518,10 @@ async function showFrame(frame) {
   const clamped = Math.max(0, Math.min(durationFrames - 1, frame));
   currentFrame = clamped;
   scrub.value = String(clamped);
+  scrub.setAttribute('aria-valuetext', formatMoment(clamped * TICKS_PER_FRAME));
   setTimelinePlayhead(document, clamped);
   syncPreviewAudio(clamped, playTimer !== null);
-  if (frameReadout) frameReadout.textContent = `Frame ${clamped} of ${durationFrames - 1}`;
+  if (frameReadout) frameReadout.textContent = formatPlayhead(clamped, currentTimingView?.durationTicks ?? durationFrames * TICKS_PER_FRAME);
 
   if (previewAbort) previewAbort.abort();
   const controller = new AbortController();
@@ -628,7 +630,8 @@ function applyTimingView(view, options = {}) {
     void showFrame(maxFrame);
   } else {
     scrub.value = String(currentFrame);
-    if (frameReadout) frameReadout.textContent = `Frame ${currentFrame} of ${maxFrame}`;
+    scrub.setAttribute('aria-valuetext', formatMoment(currentFrame * TICKS_PER_FRAME));
+    if (frameReadout) frameReadout.textContent = formatPlayhead(currentFrame, view.durationTicks);
   }
   if (sceneList) {
     renderSceneTimingList(document, sceneList, view, {
@@ -931,7 +934,8 @@ async function onTimeToNarration() {
       projectId,
       scenes,
       (progress) => {
-        setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, progress.scene));
+        const scene = beforeSummary?.scenes?.find((item) => item.id === progress.scene);
+        setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, scene?.name));
       },
     );
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
@@ -940,6 +944,7 @@ async function onTimeToNarration() {
       setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, result.message);
       if (animateTimeToNarrationResult) {
         renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
+          project: beforeSummary,
           refusal: {
             message: result.message,
             code: result.code,
@@ -958,6 +963,7 @@ async function onTimeToNarration() {
     );
     if (animateTimeToNarrationResult) {
       renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
+        project: result.project,
         proposal: result.proposal,
         overwrittenHandSet: result.overwrittenHandSet,
       });
@@ -1057,6 +1063,10 @@ async function onSaveSceneTiming(detail) {
       }
       return;
     }
+    if (!result.posted) {
+      setSceneTimingStatus('Time is unchanged.');
+      return;
+    }
     const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
     applyTimingView(result.view, {
       focusSceneId: detail.sceneId,
@@ -1065,7 +1075,7 @@ async function onSaveSceneTiming(detail) {
         ? timelineHandleId(detail.field === 'cue' ? 'scene-cue' : 'scene-hold', detail.sceneId, null)
         : undefined,
     });
-    setSceneTimingStatus(`Saved the ${detail.field} for ${scene?.name ?? detail.sceneId}.`);
+    setSceneTimingStatus(`Saved the ${detail.field === 'cue' ? 'start' : 'pause at the end'} for ${scene?.name ?? detail.sceneId}.`);
     if (detail.fromTimeline) setTimelineStatus('');
     noteStudioHistory();
   } finally {
@@ -1102,6 +1112,10 @@ async function onSaveObjectTiming(detail) {
         setTimelineStatus(result.message);
         detail.input.focus();
       }
+      return;
+    }
+    if (!result.posted) {
+      setObjectTimingStatus('Time is unchanged.');
       return;
     }
     const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
@@ -1214,7 +1228,7 @@ async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
     if (composePreviewObjectUrl) URL.revokeObjectURL(composePreviewObjectUrl);
     composePreviewObjectUrl = URL.createObjectURL(result.blob);
     composePreviewFrame.src = composePreviewObjectUrl;
-    composePreviewFrame.alt = `Scene frame at preview frame ${result.frame}`;
+    composePreviewFrame.alt = `Scene preview at ${formatMoment(result.frame * TICKS_PER_FRAME)}`;
     composePreviewFrame.decode?.().then(() => {
       composeCanvasPointer?.syncOverlay();
     }, () => {
@@ -2497,7 +2511,7 @@ btnExport.addEventListener('click', async () => {
       const frame = typeof progress.frame === 'number' ? progress.frame : null;
       const frameCount = typeof progress.frameCount === 'number' ? progress.frameCount : null;
       const detail = frame !== null && frameCount !== null
-        ? `Encoding frame ${Math.min(frame + 1, frameCount)} of ${frameCount}…`
+        ? formatExportProgress(frame, frameCount)
         : 'Encoding MP4…';
       setExportProgress(percent, detail);
     });

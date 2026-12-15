@@ -4,11 +4,8 @@
 // integer tick count, and a blank duration clears it. This file is served
 // to the browser, so it does not import from src/.
 
-import {
-  parseWholeFrames,
-  sceneTimingView,
-  TICKS_PER_FRAME,
-} from './scene-timing.js';
+import { sceneTimingView, TICKS_PER_FRAME } from './scene-timing.js';
+import { formatLength, formatMoment, parseTime } from './time.js';
 
 /**
  * @typedef {'cue' | 'duration' | 'anchor'} ObjectTimingField
@@ -43,28 +40,13 @@ import {
 export { TICKS_PER_FRAME };
 
 /**
- * Blank restores the fixed pen speed. Any other value must be a positive
- * integer tick count. Zero is not a duration.
+ * Blank restores the fixed pen speed. Other values must be positive times.
  * @param {unknown} raw
+ * @param {number | null} [originalTicks]
  * @returns {{ ok: true, ticks: number | null } | { ok: false, message: string }}
  */
-export function parseOptionalTicks(raw) {
-  const text = typeof raw === 'string' ? raw.trim() : '';
-  if (text === '') return { ok: true, ticks: null };
-  if (!/^[1-9]\d*$/.test(text)) {
-    return {
-      ok: false,
-      message: 'Enter a positive whole number of ticks, or leave the duration blank to clear it.',
-    };
-  }
-  const ticks = Number(text);
-  if (!Number.isSafeInteger(ticks)) {
-    return {
-      ok: false,
-      message: 'Enter a positive whole number of ticks, or leave the duration blank to clear it.',
-    };
-  }
-  return { ok: true, ticks };
+export function parseOptionalTime(raw, originalTicks) {
+  return parseTime(raw, { originalTicks, length: true, optional: true, positive: true });
 }
 
 /**
@@ -152,21 +134,29 @@ export function objectTimingErrorMessage(body) {
  * @param {import('./scene-timing.js').SceneTimingView | null} view
  */
 export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, layerId, raw, view) {
+  const scene = view?.scenes.find((row) => row.id === sceneId);
+  const object = scene?.objectCues.find((row) => row.layerId === layerId);
   /** @type {Record<string, unknown>} */
   let body;
   /** @type {string} */
   let action;
   if (field === 'cue') {
-    const parsed = parseWholeFrames(raw);
+    const parsed = parseTime(raw, { originalTicks: object?.cueTicks });
     if (!parsed.ok) {
       return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
+    }
+    if (parsed.ticks === object?.cueTicks) {
+      return { ok: /** @type {const} */ (true), posted: false, message: '', view };
     }
     action = 'object-cue';
     body = { sceneId, layerId, cueTicks: parsed.ticks };
   } else if (field === 'duration') {
-    const parsed = parseOptionalTicks(raw);
+    const parsed = parseOptionalTime(raw, object?.drawDurationTicks);
     if (!parsed.ok) {
       return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
+    }
+    if (parsed.ticks === object?.drawDurationTicks) {
+      return { ok: /** @type {const} */ (true), posted: false, message: '', view };
     }
     action = 'object-duration';
     body = { sceneId, layerId, durationTicks: parsed.ticks };
@@ -238,7 +228,7 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
  * @param {boolean} cleared
  */
 export function objectTimingSavedMessage(field, name, cleared) {
-  const label = field === 'cue' ? 'cue' : field === 'duration' ? 'draw duration' : 'word anchor';
+  const label = field === 'cue' ? 'start' : field === 'duration' ? 'drawing time' : 'word start';
   const base = `${cleared ? 'Cleared' : 'Saved'} the ${label} for ${name}.`;
   if (field !== 'anchor') return base;
   return cleared
@@ -250,14 +240,7 @@ export function objectTimingSavedMessage(field, name, cleared) {
  * @param {number | null} ticks
  */
 function formatTicks(ticks) {
-  return typeof ticks === 'number' ? String(ticks) : '';
-}
-
-/**
- * @param {number} frames
- */
-function formatFrames(frames) {
-  return Number.isFinite(frames) ? String(frames) : '';
+  return typeof ticks === 'number' ? formatLength(ticks) : '';
 }
 
 /**
@@ -272,11 +255,9 @@ function appendNumberField(document, parent, spec) {
   label.textContent = spec.label;
   const input = document.createElement('input');
   input.id = spec.id;
-  input.type = 'number';
-  input.min = spec.min;
-  input.step = '1';
+  input.type = 'text';
   input.value = spec.value;
-  input.setAttribute('inputmode', 'numeric');
+  input.setAttribute('inputmode', 'text');
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('aria-label', spec.label);
   input.setAttribute('aria-describedby', spec.describedBy);
@@ -346,7 +327,7 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
   root.append(picker);
   const hint = document.createElement('p');
   hint.className = 'type-caption object-timing-note';
-  hint.textContent = 'Cues are frames from the start of this scene. Leave a duration blank to use the fixed pen speed.';
+  hint.textContent = 'Starts are relative to the scene. Leave drawing time blank to use the fixed pen speed.';
   root.append(hint);
 
   const words = narrationWordRows(view);
@@ -370,7 +351,7 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
   const heading = document.createElement('h3');
   heading.id = `object-list-heading-${scene.id}`;
   heading.className = 'type-heading';
-  heading.textContent = `Objects in ${scene.name}`;
+  heading.textContent = `Layers in ${scene.name}`;
   const list = document.createElement('ul');
   list.className = 'object-list';
   list.setAttribute('aria-labelledby', heading.id);
@@ -390,14 +371,14 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
     grid.className = 'object-timing-grid';
     const cueInput = appendNumberField(document, grid, {
       id: `object-cue-${scene.id}-${object.layerId}`,
-      label: `Cue for ${object.name} (frames)`,
-      value: formatFrames(object.cueFrames),
+      label: `Starts at for ${object.name}`,
+      value: formatMoment(object.cueTicks),
       describedBy: errorId,
       min: '0',
     });
     const durationInput = appendNumberField(document, grid, {
       id: `object-duration-${scene.id}-${object.layerId}`,
-      label: `Draw duration for ${object.name} (ticks)`,
+      label: `Drawing time for ${object.name}`,
       value: formatTicks(object.drawDurationTicks),
       describedBy: errorId,
       min: '1',
@@ -410,10 +391,10 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
       const anchorLabel = document.createElement('label');
       anchorLabel.className = 'type-label';
       anchorLabel.htmlFor = `object-anchor-${scene.id}-${object.layerId}`;
-      anchorLabel.textContent = `Word anchor for ${object.name}`;
+      anchorLabel.textContent = `Starts on word for ${object.name}`;
       const anchor = document.createElement('select');
       anchor.id = `object-anchor-${scene.id}-${object.layerId}`;
-      anchor.setAttribute('aria-label', `Word anchor for ${object.name}`);
+      anchor.setAttribute('aria-label', `Starts on word for ${object.name}`);
       anchor.setAttribute('aria-describedby', errorId);
       const none = document.createElement('option');
       none.value = '';
@@ -449,8 +430,8 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
     };
     const saveCue = actionButton(
       document,
-      'Save cue',
-      `Save cue for ${object.name}`,
+      'Save start',
+      `Save start for ${object.name}`,
       'save-cue',
       scene.id,
       object.layerId,
@@ -463,8 +444,8 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
     });
     const saveDuration = actionButton(
       document,
-      'Save duration',
-      `Save draw duration for ${object.name}`,
+      'Save drawing time',
+      `Save drawing time for ${object.name}`,
       'save-duration',
       scene.id,
       object.layerId,
@@ -479,8 +460,8 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
     if (object.drawDurationTicks !== null) {
       const clearDuration = actionButton(
         document,
-        'Clear duration',
-        `Clear draw duration for ${object.name}`,
+        'Clear drawing time',
+        `Clear drawing time for ${object.name}`,
         'clear-duration',
         scene.id,
         object.layerId,
@@ -494,8 +475,8 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
     if (anchorSelect) {
       const saveAnchor = actionButton(
         document,
-        'Save anchor',
-        `Save word anchor for ${object.name}`,
+        'Save word start',
+        `Save word start for ${object.name}`,
         'save-anchor',
         scene.id,
         object.layerId,
@@ -507,8 +488,8 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
     if (object.anchor) {
       const clearAnchor = actionButton(
         document,
-        'Clear anchor',
-        `Clear word anchor for ${object.name}`,
+        'Clear word start',
+        `Clear word start for ${object.name}`,
         'clear-anchor',
         scene.id,
         object.layerId,

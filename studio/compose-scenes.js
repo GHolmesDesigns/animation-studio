@@ -276,8 +276,8 @@ export function composeSceneDeletePrompt(project, scene) {
   const name = typeof scene.name === 'string' && scene.name.trim() !== '' ? scene.name.trim() : scene.id;
   const layerLabel = layerCount === 1 ? '1 layer' : `${layerCount} layers`;
   const anchorLabel = hasWordAnchor
-    ? 'An object in this scene holds a word anchor.'
-    : 'No object in this scene holds a word anchor.';
+    ? 'A layer in this scene starts on a word.'
+    : 'No layer in this scene starts on a word.';
   return {
     sceneId: scene.id,
     name,

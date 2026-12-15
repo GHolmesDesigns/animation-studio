@@ -517,7 +517,7 @@ test('cancel or Escape leaves the scene list unchanged and sends no scene-delete
   assert.equal(title.textContent, 'Delete Alpha?');
   assert.equal(
     detail.textContent,
-    'Alpha has 2 layers. An object in this scene holds a word anchor.',
+    'Alpha has 2 layers. A layer in this scene starts on a word.',
   );
   assert.equal(doc.activeElement, doc.getElementById('compose-scene-delete-cancel'));
   assert.deepEqual(deleted, []);
@@ -534,7 +534,7 @@ test('cancel or Escape leaves the scene list unchanged and sends no scene-delete
   assert.equal(title.textContent, 'Delete Beta?');
   assert.equal(
     detail.textContent,
-    'Beta has 1 layer. No object in this scene holds a word anchor.',
+    'Beta has 1 layer. No layer in this scene starts on a word.',
   );
   const escape = pressKey(dialog, 'Escape');
   assert.equal(escape.defaultPrevented, true);

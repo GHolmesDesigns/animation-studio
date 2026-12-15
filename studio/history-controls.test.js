@@ -579,7 +579,7 @@ test('undo refreshes the open view and restores a deleted scene selection', asyn
   assert.equal(currentLayer?.getAttribute('data-layer-id'), '02-hand');
   assert.equal(painted.factView.sceneName, 'Draw');
   assert.equal(painted.factView.layerName, '02-hand');
-  assert.equal(doc.getElementById('scene-cue-scn_draw')?.value, '0');
+  assert.equal(doc.getElementById('scene-cue-scn_draw')?.value, '0:00.00');
   assert.match(textOf(painted.timeline), /Draw/);
   assert.match(textOf(painted.narration), /Add narration/);
   const narrationChip = walk(painted.preflight).find((el) => el.getAttribute?.('data-preflight') === 'narration');

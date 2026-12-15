@@ -176,10 +176,10 @@
             <button type="button" id="btn-pause" class="control">Pause</button>
             <button type="button" id="btn-step-forward" class="control">Step forward</button>
             <label class="scrub type-label" for="scrub">
-              Frame
+              Time
               <input id="scrub" type="range" min="0" max="0" value="0" step="1">
             </label>
-            <p id="frame-readout" class="type-caption" aria-live="polite">Frame 0</p>
+            <p id="frame-readout" class="type-caption" aria-live="polite">0:00.00 of 0:00</p>
           </div>
         </section>
 
@@ -201,7 +201,7 @@
           </section>
 
           <section id="animate-time-to-narration-block" class="animate-time-to-narration-block" aria-labelledby="animate-time-to-narration-heading">
-            <h2 id="animate-time-to-narration-heading" class="type-heading">Time to narration</h2>
+            <h2 id="animate-time-to-narration-heading" class="type-heading">Match to narration</h2>
             <p id="animate-time-to-narration-status" class="type-body" aria-live="polite"></p>
             <p id="animate-time-to-narration-progress" class="type-caption" aria-live="polite" hidden></p>
             <div id="animate-time-to-narration-controls"></div>
@@ -211,7 +211,7 @@
           <section class="timeline-block" aria-labelledby="timeline-heading">
             <h2 id="timeline-heading" class="type-heading">Timeline</h2>
             <p id="timeline-status" class="type-body" aria-live="polite"></p>
-            <p id="timeline-note" class="type-caption">Drag a cue, or the end of a hold or draw duration. Edits snap to whole frames. Scroll sideways when the project is longer than the page.</p>
+            <p id="timeline-note" class="type-caption">Drag a start, or the end of a pause or drawing time. Scroll sideways when the project is longer than the page.</p>
             <div id="timeline" aria-describedby="timeline-note"></div>
           </section>
 
@@ -223,7 +223,7 @@
             </section>
 
             <section class="object-timing-block" aria-labelledby="object-timing-heading">
-              <h2 id="object-timing-heading" class="type-heading">Objects</h2>
+              <h2 id="object-timing-heading" class="type-heading">Layers</h2>
               <p id="object-timing-status" class="type-body" aria-live="polite"></p>
               <div id="object-timing"></div>
             </section>
