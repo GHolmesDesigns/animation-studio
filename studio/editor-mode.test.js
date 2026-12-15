@@ -235,7 +235,7 @@ test('switching modes keeps timing fields and export progress', () => {
   const body = js.slice(js.indexOf('function selectEditorMode'), js.indexOf('async function loadHome'));
   assert.match(body, /applyEditorMode\(document, mode\)/);
   assert.match(body, /history\.pushState/);
-  assert.match(body, /if \(selected === 'compose'\) stopPlayback\(\)/);
+  assert.match(body, /if \(selected !== 'animate'\) stopPlayback\(\)/);
   assert.match(body, /showComposeCuePreview/);
   assert.equal(/\bloadProject\b/.test(body), false);
   assert.equal(/currentFrame\s*=/.test(body), false);
@@ -310,7 +310,7 @@ test('Animate lays out a scrub preview stage and one timing surface', () => {
 
   assert.ok(panel.indexOf('id="animate-preview"') < panel.indexOf('id="timing-surface"'));
   assert.match(preview, /class="preview-stage"/);
-  for (const id of ['preview-frame', 'btn-step-back', 'btn-play', 'btn-pause', 'btn-step-forward', 'scrub', 'frame-readout']) {
+  for (const id of ['preview-frame', 'btn-step-back', 'btn-play', 'btn-step-forward', 'scrub', 'frame-readout', 'preview-sound-status']) {
     assert.match(preview, new RegExp(`id="${id}"`));
     assert.equal(surface.includes(`id="${id}"`), false, `${id} stays in the preview stage`);
   }
@@ -336,7 +336,7 @@ test('preview stays reachable in Animate and export stays reachable in Deliver',
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const animate = sliceBetween(html, 'id="mode-panel-animate"', 'id="mode-panel-deliver"');
   const deliver = sliceBetween(html, 'id="mode-panel-deliver"', 'id="view-proposal"');
-  for (const id of ['preview-frame', 'btn-step-back', 'btn-play', 'btn-pause', 'btn-step-forward', 'scrub', 'timeline', 'scene-list', 'object-timing']) {
+  for (const id of ['preview-frame', 'btn-step-back', 'btn-play', 'btn-step-forward', 'scrub', 'timeline', 'scene-list', 'object-timing']) {
     assert.match(animate, new RegExp(`id="${id}"`));
     assert.equal(new RegExp(`id="${id}"`).test(deliver), false, `${id} belongs in Animate`);
   }
@@ -347,7 +347,9 @@ test('preview stays reachable in Animate and export stays reachable in Deliver',
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /getElementById\('btn-play'\)/);
-  assert.match(js, /getElementById\('btn-pause'\)/);
+  assert.equal(/id="btn-pause"/.test(animate), false, 'one button toggles Play and Pause');
+  assert.match(js, /btnPlay\.textContent = playing \? 'Pause' : 'Play'/);
+  assert.match(js, /isPlaybackShortcut\(event\)/);
   assert.match(js, /getElementById\('btn-step-back'\)/);
   assert.match(js, /getElementById\('btn-step-forward'\)/);
   assert.match(js, /getElementById\('scrub'\)/);
