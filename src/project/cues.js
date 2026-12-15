@@ -1966,7 +1966,8 @@ function fitAnchoredPaced(project, index, entry, window, anchoredPlacements = []
       const nextWaits = starts[i + 1] > runs[i + 1].start;
       const room = nextWaits
         ? 0
-        : Math.max(0, runs[i + 1].start - starts[i] - fixed - layout.drawMin);
+        : Math.max(0, runs[i + 1].start - starts[i] - fixed - layout.drawMin
+          - pickupLiftTicks(layout, layouts[i + 1]));
       const give = Math.min(room, extras);
       drawDurations[i] = layout.drawMin + give;
       extras -= give;
@@ -2422,8 +2423,8 @@ function placeRunStarts(runs, layouts, deadline, holdReserve, anchors, words) {
   const starts = [];
   let penFreeAt = 0;
   for (let i = 0; i < runs.length; i += 1) {
-    const start = i > 0 && penFreeAt > runs[i].start
-      ? penFreeAt + pickupLiftTicks(layouts[i - 1], layouts[i])
+    const start = i > 0
+      ? Math.max(runs[i].start, penFreeAt + pickupLiftTicks(layouts[i - 1], layouts[i]))
       : runs[i].start;
     starts.push(start);
     penFreeAt = start + layouts[i].needs.reduce((sum, need) => sum + need.minimumTicks, 0);
@@ -2485,13 +2486,14 @@ function outOfWindowError(layout, start, deadline) {
     cursor += need.minimumTicks;
   }
   const detail = late
-    .map((need) => `${need.layerId} needs ${secondsText(need.minimumTicks)} s and ${secondsText(need.availableTicks)} s is available`)
+    .map((need) => `${need.layerId} needs ${secondsText(need.minimumTicks)} s and ${secondsText(need.availableTicks)} s is available (${need.minimumTicks} ticks required, ${need.availableTicks} ticks available)`)
     .join('; ');
   return {
     code: 'anchor.too-short',
     path: '/objectCues',
     message: `Can't finish by the end of this scene window. ${detail}. The timing was left unchanged.`,
-    minimumTicks: late.reduce((sum, need) => sum + need.minimumTicks, 0),
+    minimumTicks: late[0]?.minimumTicks ?? 0,
+    availableTicks: late[0]?.availableTicks ?? 0,
   };
 }
 

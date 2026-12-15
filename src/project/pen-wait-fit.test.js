@@ -409,7 +409,7 @@ test('anchored reveals start on their words while a drawn object waits, and the 
   }
 });
 
-test('scenes with no anchors, and anchored scenes whose pen is free, keep the ticks origin/main produced', () => {
+test('free-pen fits preserve their timing with a lift before the next word', () => {
   const fresh = freePenCases();
   const golden = JSON.parse(readFileSync(FREE_PEN_FIXTURE, 'utf8'));
   assert.deepEqual(Object.keys(fresh).sort(), Object.keys(golden).sort());
@@ -423,6 +423,9 @@ test('scenes with no anchors, and anchored scenes whose pen is free, keep the ti
   for (const name of ['anchorsFarApart', 'runSlowedToNextWord', 'anchoredWipeWhileDrawing', 'preparedSceneTwoAnchors']) {
     assert.deepEqual(fresh[name].result.waits, [], name);
   }
+  const slowed = fresh.runSlowedToNextWord.snapshot.timing.strokes;
+  assert.equal(slowed[1][2], 880, 'the torso ends before the lift to the arms');
+  assert.equal(slowed[2][1], 900, 'the arms start on their word');
   // A same-word follower is the one late start C058 already produced.
   assert.deepEqual(
     fresh.sameWordThenFreeAnchor.result.waits.map((wait) => [wait.layerId, wait.heldBy, wait.waitTicks]),

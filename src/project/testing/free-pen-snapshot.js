@@ -105,8 +105,8 @@ export function freePenCases() {
     const farFit = must(far.fitSceneDrawWindow('scn_wait', WINDOW_TICKS), 'far fit');
     cases.anchorsFarApart = { result: farFit, snapshot: snapshot(/** @type {any} */ (far.project), farFit) };
 
-    // The head and torso have spare time before the arms' word, so they slow to
-    // end exactly on that word. The pen is free at the word with no lift left over.
+    // The head and torso slow toward the arms' word, leaving the required lift
+    // before the arms start on that word.
     const slowed = sessionWithWords(join(dir, 'c'), [
       { text: 'The', startTicks: 0 },
       { text: 'work', startTicks: 900 },
