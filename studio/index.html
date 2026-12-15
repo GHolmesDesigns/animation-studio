@@ -173,13 +173,14 @@
           <div class="transport" role="group" aria-label="Preview transport">
             <button type="button" id="btn-step-back" class="control">Step back</button>
             <button type="button" id="btn-play" class="control control-brand">Play</button>
-            <button type="button" id="btn-pause" class="control">Pause</button>
             <button type="button" id="btn-step-forward" class="control">Step forward</button>
             <label class="scrub type-label" for="scrub">
               Time
               <input id="scrub" type="range" min="0" max="0" value="0" step="1">
             </label>
             <p id="frame-readout" class="type-caption" aria-live="polite">0:00.00 of 0:00</p>
+              <p id="preview-sound-status" class="type-caption" role="status"></p>
+              <p id="preview-image-status" class="type-caption" role="status"></p>
           </div>
         </section>
 

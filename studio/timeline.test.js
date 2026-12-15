@@ -270,8 +270,10 @@ test('the playhead stays on the preview frame while the preview scrubs or plays'
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(
     js,
-    /currentFrame = clamped;\s*scrub\.value = String\(clamped\);\s*scrub\.setAttribute\('aria-valuetext'.*\);\s*setTimelinePlayhead\(document, clamped\);/,
+    /currentFrame = frame;\s*scrub\.value = String\(frame\);\s*scrub\.setAttribute\('aria-valuetext'.*\);\s*setTimelinePlayhead\(document, frame\);/,
   );
+  assert.match(js, /onFrame\(frame, playing\) \{\s*updatePlayhead\(frame, playing\)/);
+  assert.match(js, /async function showFrame\(frame\)[\s\S]*?updatePlayhead\(clamped, false\)/);
 });
 
 test('a timeline drag snaps to a whole frame and matches the scene and object forms after save', async () => {
