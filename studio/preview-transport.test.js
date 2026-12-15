@@ -1,0 +1,170 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  isPlaybackShortcut, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback,
+} from './preview-transport.js';
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function media() {
+  return {
+    src: '', currentTime: 0, paused: true, ended: false, loop: false, plays: 0, seeks: [],
+    listeners: new Map(),
+    addEventListener(type, fn) { this.listeners.set(type, fn); },
+    removeEventListener(type) { this.listeners.delete(type); },
+    play() { this.plays++; this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+  };
+}
+
+test('narration clocks real time through slow pictures without seeking or restarting sound', async () => {
+  let ms = 0;
+  const voice = media();
+  const writes = [];
+  let position = 0;
+  Object.defineProperty(voice, 'currentTime', {
+    get: () => position,
+    set: (value) => { writes.push(value); position = value; },
+  });
+  const clock = new PreviewAudioClock({ now: () => ms, onStatus() {} });
+  const frames = [];
+  let scheduled;
+  const player = new PreviewPlayback({
+    clock, schedule(fn) { scheduled = fn; return 1; }, cancel() { scheduled = null; },
+    onFrame(frame, playing) { frames.push({ frame, playing }); },
+  });
+  player.play(0, 1710, { voice: { element: voice, src: 'voice', duration: 57 } });
+  await flush();
+  for (let i = 1; i <= 100; i++) {
+    ms = i * 100;
+    position = i / 10;
+    scheduled();
+  }
+  assert.equal(frames.at(-1).frame, 300);
+  assert.equal(voice.plays, 1);
+  assert.deepEqual(writes, [0]);
+  player.pause();
+  assert.deepEqual(frames.at(-1), { frame: 300, playing: false });
+  assert.equal(voice.paused, true);
+  assert.deepEqual(writes, [0], 'pausing does not rewind the audio');
+});
+
+test('music clocks playback across a loop and unavailable sound falls back to elapsed time', async () => {
+  let ms = 0;
+  const statuses = [];
+  const music = media();
+  const clock = new PreviewAudioClock({ now: () => ms, onStatus: (s) => statuses.push(s) });
+  clock.start(2.5, { music: { element: music, src: 'music', duration: 3, loop: true } });
+  await flush();
+  assert.equal(music.currentTime, 2.5);
+  ms = 400; music.currentTime = 2.9;
+  assert.equal(clock.read(), 2.9);
+  ms = 700; music.currentTime = 0.2;
+  assert.equal(clock.read(), 3.2);
+  clock.stop();
+  const blocked = media();
+  blocked.play = () => Promise.reject(new Error('Blocked'));
+  clock.start(5, { voice: { element: blocked, src: 'voice', duration: 57 } });
+  await flush();
+  ms += 2000;
+  assert.equal(clock.read(), 7);
+  assert.match(statuses.at(-1), /sound is unavailable/i);
+  clock.stop();
+});
+
+test('a background tab accounts for multiple music loops and a finished narration', async () => {
+  let ms = 0;
+  const clock = new PreviewAudioClock({ now: () => ms, onStatus() {} });
+  const music = media();
+  clock.start(0, { music: { element: music, src: 'music', duration: 3, loop: true } });
+  await flush();
+  ms = 10200; music.currentTime = 1.2;
+  assert.ok(Math.abs(clock.read() - 10.2) < 0.001);
+  clock.stop();
+  const voice = media();
+  clock.start(0, { voice: { element: voice, src: 'voice', duration: 3 } });
+  await flush();
+  ms += 1000; voice.currentTime = 1;
+  assert.equal(clock.read(), 1);
+  ms += 4000; voice.currentTime = 3; voice.ended = true; voice.paused = true;
+  assert.equal(clock.read(), 5);
+  clock.stop();
+});
+
+test('one slow request stays open and playback skips ahead to the latest frame', async () => {
+  const pending = [];
+  const shown = [];
+  let open = 0;
+  let peak = 0;
+  const queue = new PreviewFrameQueue({
+    load(frame) {
+      open++; peak = Math.max(peak, open);
+      return new Promise((resolve) => pending.push(() => { open--; resolve(frame); }));
+    },
+    display(image, frame) { shown.push([image, frame]); },
+  });
+  queue.request(0);
+  await flush();
+  for (let frame = 1; frame <= 60; frame++) queue.request(frame);
+  pending.shift()();
+  await flush();
+  assert.deepEqual(shown, [[0, 0]]);
+  assert.equal(pending.length, 1);
+  pending.shift()();
+  await flush();
+  assert.deepEqual(shown, [[0, 0], [60, 60]]);
+  assert.equal(peak, 1);
+});
+
+test('a late or failed response cannot replace the exact paused or stepped picture', async () => {
+  const pending = [];
+  const shown = [];
+  let errors = 0;
+  const queue = new PreviewFrameQueue({
+    load(frame) { return new Promise((resolve, reject) => pending.push({ frame, resolve, reject })); },
+    display(image) { shown.push(image); },
+    onError() { errors++; },
+  });
+  queue.request(10);
+  await flush();
+  const paused = queue.seek(25);
+  const stepped = queue.seek(26);
+  assert.equal(await paused, false);
+  pending.shift().resolve('old frame');
+  await flush();
+  assert.equal(pending[0].frame, 26);
+  pending.shift().reject(new Error('Network failed'));
+  assert.equal(await stepped, false);
+  await flush();
+  assert.deepEqual(shown, []);
+  assert.equal(errors, 1);
+  const retry = queue.seek(26);
+  await flush();
+  pending.shift().resolve('exact frame');
+  assert.equal(await retry, true);
+  assert.deepEqual(shown, ['exact frame']);
+});
+
+test('play restarts at the end and stops on the last exact frame without saving', () => {
+  let ms = 0;
+  let scheduled;
+  const frames = [];
+  const player = new PreviewPlayback({
+    clock: new PreviewAudioClock({ now: () => ms, onStatus() {} }),
+    schedule(fn) { scheduled = fn; return 1; }, cancel() { scheduled = null; },
+    onFrame(frame, playing) { frames.push({ frame, playing }); },
+  });
+  player.play(29, 30, {});
+  assert.deepEqual(frames[0], { frame: 0, playing: true });
+  ms = 1000;
+  scheduled();
+  assert.deepEqual(frames.at(-1), { frame: 29, playing: false });
+  assert.equal(player.playing, false);
+});
+
+test('Space leaves text fields and dialogs alone and ignores modified shortcuts', () => {
+  const event = { code: 'Space', target: { closest: () => null } };
+  assert.equal(isPlaybackShortcut(event), true);
+  assert.equal(isPlaybackShortcut({ ...event, target: { closest: () => ({}) } }), false);
+  assert.equal(isPlaybackShortcut({ ...event, ctrlKey: true }), false);
+});

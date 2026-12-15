@@ -91,6 +91,7 @@ import {
   showHomeNotice,
 } from './workspace-home.js';
 import { applyFrameAspect } from './frame-size.js';
+import { isPlaybackShortcut, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
 import { formatExportProgress, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
@@ -130,18 +131,12 @@ let proposalSourceImage = null;
 let durationFrames = 0;
 /** @type {number} */
 let currentFrame = 0;
-/** @type {number | null} */
-let playTimer = null;
 /** @type {boolean} */
 let exportBusy = false;
 /** @type {AbortController | null} */
 let exportAbort = null;
-/** @type {AbortController | null} */
-let previewAbort = null;
 /** @type {string | null} */
 let previewObjectUrl = null;
-/** @type {number} */
-let previewToken = 0;
 /** @type {AbortController | null} */
 let composePreviewAbort = null;
 /** @type {string | null} */
@@ -294,7 +289,6 @@ const reviewStatus = document.getElementById('review-status');
 const previewFrame = /** @type {HTMLImageElement} */ (document.getElementById('preview-frame'));
 const previewVoiceAudio = new Audio();
 const previewMusicAudio = new Audio();
-previewMusicAudio.loop = true;
 const scrub = /** @type {HTMLInputElement} */ (document.getElementById('scrub'));
 const frameReadout = document.getElementById('frame-readout');
 const exportStatus = document.getElementById('export-status');
@@ -305,7 +299,8 @@ const exportProgressBar = /** @type {HTMLProgressElement | null} */ (
 );
 const exportProgressLabel = document.getElementById('export-progress-label');
 const btnPlay = /** @type {HTMLButtonElement} */ (document.getElementById('btn-play'));
-const btnPause = /** @type {HTMLButtonElement} */ (document.getElementById('btn-pause'));
+const previewSoundStatus = document.getElementById('preview-sound-status');
+const previewImageStatus = document.getElementById('preview-image-status');
 const btnStepBack = /** @type {HTMLButtonElement} */ (document.getElementById('btn-step-back'));
 const btnStepForward = /** @type {HTMLButtonElement} */ (document.getElementById('btn-step-forward'));
 const btnExport = /** @type {HTMLButtonElement} */ (document.getElementById('btn-export'));
@@ -466,79 +461,82 @@ function routeProposalId() {
 }
 
 function stopPlayback() {
-  if (playTimer !== null) {
-    clearInterval(playTimer);
-    playTimer = null;
-  }
-  previewVoiceAudio.pause();
-  previewMusicAudio.pause();
+  playback.pause();
 }
 
-/** Keep preview audio on the project frame clock; both tracks use project-relative frame zero. */
-function syncPreviewAudio(frame, shouldPlay) {
-  const projectId = currentProjectId;
+/** Resolve the same project-relative tracks used by the mix plan. */
+function previewTracks() {
   const project = currentProjectSummary;
-  if (projectId === null || !project) return;
-  const seconds = frame / 30;
-  const voice = project.narration?.status === 'present';
-  const music = project.music?.status === 'present';
+  if (currentProjectId === null || !project) return {};
   const voiceClip = project.mixPlan?.clips?.find((clip) => clip.track === 'voice');
   const musicClip = project.mixPlan?.clips?.find((clip) => clip.track === 'music');
-  const voiceSrc = `/api/projects/${encodeURIComponent(projectId)}/narration/audio`;
-  const musicSrc = `/api/projects/${encodeURIComponent(projectId)}/music/audio`;
-  if (voice && previewVoiceAudio.src !== new URL(voiceSrc, location.href).href) previewVoiceAudio.src = voiceSrc;
-  if (music && previewMusicAudio.src !== new URL(musicSrc, location.href).href) previewMusicAudio.src = musicSrc;
-  if (voice) {
-    const voiceDuration = (voiceClip?.durationTicks ?? project.narration.durationTicks ?? 0) / 600;
-    const target = Math.min(seconds, Math.max(0, voiceDuration));
-    if (!shouldPlay || Math.abs(previewVoiceAudio.currentTime - target) > 0.35) previewVoiceAudio.currentTime = target;
-    if (shouldPlay && target < voiceDuration) void previewVoiceAudio.play().catch(() => {});
-    else previewVoiceAudio.pause();
-  } else previewVoiceAudio.pause();
-  if (music) {
-    const musicDuration = Math.max(1 / 30, (musicClip?.durationTicks ?? project.music.durationTicks ?? 0) / 600);
-    if (!shouldPlay || Math.abs(previewMusicAudio.currentTime - (seconds % musicDuration)) > 0.35) {
-      previewMusicAudio.currentTime = seconds % musicDuration;
-    }
-    const fadeTicks = musicClip?.fadeOutTicks ?? 900;
-    const fade = Math.max(0, Math.min(1, ((durationFrames / 30 - seconds) * 600) / fadeTicks));
-    previewMusicAudio.volume = Number(musicClip?.gain ?? 10 ** (Number(project.music.gainDb ?? -18) / 20)) * fade;
-    if (shouldPlay && frame < durationFrames) void previewMusicAudio.play().catch(() => {});
-    else previewMusicAudio.pause();
-  } else previewMusicAudio.pause();
+  const base = `/api/projects/${encodeURIComponent(currentProjectId)}`;
+  return {
+    voice: project.narration?.status === 'present' ? {
+      element: previewVoiceAudio, src: new URL(`${base}/narration/audio`, location.href).href,
+      duration: (voiceClip?.durationTicks ?? project.narration.durationTicks) / 600,
+    } : undefined,
+    music: project.music?.status === 'present' ? {
+      element: previewMusicAudio, src: new URL(`${base}/music/audio`, location.href).href,
+      duration: (musicClip?.durationTicks ?? project.music.durationTicks) / 600, loop: true,
+    } : undefined,
+  };
 }
 
-/**
- * One in-flight preview at a time so scrub/play does not pile up abandoned
- * responses on the local server (decision 0015).
- * @param {number} frame
- */
-async function showFrame(frame) {
-  if (currentProjectId === null || durationFrames < 1) return;
-  const clamped = Math.max(0, Math.min(durationFrames - 1, frame));
-  currentFrame = clamped;
-  scrub.value = String(clamped);
-  scrub.setAttribute('aria-valuetext', formatMoment(clamped * TICKS_PER_FRAME));
-  setTimelinePlayhead(document, clamped);
-  syncPreviewAudio(clamped, playTimer !== null);
-  if (frameReadout) frameReadout.textContent = formatPlayhead(clamped, currentTimingView?.durationTicks ?? durationFrames * TICKS_PER_FRAME);
+/** Update the visible transport immediately, independently of the picture request. */
+function updatePlayhead(frame, playing) {
+  currentFrame = frame;
+  scrub.value = String(frame);
+  scrub.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
+  setTimelinePlayhead(document, frame);
+  if (frameReadout) frameReadout.textContent = formatPlayhead(frame, currentTimingView?.durationTicks ?? durationFrames * TICKS_PER_FRAME);
+  btnPlay.textContent = playing ? 'Pause' : 'Play';
+  const music = currentProjectSummary?.mixPlan?.clips?.find((clip) => clip.track === 'music');
+  if (music) {
+    const fade = Math.max(0, Math.min(1, ((durationFrames - frame) * TICKS_PER_FRAME) / (music.fadeOutTicks || 900)));
+    previewMusicAudio.volume = Math.max(0, Math.min(1, Number(music.gain) * fade));
+  }
+}
 
-  if (previewAbort) previewAbort.abort();
-  const controller = new AbortController();
-  previewAbort = controller;
-  const token = ++previewToken;
-  const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${clamped}&format=png`;
-  try {
-    const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'image/png' } });
+const frameQueue = new PreviewFrameQueue({
+  async load(frame) {
+    if (currentProjectId === null) throw new Error('No project is open.');
+    const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${frame}&format=png`;
+    const response = await fetch(url, { headers: { Accept: 'image/png' } });
     if (!response.ok) return;
-    const blob = await response.blob();
-    if (token !== previewToken) return;
+    return response.blob();
+  },
+  display(blob) {
+    if (!blob) throw new Error('Preview unavailable.');
     if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
     previewObjectUrl = URL.createObjectURL(blob);
     previewFrame.src = previewObjectUrl;
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') return;
-  }
+    if (previewImageStatus) previewImageStatus.textContent = '';
+  },
+  onError() {
+    if (previewImageStatus) previewImageStatus.textContent = 'Could not load the preview frame.';
+  },
+});
+const playback = new PreviewPlayback({
+  clock: new PreviewAudioClock({
+    now: () => performance.now(),
+    onStatus(message) { if (previewSoundStatus) previewSoundStatus.textContent = message; },
+  }),
+  schedule: (callback) => window.requestAnimationFrame(callback),
+  cancel: (handle) => window.cancelAnimationFrame(handle),
+  onFrame(frame, playing) {
+    updatePlayhead(frame, playing);
+    if (playing) frameQueue.request(frame);
+    else void frameQueue.seek(frame);
+  },
+});
+
+/** Show an exact frame for scrubbing, stepping or refreshing after an edit. */
+async function showFrame(frame) {
+  if (currentProjectId === null || durationFrames < 1) return;
+  const clamped = Math.max(0, Math.min(durationFrames - 1, frame));
+  updatePlayhead(clamped, false);
+  await frameQueue.seek(clamped, true);
 }
 
 /**
@@ -1809,7 +1807,7 @@ function clearComposeLayerSelection() {
  */
 function selectEditorMode(mode) {
   const selected = applyEditorMode(document, mode);
-  if (selected === 'compose') stopPlayback();
+  if (selected !== 'animate') stopPlayback();
   const id = routeProjectId();
   if (id) {
     syncModeTabHrefs(id);
@@ -1830,6 +1828,7 @@ async function loadHome() {
   timingGeneration += 1;
   historyControls?.clear();
   stopPlayback();
+  frameQueue.clear();
   currentProjectId = null;
   currentProjectSummary = null;
   selectedComposeSceneId = null;
@@ -1914,6 +1913,7 @@ async function loadProject(projectId, options = {}) {
   const generation = timingGeneration;
   historyControls?.clear();
   stopPlayback();
+  frameQueue.clear();
   currentProposalId = null;
   setSiteHeaderVisible(false);
   homeView?.setAttribute('hidden', '');
@@ -2453,30 +2453,19 @@ btnStepForward.addEventListener('click', () => {
   void showFrame(currentFrame + 1);
 });
 
-btnPause.addEventListener('click', () => {
-  stopPlayback();
-});
-
-btnPlay.addEventListener('click', () => {
+function togglePlayback() {
   if (currentProjectId === null || durationFrames < 1) return;
-  stopPlayback();
-  if (currentFrame >= durationFrames - 1) {
-    currentFrame = 0;
-  }
-  syncPreviewAudio(currentFrame, true);
-  /** @type {boolean} */
-  let advancing = false;
-  playTimer = window.setInterval(() => {
-    if (advancing) return;
-    if (currentFrame >= durationFrames - 1) {
-      stopPlayback();
-      return;
-    }
-    advancing = true;
-    void showFrame(currentFrame + 1).finally(() => {
-      advancing = false;
-    });
-  }, 1000 / 30);
+  if (playback.playing) playback.pause();
+  else playback.play(currentFrame, durationFrames, previewTracks());
+}
+
+btnPlay.addEventListener('click', togglePlayback);
+
+window.addEventListener('keydown', (event) => {
+  if (currentProjectId === null || parseEditorMode(window.location.search) !== 'animate'
+    || !isPlaybackShortcut(event)) return;
+  event.preventDefault();
+  if (!event.repeat) togglePlayback();
 });
 
 scrub.addEventListener('input', () => {
