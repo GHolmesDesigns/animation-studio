@@ -185,7 +185,7 @@
       {
         "layerId": "lyr_head",
         "cueTicks": 0,
-        "drawDurationTicks": 718,
+        "drawDurationTicks": 701,
         "reveal": {
           "mode": "draw",
           "direction": null,
@@ -197,8 +197,8 @@
       },
       {
         "layerId": "lyr_torso",
-        "cueTicks": 758,
-        "drawDurationTicks": 142,
+        "cueTicks": 741,
+        "drawDurationTicks": 139,
         "reveal": {
           "mode": "draw",
           "direction": null,
@@ -209,7 +209,7 @@
       {
         "layerId": "lyr_arms",
         "cueTicks": 900,
-        "drawDurationTicks": 516,
+        "drawDurationTicks": 528,
         "reveal": {
           "mode": "draw",
           "direction": null,
@@ -221,8 +221,8 @@
       },
       {
         "layerId": "lyr_bg",
-        "cueTicks": 1456,
-        "drawDurationTicks": 344,
+        "cueTicks": 1468,
+        "drawDurationTicks": 352,
         "reveal": {
           "mode": "draw",
           "direction": null,
@@ -237,22 +237,22 @@
         [
           "pth_lyr_head",
           0,
-          718
+          701
         ],
         [
           "pth_lyr_torso",
-          758,
-          900
+          741,
+          880
         ],
         [
           "pth_lyr_arms",
           900,
-          1416
+          1428
         ],
         [
           "pth_lyr_bg",
-          1456,
-          1800
+          1468,
+          1820
         ]
       ]
     },
