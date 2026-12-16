@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
+import { videoDurationTicks } from '../project/cues.js';
+import { ticksToFrame } from '../scene/timeline.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
 import { createHandStore } from './hand.js';
@@ -33,6 +35,8 @@ import {
 import { postStudioTimeToNarration } from './time-to-narration.js';
 import { studioTimeMessage } from './time-messages.js';
 import { encodeStudioPreviewFrame } from './preview.js';
+import { PreviewPreparationCache } from './preview-preparation.js';
+import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
@@ -307,6 +311,12 @@ export function createStudioServer(options = {}) {
   };
   const proposalSession = new ProposalSession();
   const handStore = createHandStore({ handPath: config.handPath, handDir: config.handDir });
+  const previewWorker = createPreviewWorkerRenderer(handStore);
+  const previewPreparation = new PreviewPreparationCache({
+    render: (project, frame) => previewWorker.render(project, frame),
+    cancelRender: () => previewWorker.cancel(),
+    identitySalt: (project) => JSON.stringify(handStore.describe(project.size)),
+  });
 
   const server = createServer(async (req, res) => {
     try {
@@ -314,6 +324,8 @@ export function createStudioServer(options = {}) {
       const host = req.headers.host ?? `${config.host}:${config.port}`;
       const url = new URL(req.url ?? '/', `http://${host}`);
       const { pathname, searchParams } = url;
+      const isPreviewRead = method === 'GET' && /^\/api\/projects\/[^/]+\/preview(?:-status)?$/.test(pathname);
+      if (!isPreviewRead) previewPreparation.pause();
 
       if (method === 'GET' && pathname === '/api/status') {
         sendJson(res, 200, {
@@ -914,7 +926,19 @@ export function createStudioServer(options = {}) {
         return;
       }
 
-      const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview|export))?$/);
+      const previewCloseMatch = pathname.match(/^\/api\/projects\/([^/]+)\/preview\/close$/);
+      if (method === 'POST' && previewCloseMatch) {
+        const decoded = decodePathSegment(previewCloseMatch[1]);
+        if (!decoded.ok) {
+          sendErrors(res, 404, decoded.errors);
+          return;
+        }
+        previewPreparation.stop(decoded.value);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview(?:-status)?|export))?$/);
       if (projectMatch) {
         const decoded = decodePathSegment(projectMatch[1]);
         if (!decoded.ok) {
@@ -933,7 +957,18 @@ export function createStudioServer(options = {}) {
             return;
           }
           const hand = handStore.describe(opened.summary.size);
+          previewPreparation.prepare(projectId, opened.project, 0);
           sendJson(res, 200, { ok: true, project: { ...opened.summary, hand } });
+          return;
+        }
+
+        if (method === 'GET' && action === 'preview-status') {
+          const opened = openStudioProject(config.projectsDir, projectId, { nowTicks: studioTicks() });
+          if (!opened.ok) {
+            sendErrors(res, 404, opened.errors);
+            return;
+          }
+          sendJson(res, 200, { ok: true, ...previewPreparation.status(projectId, opened.project) });
           return;
         }
 
@@ -955,6 +990,37 @@ export function createStudioServer(options = {}) {
             sendErrors(res, notFound ? 404 : 400, opened.errors);
             return;
           }
+          const preparingForPlayback = searchParams.get('priority') === 'playback';
+          if (!preparingForPlayback) previewPreparation.pause();
+          const prepared = formatParsed.format === 'png'
+            ? previewPreparation.read(projectId, opened.project, frameParsed.frame)
+            : null;
+          if (preparingForPlayback && prepared === null) {
+            previewPreparation.prepare(projectId, opened.project, frameParsed.frame);
+            res.writeHead(204, {
+              'Cache-Control': 'no-store',
+              'X-Preview-Ready': String(previewPreparation.status(projectId, opened.project).ready),
+              'X-Preview-Total': String(ticksToFrame(videoDurationTicks(opened.project))),
+            });
+            res.end();
+            return;
+          }
+          if (prepared !== null) {
+            const status = previewPreparation.status(projectId, opened.project);
+            res.writeHead(200, {
+              'Content-Type': 'image/png',
+              'Content-Length': prepared.byteLength,
+              'Cache-Control': 'no-store',
+              'X-Frame': String(frameParsed.frame),
+              'X-Preview-Ready': String(status.ready),
+              'X-Preview-Total': String(status.total),
+            });
+            res.end(prepared);
+            if (!preparingForPlayback) {
+              res.once('finish', () => previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1));
+            }
+            return;
+          }
           if (req.destroyed || res.writableEnded) return;
           const encoded = encodeStudioPreviewFrame(
             opened.project,
@@ -968,6 +1034,10 @@ export function createStudioServer(options = {}) {
           }
           // Client moved on (scrub/play); skip the body so sockets do not linger in CLOSE_WAIT.
           if (req.destroyed || res.writableEnded) return;
+          if (formatParsed.format === 'png') {
+            previewPreparation.store(projectId, opened.project, frameParsed.frame, encoded.body);
+          }
+          const preparationStatus = previewPreparation.status(projectId, opened.project);
           res.writeHead(200, {
             'Content-Type': encoded.contentType,
             'Content-Length': encoded.body.byteLength,
@@ -980,8 +1050,15 @@ export function createStudioServer(options = {}) {
             'X-Local-Frame': String(encoded.frame.localFrame),
             'X-Duration-Frames': String(encoded.frame.durationFrames),
             'X-Preview-Elapsed-Ms': String(Math.round(encoded.frame.elapsedMs)),
+            'X-Preview-Ready': String(preparationStatus.ready),
+            'X-Preview-Total': String(preparationStatus.total),
           });
           res.end(encoded.body);
+          if (!preparingForPlayback) {
+            res.once('finish', () => previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1));
+          } else {
+            previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1);
+          }
           return;
         }
 
@@ -1291,6 +1368,7 @@ export function createStudioServer(options = {}) {
       )]);
     }
   });
+  server.on('close', () => previewPreparation.close());
 
   return {
     server,

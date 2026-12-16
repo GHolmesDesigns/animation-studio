@@ -49,6 +49,23 @@ test('narration clocks real time through slow pictures without seeking or restar
   assert.deepEqual(writes, [0], 'pausing does not rewind the audio');
 });
 
+test('playback skips a frame that is still being prepared and continues at the next frame', async () => {
+  const displayed = [];
+  const errors = [];
+  const queue = new PreviewFrameQueue({
+    async load(frame) { return frame === 4 ? null : `frame-${frame}`; },
+    display(image, frame) { displayed.push([image, frame]); },
+    onError() { errors.push(true); },
+  });
+  queue.request(4);
+  await flush();
+  assert.deepEqual(displayed, []);
+  assert.deepEqual(errors, []);
+  queue.request(5);
+  await flush();
+  assert.deepEqual(displayed, [['frame-5', 5]]);
+});
+
 test('music clocks playback across a loop and unavailable sound falls back to elapsed time', async () => {
   let ms = 0;
   const statuses = [];
