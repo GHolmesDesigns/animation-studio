@@ -1879,25 +1879,6 @@ function clearComposeLayerSelection() {
   selectedComposeLayerId = applyComposeLayers(null);
 }
 
-async function loadRecentExports() {
-  const list = document.getElementById('recent-exports-list');
-  const message = document.getElementById('recent-exports-message');
-  if (!list || !message) return;
-  list.replaceChildren();
-  message.hidden = false;
-  message.textContent = 'Loading recent exports…';
-  try {
-    const { response, body } = await api('/api/recent-exports');
-    if (!response.ok) throw Error('Could not list recent exports.');
-    const exports = body.exports ?? [];
-    renderRecentExports(document, list, exports);
-    message.textContent = exports.length ? '' : 'No exports yet.';
-    message.hidden = exports.length > 0;
-  } catch {
-    message.textContent = 'Recent exports could not be loaded.';
-  }
-}
-
 /**
  * Change mode without loading the project again. Timing fields and an
  * in-flight export stay in the document; only the visible panel changes.
@@ -2007,6 +1988,25 @@ async function loadHome() {
   if (proposalsHeading) proposalsHeading.hidden = !(proposals.body.proposals?.length);
   showHomeNotice(proposalsHomeMessage, proposals.body.proposals?.length ? proposals.body.message : "");
   if (proposalList) renderProposalLinks(document, proposalList, proposals.body.proposals ?? []);
+}
+
+async function loadRecentExports() {
+  const list = document.getElementById('recent-exports-list');
+  const message = document.getElementById('recent-exports-message');
+  if (!list || !message) return;
+  list.replaceChildren();
+  message.hidden = false;
+  message.textContent = 'Loading recent exports…';
+  try {
+    const { response, body } = await api('/api/recent-exports');
+    if (!response.ok) throw Error('Could not list recent exports.');
+    const exports = body.exports ?? [];
+    renderRecentExports(document, list, exports);
+    message.textContent = exports.length ? '' : 'No exports yet.';
+    message.hidden = exports.length > 0;
+  } catch {
+    message.textContent = 'Recent exports could not be loaded.';
+  }
 }
 
 /**
