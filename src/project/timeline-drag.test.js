@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectSession, loadProject, remasterScene, saveProject } from './index.js';
 import { objectsScene } from './testing/pen-wait-scenes.js';
-import { setObjectReveal } from './cues.js';
+import { setObjectCue, setObjectReveal } from './cues.js';
 import { applyTimelineDrag, timelineDragTargets } from './timeline-drag.js';
 
 function fixture(run) {
@@ -141,6 +141,7 @@ test('scene edges preserve pathless reveals and name the layer still appearing',
   assert.deepEqual(moved.project.scenes.map((s) => [s.cueTicks, s.timing.durationTicks]), [[0, 2400], [2400, 9600]]);
   const end = target(moved.project, 'scene-end', 'scn_b');
   assert.equal(end.min, 4800);
+  assert.equal(end.offset, 2400, 'pause is measured from the authored stroke end');
   assert.equal(end.minName, 'Outline');
   const shortened = applyTimelineDrag(moved.project, request(end, end.min));
   assert.equal(shortened.ok, true);
@@ -148,4 +149,23 @@ test('scene edges preserve pathless reveals and name the layer still appearing',
   const reopened = loadProject(join(dir, 'saved'));
   assert.equal(reopened.ok, true, JSON.stringify(reopened.errors));
   assert.deepEqual(reopened.project.scenes.map((s) => [s.cueTicks, s.timing.durationTicks]), [[0, 2400], [2400, 2400]]);
+}));
+
+test('a pathless draw layer follows its visible time even with an older cue', () => fixture((session, dir) => {
+  const art = session.project.scenes[0].scene;
+  const still = new ProjectSession();
+  assert.equal(still.create('still', 'Still', [{ scene: { ...art, id: 'scn_a', paths: [], drawOrder: [] }, holdTicks: 6000 }]).ok, true);
+  const cued = setObjectCue(still.project, 'scn_a', 'lyr_a', 1200);
+  assert.equal(cued.ok, true);
+  const initial = target(cued.project, 'layer-start', 'scn_a', 'lyr_a');
+  assert.equal(initial.value, 0);
+  const moved = applyTimelineDrag(cued.project, request(initial, 1200));
+  assert.equal(moved.ok, true);
+  const back = target(moved.project, 'layer-start', 'scn_a', 'lyr_a');
+  assert.equal(back.value, 1200);
+  const restored = applyTimelineDrag(moved.project, request(back, 0));
+  assert.equal(restored.ok, true);
+  assert.equal(target(restored.project, 'layer-start', 'scn_a', 'lyr_a').value, 0);
+  assert.equal(saveProject(join(dir, 'saved'), restored.project).ok, true);
+  assert.equal(target(loadProject(join(dir, 'saved')).project, 'layer-start', 'scn_a', 'lyr_a').value, 0);
 }));

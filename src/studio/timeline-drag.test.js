@@ -7,7 +7,7 @@ import { ProjectSession, loadProject, remasterScene } from '../project/index.js'
 import { objectsScene } from '../project/testing/pen-wait-scenes.js';
 import { timelineDragTargets } from '../project/timeline-drag.js';
 import { createStudioServer } from './http.js';
-import { clearStudioProjectCache } from './projects.js';
+import { studioProjectSummary, clearStudioProjectCache } from './projects.js';
 import { hashStudioProjectState } from './history.js';
 import { parseTimelineDragBody } from './validate.js';
 
@@ -79,4 +79,20 @@ test('drag releases save one reversible edit, while refused and unchanged reques
     clearStudioProjectCache();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('summary reports actual pathless draw visibility after a stale cue', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-still-'));
+  try {
+    const art = objectsScene(dir, [{ id: 'lyr_a', name: 'Still', ticks: 100 }]);
+    const session = new ProjectSession();
+    assert.equal(session.create('still', 'Still', [{ scene: { ...art, id: 'scn_a', paths: [], drawOrder: [] }, holdTicks: 6000 }]).ok, true);
+    assert.equal(session.setObjectCue('scn_a', 'lyr_a', 1200).ok, true);
+    const summary = studioProjectSummary(session.project, 'still');
+    assert.equal(summary.scenes[0].layers[0].hasPaths, false);
+    assert.equal(summary.scenes[0].objectCues[0].drawEndTicks, 0);
+    assert.equal(summary.timelineDrag.find((t) => t.kind === 'layer-start').value, 0);
+    assert.equal(session.applyTimelineDrag({ kind: 'layer-start', sceneId: 'scn_a', layerId: 'lyr_a', ticks: 1200 }).ok, true);
+    assert.equal(studioProjectSummary(session.project, 'still').scenes[0].objectCues[0].drawEndTicks, 1200);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

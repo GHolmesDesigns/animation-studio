@@ -20,7 +20,7 @@ export { TICKS_PER_FRAME };
  *   durationTicks: number | null,
  *   phrase: string | null,
  *   drawingOrder: string[],
- *   layers: Array<{ id: string, name: string, stackIndex: number }>,
+ *   layers: Array<{ id: string, name: string, stackIndex: number, hasPaths?: boolean }>,
  *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
@@ -103,7 +103,8 @@ function sceneRow(scene) {
     layers: Array.isArray(scene.layers) ? scene.layers.flatMap((layer) => {
       if (typeof layer?.id !== 'string') return [];
       return [{ id: layer.id, name: typeof layer.name === 'string' ? layer.name : layer.id,
-        stackIndex: typeof layer.stackIndex === 'number' ? layer.stackIndex : 0 }];
+        stackIndex: typeof layer.stackIndex === 'number' ? layer.stackIndex : 0,
+        ...(typeof layer.hasPaths === 'boolean' ? { hasPaths: layer.hasPaths } : {}) }];
     }) : [],
     objectCues: Array.isArray(scene.objectCues)
       ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))

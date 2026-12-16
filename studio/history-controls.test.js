@@ -752,3 +752,33 @@ test('the project top bar wires undo and redo without reloading the page', () =>
   assert.equal(/location\.assign/.test(applyBody), false);
   assert.match(js, /noteStudioHistory/);
 });
+
+test('a queued history step cannot run on a newly opened project', async () => {
+  const doc = fakeDocument();
+  historyButtons(doc);
+  const { host } = fakeHost();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let waiting = false;
+  const posts = [];
+  const controls = bindHistoryControls(doc, host, {
+    async beforeStep() { waiting = true; await gate; },
+    async fetchImpl(path, init) {
+      if (init?.method === 'POST') {
+        posts.push(path);
+        return jsonResponse({ ok: true, undoLabel: null, redoLabel: 'Edit', project: project([]) });
+      }
+      return jsonResponse({ ok: true, undoLabel: 'Edit', redoLabel: null });
+    },
+  });
+  await controls.load('first');
+  const undo = controls.request('undo');
+  for (let i = 0; i < 5 && !waiting; i += 1) await Promise.resolve();
+  assert.equal(waiting, true);
+  controls.clear();
+  await controls.load('second');
+  release();
+  const result = await undo;
+  assert.equal(result.ok, false);
+  assert.deepEqual(posts, []);
+});

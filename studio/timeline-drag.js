@@ -11,7 +11,8 @@ import { formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from '.
 export function dragValue(target, raw, scale, context, alt) {
   let value = Math.round(raw / TICKS_PER_FRAME) * TICKS_PER_FRAME;
   if (!alt && scale > 0) {
-    const position = raw + target.offset;
+    const offset = target.kind === 'layer-duration' ? target.offset : 0;
+    const position = raw + offset;
     const points = [context.frame * TICKS_PER_FRAME, ...context.scenes.flatMap((s) => [s.cueTicks, s.cueTicks + (s.durationTicks ?? 0)]),
       ...context.words.map((w) => w.startTicks)];
     let distance = 8;
@@ -19,7 +20,7 @@ export function dragValue(target, raw, scale, context, alt) {
       const px = Math.abs(point - position) / TICKS_PER_SECOND * scale;
       if (px < distance) {
         distance = px;
-        value = Math.round((point - target.offset) / TICKS_PER_FRAME) * TICKS_PER_FRAME;
+        value = Math.round((point - offset) / TICKS_PER_FRAME) * TICKS_PER_FRAME;
       }
     }
   }
@@ -153,7 +154,7 @@ export function bindTimelineDrag(root, context, scale, commit) {
     handle.type = 'button';
     handle.className = 'timeline-drag-handle ' + (target.kind === 'layer-duration' ? 'timeline-layer-edge' : 'timeline-scene-edge');
     handle.id = 'timeline-drag-' + target.kind + '-' + (target.layerId ?? target.sceneId);
-    const at = target.value + target.offset;
+    const at = target.value + (target.kind === 'layer-duration' ? target.offset : 0);
     const width = track.getBoundingClientRect().width;
     const x = at / TICKS_PER_SECOND * scale;
     handle.style.left = Math.max(0, Math.min(width - 10, x - 5)) + 'px';

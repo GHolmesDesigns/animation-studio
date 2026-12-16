@@ -73,14 +73,14 @@ export function timelineDragTargets(project) {
     if (!next) {
       targets.push({ kind: 'scene-end', sceneId: entry.scene.id, value: end,
         min: entry.cueTicks + drawingEnd(entry), max: null,
-        offset: entry.cueTicks + drawingEnd(entry), minName: drawingName(entry), maxName: '' });
+        offset: entry.cueTicks + strokeEnd(entry), minName: drawingName(entry), maxName: '' });
     }
     const mins = layerMinimums(entry);
     for (const layer of entry.scene.layers) {
       const cue = entry.objectCues.find((c) => c.layerId === layer.id);
       const mode = cue?.reveal?.mode ?? 'draw';
-      const localStart = cue?.visibleFromTicks ?? cue?.cueTicks ?? 0;
       const pathIds = new Set(entry.scene.paths.filter((p) => p.layerId === layer.id).map((p) => p.id));
+      const localStart = cue?.visibleFromTicks ?? (mode === 'draw' && pathIds.size === 0 ? 0 : cue?.cueTicks ?? 0);
       const strokes = entry.timing.strokes.filter((s) => pathIds.has(s.pathId));
       const strokeEnd = strokes.reduce((max, s) => Math.max(max, s.endTicks), localStart);
       const revealEnd = mode === 'draw' ? strokeEnd : mode === 'pop' ? localStart

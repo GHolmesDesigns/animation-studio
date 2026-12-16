@@ -44,7 +44,8 @@ export function buildTimelineModel(view, selectedSceneId) {
   const rank = new Map(order.map((id, index) => [id, index]));
   const cueLayers = selected ? objectRowsForScene(selected).map((layer) => {
     const cue = selected.objectCues.find((entry) => entry.layerId === layer.layerId);
-    const startTicks = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : layer.cueTicks;
+    const pathlessDraw = cue?.reveal === 'draw' && selected.layers.find((entry) => entry.id === layer.layerId)?.hasPaths === false;
+    const startTicks = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : pathlessDraw ? 0 : layer.cueTicks;
     const endTicks = typeof cue?.drawEndTicks === 'number' ? cue.drawEndTicks
       : startTicks + (layer.drawDurationTicks ?? 0);
     const start = selected.cueFrames + startTicks / TICKS_PER_FRAME;

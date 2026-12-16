@@ -12,6 +12,7 @@ import { timelineDragTargets } from '../src/project/timeline-drag.js';
 import { hashStudioProjectState } from '../src/studio/history.js';
 import { writeSyntheticHand } from '../src/scene/testing/hand-fixture.js';
 import { dragLabel } from '../studio/timeline-drag.js';
+import { formatMoment } from '../studio/time.js';
 
 const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 assert.ok(existsSync(chrome), 'Set CHROME_PATH to Chrome.');
@@ -49,6 +50,7 @@ try {
     assert.equal(session.setSceneHold(entry.scene.id, 12000 - entry.timing.durationTicks).ok, true);
   }
   assert.equal(session.save(folder).ok, true);
+  assert.equal(session.save(join(projects, 'fresh')).ok, true);
   const handDir = join(temp, 'hand');
   mkdirSync(handDir);
   const hand = writeSyntheticHand(handDir);
@@ -72,8 +74,16 @@ try {
   await new Promise((ok, fail) => { socket.onopen = ok; socket.onerror = fail; });
   let id = 0;
   const pending = new Map();
+  let delayDragResponses = false;
+  let pausedResponses = 0;
   socket.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
+    if (msg.method === 'Fetch.requestPaused') {
+      pausedResponses += 1;
+      const requestId = msg.params.requestId;
+      setTimeout(() => { void cdp('Fetch.continueResponse', { requestId }); }, delayDragResponses ? 900 : 0);
+      return;
+    }
     if (!msg.id) return;
     const p = pending.get(msg.id);
     if (!p) return;
@@ -173,11 +183,51 @@ try {
     assert.equal(getTarget(kind, sceneId, layerId).target.value, value + 20, kind + ' keyboard frame');
     await delay(250);
   }
-  const beforeKey = getTarget('layer-start', 'scn_002', 'lyr_a').target.value - 20;
+  const boundary = getTarget('scene-boundary', 'scn_002').target.value;
+  const historyUrl = base + '/api/projects/cut/history';
+  const historyBefore = await (await fetch(historyUrl)).json();
+  delayDragResponses = true;
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/timing/timeline-drag', requestStage: 'Response' }] });
+  await evaluate("document.querySelector('#timeline-drag-scene-boundary-scn_002').focus()");
+  await key('ArrowRight', 'ArrowRight');
+  await until(() => pausedResponses === 1, 'delayed drag response');
+  await key('ArrowRight', 'ArrowRight');
+  await key('z', 'KeyZ', 2);
+  await until(async () => {
+    const history = await (await fetch(historyUrl)).json();
+    return history.redoCount === 1 && history.undoCount === historyBefore.undoCount + 1
+      && getTarget('scene-boundary', 'scn_002').target.value === boundary + 20;
+  }, 'queued edits followed by Undo');
+  await delay(1100);
+  const aria = await evaluate("document.querySelector('#timeline-drag-scene-boundary-scn_002').getAttribute('aria-label')");
+  assert.ok(aria.includes(formatMoment(boundary + 20)), 'Undo must not be overwritten by a delayed response: ' + aria);
+  assert.equal(getTarget('scene-boundary', 'scn_002').target.value, boundary + 20);
+  await cdp('Fetch.disable');
+  delayDragResponses = false;
+  console.log('Rapid keys and Undo remain ordered with delayed drag responses.');
+  const savedLayerStart = getTarget('layer-start', 'scn_002', 'lyr_a').target.value;
   await cdp('Page.navigate', { url: base + '/projects/cut?mode=animate' });
   await until(() => evaluate("!!document.querySelector('#timeline-drag-scene-boundary-scn_002')"), 'reloaded timeline');
-  assert.equal(getTarget('layer-start', 'scn_002', 'lyr_a').target.value, beforeKey + 20);
-  console.log('Escape, return-to-start, keyboard and reload verified on synthetic project.');
+  assert.equal(getTarget('layer-start', 'scn_002', 'lyr_a').target.value, savedLayerStart);
+  await cdp('Page.navigate', { url: base + '/projects/fresh?mode=animate' });
+  await until(() => evaluate("!!document.querySelector('#timeline-drag-scene-boundary-scn_002')"), 'fresh timeline');
+  const priorPaused = pausedResponses;
+  delayDragResponses = true;
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: '*/timing/timeline-drag', requestStage: 'Response' }] });
+  await evaluate("document.querySelector('#timeline-drag-scene-boundary-scn_002').focus()");
+  await key('ArrowRight', 'ArrowRight');
+  await until(() => pausedResponses > priorPaused, 'first delayed edit');
+  await key('z', 'KeyZ', 2);
+  await until(async () => {
+    const history = await (await fetch(base + '/api/projects/fresh/history')).json();
+    const opened = loadProject(join(projects, 'fresh'));
+    return history.undoCount === 0 && history.redoCount === 1 && opened.ok && opened.project.scenes[1].cueTicks === 12000;
+  }, 'Undo of the first pending edit');
+  await delay(1000);
+  const firstUndo = await evaluate("document.querySelector('#timeline-drag-scene-boundary-scn_002').getAttribute('aria-label')");
+  assert.ok(firstUndo.includes(formatMoment(12000)), 'First Undo must show the restored time');
+  await cdp('Fetch.disable');
+  console.log('Escape, return-to-start, keyboard, first Undo and reload verified on synthetic projects.');
 } finally {
   socket?.close();
   stop(browser);

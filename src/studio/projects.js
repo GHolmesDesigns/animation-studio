@@ -102,6 +102,7 @@ export function studioProjectSummary(project, folderId) {
       const layerNames = new Map(sceneLayers.map((layer) => [layer.id, layer.name]));
       const sceneCanvas = entry?.scene.canvas ?? { width: 0, height: 0 };
       const pathLayers = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
+      const layersWithPaths = new Set(pathLayers.values());
       const drawEnds = new Map();
       for (const stroke of entry?.timing.strokes ?? []) {
         const layer = pathLayers.get(stroke.pathId);
@@ -168,7 +169,7 @@ export function studioProjectSummary(project, folderId) {
           visibleFromTicks: cue.visibleFromTicks ?? null,
           drawEndTicks: cue.reveal?.mode === 'pop' ? cue.cueTicks : cue.reveal && cue.reveal.mode !== 'draw'
             ? cue.cueTicks + cue.reveal.durationTicks
-            : (drawEnds.get(cue.layerId) ?? cue.visibleFromTicks ?? cue.cueTicks),
+            : (drawEnds.get(cue.layerId) ?? cue.visibleFromTicks ?? (layersWithPaths.has(cue.layerId) ? cue.cueTicks : 0)),
           reveal: cue.reveal?.mode ?? 'draw',
           anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
           ...(cue.anchor != null && cue.anchorPicked === true ? { anchorPicked: true } : {}),
