@@ -26,7 +26,7 @@ export function layoutVoiceWords(words, scenes, mode, scale, width, measure) {
   let right = -4;
   for (const label of labels) {
     const x = label.ticks / TICKS_PER_SECOND * scale;
-    const labelWidth = Math.ceil(measure(label.text)) + 8;
+    const labelWidth = Math.ceil(measure(label.text)) + 13;
     if (x < right + 4 || x + labelWidth > width) continue;
     result.push({ ...label, x, width: labelWidth });
     right = x + labelWidth;
@@ -203,7 +203,7 @@ export function renderAudioTrack(doc, track, kind, options) {
       } else {
         const canvas = doc.createElement('canvas');
         const context = canvas.getContext('2d');
-        if (context) context.font = '12px Arial';
+        if (context) context.font = '700 12px Arial';
         const labels = layoutVoiceWords(words, view.scenes, mode, scale, width,
           (text) => context?.measureText(text).width ?? text.length * 7);
         for (const label of labels) {

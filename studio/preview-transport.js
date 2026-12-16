@@ -5,6 +5,14 @@ const FPS = 30;
 /** @typedef {{ element: HTMLMediaElement, src: string, duration: number, loop?: boolean }} PreviewTrack */
 /** @typedef {{ voice?: PreviewTrack, music?: PreviewTrack }} PreviewTracks */
 
+/** Give each saved sound its own media source when content is replaced.
+ * @param {string} base @param {'narration' | 'music'} track @param {string} sha256 @param {string} origin */
+export function previewAudioUrl(base, track, sha256, origin) {
+  const url = new URL(base + '/' + track + '/audio', origin);
+  url.searchParams.set('sha256', sha256);
+  return url.href;
+}
+
 export class PreviewAudioClock {
   #now;
   #status;

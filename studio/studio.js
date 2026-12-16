@@ -91,7 +91,7 @@ import {
   showHomeNotice,
 } from './workspace-home.js';
 import { applyFrameAspect } from './frame-size.js';
-import { isPlaybackShortcut, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
+import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
 import { formatExportProgress, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
@@ -516,11 +516,11 @@ function previewTracks() {
   const base = `/api/projects/${encodeURIComponent(currentProjectId)}`;
   return {
     voice: project.narration?.status === 'present' ? {
-      element: previewVoiceAudio, src: new URL(`${base}/narration/audio`, location.href).href,
+      element: previewVoiceAudio, src: previewAudioUrl(base, 'narration', project.narration.sha256 ?? '', location.href),
       duration: (voiceClip?.durationTicks ?? project.narration.durationTicks) / 600,
     } : undefined,
     music: project.music?.status === 'present' ? {
-      element: previewMusicAudio, src: new URL(`${base}/music/audio`, location.href).href,
+      element: previewMusicAudio, src: previewAudioUrl(base, 'music', project.music.sha256, location.href),
       duration: (musicClip?.durationTicks ?? project.music.durationTicks) / 600, loop: true,
     } : undefined,
   };

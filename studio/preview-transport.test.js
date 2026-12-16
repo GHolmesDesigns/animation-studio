@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isPlaybackShortcut, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback,
+  isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback,
 } from './preview-transport.js';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -224,4 +224,15 @@ test('a fresh audio source waits for metadata and its seek before playing a link
   assert.equal(voice.plays, 1);
   assert.equal(clock.read(), 0.7);
   clock.stop();
+});
+
+
+test('replacing either saved sound changes its preview source without changing the project path', () => {
+  for (const track of ['narration', 'music']) {
+    const source = (hash) => previewAudioUrl('/api/projects/cut', track, hash, 'http://localhost:3847/studio');
+    assert.equal(new URL(source('old')).pathname, '/api/projects/cut/' + track + '/audio');
+    assert.equal(new URL(source('new')).searchParams.get('sha256'), 'new');
+    assert.notEqual(source('old'), source('new'));
+    assert.equal(source('new'), source('new'));
+  }
 });

@@ -76,7 +76,7 @@ try {
         words: [
           { text: 'First', startSeconds: 0, endSeconds: 0.12 },
           { text: 'scene', startSeconds: 0.15, endSeconds: 0.28 },
-          { text: 'detail', startSeconds: 0.7, endSeconds: 0.9 },
+          { text: 'illustration', startSeconds: 0.7, endSeconds: 0.9 },
           { text: 'Next', startSeconds: 6, endSeconds: 6.2 },
           { text: 'scene', startSeconds: 6.4, endSeconds: 6.6 },
         ],
@@ -160,7 +160,14 @@ try {
   noOverlap(await evaluate(overlap));
   await evaluate("document.querySelector('#timeline-layer-lyr_desk').click()");
   await until(() => evaluate("!!document.querySelector('.timeline-voice-linked')"), 'linked word highlight');
-  await evaluate("Array.from(document.querySelectorAll('.timeline-voice-word')).find(b=>b.textContent==='detail').click()");
+  const wordWidthsFit = "Array.from(document.querySelectorAll('.timeline-voice-word')).every(b=>b.scrollWidth <= b.clientWidth)";
+  assert.equal(await evaluate(wordWidthsFit), true, 'Selected words must remain fully readable at scene zoom');
+  await evaluate("document.querySelector('#timeline-whole').click()");
+  assert.equal(await evaluate(wordWidthsFit), true, 'Words must remain fully readable at whole-video zoom');
+  noOverlap(await evaluate(overlap));
+  await evaluate("document.querySelector('#timeline-scene-zoom').click()");
+  assert.equal(await evaluate(wordWidthsFit), true, 'The linked word must remain readable after changing zoom');
+  await evaluate("Array.from(document.querySelectorAll('.timeline-voice-word')).find(b=>b.textContent==='illustration').click()");
   assert.equal(await evaluate("Number(document.querySelector('#scrub').value)"), 21);
   await evaluate("document.querySelector('#btn-play').click()");
   for (let sample = 0; sample < 4; sample += 1) {
@@ -179,17 +186,37 @@ try {
   assert.equal(await evaluate("!!document.querySelector('.timeline-words-load') && !!document.querySelector('.timeline-audio-add')"), true);
   assert.deepEqual(writes, []);
   assert.equal(fingerprint(projects), before, 'Opening, zooming, selecting and playing must not write');
+  await evaluate("document.querySelector('#btn-play').click()");
+  await until(() => evaluate('window.audioElements[0].duration > 59 && !window.audioElements[0].paused'), 'original narration playback');
+  await evaluate("document.querySelector('#btn-play').click()");
   const doc = await cdp('DOM.getDocument');
   const file = await cdp('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#animate-narration-wav-input' });
   await cdp('DOM.setFileInputFiles', { nodeId: file.nodeId, files: [replacement] });
   await until(() => evaluate("document.querySelector('#animate-narration-status')?.textContent.includes('saved') || !!document.querySelector('.timeline-words-load') && document.querySelector('.timeline-audio-note')?.textContent.includes('No narration')"), 'replacement redraw');
   await until(() => evaluate("!!document.querySelector('.timeline-waveform')"), 'replacement waveform');
   assert.ok(writes.some((url) => url.endsWith('/narration')), 'Replacement should save without navigation');
+  await evaluate("document.querySelector('#btn-play').click()");
+  await until(() => evaluate('window.audioElements[0].duration === 2 && !window.audioElements[0].paused'), 'replacement narration playback');
+  await evaluate("document.querySelector('#btn-play').click()");
+  await navigate('full');
+  await until(() => evaluate("!!document.querySelector('.timeline-waveform')"), 'full project waveform');
+  await evaluate("document.querySelector('#btn-play').click()");
+  await until(() => evaluate('window.audioElements[1].duration === 5 && !window.audioElements[1].paused'), 'original music playback');
+  await evaluate("document.querySelector('#btn-play').click()");
+  const musicDoc = await cdp('DOM.getDocument');
+  const musicFile = await cdp('DOM.querySelector', { nodeId: musicDoc.root.nodeId, selector: '#animate-music-input' });
+  await cdp('DOM.setFileInputFiles', { nodeId: musicFile.nodeId, files: [replacement] });
+  await until(() => evaluate("document.querySelector('#animate-music-controls')?.textContent.includes('replacement.wav')"), 'replacement music save');
+  await evaluate("document.querySelector('#btn-play').click()");
+  await until(() => evaluate('window.audioElements[1].duration === 2 && !window.audioElements[1].paused'), 'replacement music playback');
+  await evaluate("document.querySelector('#btn-play').click()");
+
   console.log('60-second WAV first waveform appeared ' + rowMs.toFixed(1) + ' ms after navigation began.');
   console.log('Word placement, zoom, linked word, playback clock, empty rows, repeats, fade, unchanged viewing and replacement passed.');
 } finally {
   socket?.close();
   stop(browser);
+  await delay(1000);
   if (studio) await studio.close();
   rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
 }
