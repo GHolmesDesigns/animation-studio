@@ -1,0 +1,337 @@
+// @ts-check
+import { narrationWordRows } from './object-timing.js';
+import { formatLength, formatMoment, parseTime } from './time.js';
+
+export const MAX_SCENE_PHRASE_LENGTH = 200;
+
+/** @typedef {'scene-cue' | 'scene-hold' | 'phrase' | 'layer-cue' | 'layer-duration' | 'layer-anchor'} PanelField */
+/** @typedef {{ field: PanelField, sceneId: string, layerId?: string, raw: string }} PanelEdit */
+/** @typedef {{ sceneId: string | null, layerId: string | null }} PanelSelection */
+/** @typedef {{ ok: boolean, value?: string, message?: string }} PanelResult */
+/** @typedef {{ onSelectScene: (id: string) => void, onSelectLayer: (id: string) => void, onSave: (edit: PanelEdit) => Promise<PanelResult>, onPhraseChange?: () => void }} PanelHandlers */
+
+/** @param {PanelEdit} edit */
+export function panelFieldKey(edit) {
+  return [edit.field, edit.sceneId, edit.layerId ?? ''].join(':');
+}
+
+/** @param {import('./scene-timing.js').SceneTimingRow} scene @param {string | undefined} layerId */
+export function isPathlessDrawLayer(scene, layerId) {
+  const layer = scene.layers.find((row) => row.id === layerId);
+  const cue = scene.objectCues.find((row) => row.layerId === layerId);
+  return layer?.hasPaths === false && (cue?.reveal ?? 'draw') === 'draw';
+}
+
+/** @param {import('./scene-timing.js').SceneTimingRow} scene @param {string | undefined} layerId */
+export function panelLayerStart(scene, layerId) {
+  const cue = scene.objectCues.find((row) => row.layerId === layerId);
+  return isPathlessDrawLayer(scene, layerId) ? (cue?.visibleFromTicks ?? 0) : (cue?.cueTicks ?? 0);
+}
+
+/** @param {import('./scene-timing.js').SceneTimingView} view @param {PanelEdit} edit */
+export function panelFieldValue(view, edit) {
+  const scene = view.scenes.find((row) => row.id === edit.sceneId);
+  if (!scene) return '';
+  if (edit.field === 'scene-cue') return formatMoment(scene.cueTicks);
+  if (edit.field === 'scene-hold') return formatLength(scene.holdTicks);
+  if (edit.field === 'phrase') return scene.phrase ?? '';
+  const cue = scene.objectCues.find((row) => row.layerId === edit.layerId);
+  if (edit.field === 'layer-cue') return formatMoment(scene.cueTicks + panelLayerStart(scene, edit.layerId));
+  if (edit.field === 'layer-duration') return typeof cue?.drawDurationTicks === 'number' ? formatLength(cue.drawDurationTicks) : '';
+  return Number.isInteger(cue?.anchor?.wordIndex) ? String(cue.anchor.wordIndex) : '';
+}
+
+/**
+ * The editor and playhead use project time. The project stores a layer cue
+ * relative to its scene, on a whole frame.
+ * @param {string} raw @param {number} sceneTicks @param {number} originalCueTicks
+ * @returns {{ ok: true, raw: string } | { ok: false, message: string }}
+ */
+export function layerCueToSceneTime(raw, sceneTicks, originalCueTicks) {
+  const parsed = parseTime(raw, { originalTicks: sceneTicks + originalCueTicks });
+  if (!parsed.ok) return parsed;
+  if (parsed.ticks === null || parsed.ticks < sceneTicks) {
+    return { ok: false, message: 'The layer cannot start before its scene.' };
+  }
+  return { ok: true, raw: formatMoment(parsed.ticks - sceneTicks) };
+}
+
+/** @param {import('./scene-timing.js').SceneTimingRow} scene */
+export function panelLayers(scene) {
+  const rank = new Map(scene.drawingOrder.map((id, index) => [id, index]));
+  return [...scene.layers].sort((a, b) =>
+    (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+    || a.stackIndex - b.stackIndex);
+}
+
+/**
+ * Keep drafts across selection changes and asynchronous saves. Rendering the
+ * panel never writes a project. A failed edit stays beside its explanation.
+ * @param {Document} doc @param {HTMLElement} root @param {PanelHandlers} handlers
+ */
+export function createSelectedItemPanel(doc, root, handlers) {
+  /** @type {Map<string, { edit: PanelEdit, saved: string, value: string, error: string, pending: string | null }>} */
+  const drafts = new Map();
+  /** @type {PanelSelection} */
+  let selected = { sceneId: null, layerId: null };
+  /** @type {import('./scene-timing.js').SceneTimingView | null} */
+  let currentView = null;
+
+  /** @param {string} key */
+  function liveField(key) {
+    return [...root.querySelectorAll('input, select')].find((node) => node.getAttribute('data-panel-key') === key);
+  }
+  /** @param {string} key @param {{ error: string }} draft */
+  function showError(key, draft) {
+    const input = liveField(key);
+    if (!input) return;
+    const error = doc.getElementById(input.id + '-error');
+    if (error) error.textContent = draft.error;
+    if (draft.error) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  }
+
+  /** @param {PanelEdit} edit @param {{ saved: string, value: string, error: string, pending: string | null }} draft */
+  async function submit(edit, draft) {
+    const key = panelFieldKey(edit);
+    const raw = draft.value;
+    if (raw === draft.saved || raw === draft.pending) return;
+    draft.pending = raw;
+    draft.error = '';
+    showError(key, draft);
+    let result;
+    try {
+      result = await handlers.onSave({ ...edit, raw });
+    } catch (error) {
+      result = { ok: false, message: error instanceof Error ? error.message : 'The change could not be saved.' };
+    }
+    if (result.ok) {
+      const value = result.value ?? raw;
+      draft.saved = value;
+      if (draft.value === raw) {
+        draft.value = value;
+        const input = liveField(key);
+        if (input && 'value' in input) /** @type {HTMLInputElement} */ (input).value = value;
+      }
+      if (draft.pending === raw) draft.pending = null;
+      draft.error = '';
+    } else if (draft.pending === raw) {
+      draft.pending = null;
+      draft.error = result.message ?? 'The change could not be saved.';
+    }
+    showError(key, draft);
+  }
+
+  /**
+   * @param {HTMLElement} parent @param {string} labelText @param {PanelEdit} edit
+   * @param {{ options?: Array<{ value: string, label: string }>, hint?: string, placeholder?: string, readOnly?: boolean }} [spec]
+   */
+  function field(parent, labelText, edit, spec = {}) {
+    const key = panelFieldKey(edit);
+    const id = 'selected-' + key.replaceAll(':', '-');
+    let draft = drafts.get(key);
+    if (!draft) {
+      const value = currentView ? panelFieldValue(currentView, edit) : '';
+      draft = { edit, saved: value, value, error: '', pending: null };
+      drafts.set(key, draft);
+    }
+    const state = draft;
+    const wrap = doc.createElement('div');
+    wrap.className = 'selected-item-field';
+    const label = doc.createElement('label');
+    label.className = 'type-label';
+    label.htmlFor = id;
+    label.textContent = labelText;
+    const input = spec.options ? doc.createElement('select') : doc.createElement('input');
+    input.id = id;
+    input.setAttribute('data-panel-key', key);
+    input.setAttribute('autocomplete', 'off');
+    if (!spec.options) {
+      const textInput = /** @type {HTMLInputElement} */ (input);
+      textInput.type = 'text';
+      if (spec.placeholder) textInput.placeholder = spec.placeholder;
+      if (edit.field === 'phrase') textInput.maxLength = MAX_SCENE_PHRASE_LENGTH;
+      textInput.readOnly = spec.readOnly === true;
+    } else {
+      for (const item of spec.options ?? []) {
+        const option = doc.createElement('option');
+        option.value = item.value;
+        option.textContent = item.label;
+        input.append(option);
+      }
+    }
+    input.value = state.value;
+    const error = doc.createElement('p');
+    error.id = id + '-error';
+    error.className = 'selected-item-error type-body';
+    error.setAttribute('role', 'alert');
+    error.textContent = state.error;
+    if (state.error) input.setAttribute('aria-invalid', 'true');
+    const description = [error.id];
+    wrap.append(label, input);
+    if (spec.hint) {
+      const hint = doc.createElement('p');
+      hint.id = id + '-hint';
+      hint.className = 'type-caption';
+      hint.textContent = spec.hint;
+      wrap.append(hint);
+      description.unshift(hint.id);
+    }
+    input.setAttribute('aria-describedby', description.join(' '));
+    wrap.append(error);
+    parent.append(wrap);
+    const save = () => { void submit(edit, state); };
+    input.addEventListener('input', () => {
+      state.value = input.value;
+      if (edit.field === 'phrase') handlers.onPhraseChange?.();
+      if (state.error) { state.error = ''; showError(key, state); }
+    });
+    input.addEventListener('change', () => {
+      state.value = input.value;
+      if (spec.options) save();
+    });
+    input.addEventListener('blur', save);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !spec.options) {
+        event.preventDefault();
+        save();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        state.value = state.saved;
+        state.error = '';
+        input.value = state.saved;
+        showError(key, state);
+      }
+    });
+  }
+
+  /** @param {import('./scene-timing.js').SceneTimingView} view @param {PanelSelection} selection */
+  function render(view, selection) {
+    currentView = view;
+    selected = selection;
+    root.replaceChildren();
+    const scene = view.scenes.find((row) => row.id === selection.sceneId);
+    if (!scene) {
+      const empty = doc.createElement('p');
+      empty.textContent = 'This project has no scenes.';
+      root.append(empty);
+      return;
+    }
+    const title = doc.createElement('button');
+    title.type = 'button';
+    title.id = 'selected-scene-' + scene.id;
+    title.className = 'selected-scene-title control';
+    title.textContent = scene.name;
+    title.setAttribute('aria-pressed', String(!selection.layerId));
+    title.addEventListener('click', () => handlers.onSelectScene(scene.id));
+    root.append(title);
+    const facts = doc.createElement('dl');
+    facts.className = 'selected-scene-facts';
+    for (const [label, value] of [
+      ['Start', formatMoment(scene.cueTicks)],
+      ['End', formatMoment(scene.cueTicks + (scene.durationTicks ?? 0))],
+      ['Length', formatLength(scene.durationTicks ?? 0)],
+    ]) {
+      const term = doc.createElement('dt');
+      const detail = doc.createElement('dd');
+      term.textContent = label;
+      detail.textContent = value;
+      facts.append(term, detail);
+    }
+    root.append(facts);
+    const heading = doc.createElement('h3');
+    heading.className = 'type-heading';
+    heading.textContent = 'Layers in drawing order';
+    const list = doc.createElement('ul');
+    list.className = 'selected-layer-list';
+    root.append(heading, list);
+    for (const layer of panelLayers(scene)) {
+      const item = doc.createElement('li');
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.id = 'selected-layer-' + layer.id;
+      button.className = 'control selected-layer-button';
+      const start = scene.cueTicks + panelLayerStart(scene, layer.id);
+      button.textContent = layer.name + ' · ' + formatMoment(start);
+      button.setAttribute('aria-pressed', String(selection.layerId === layer.id));
+      button.addEventListener('click', () => handlers.onSelectLayer(layer.id));
+      item.append(button);
+      list.append(item);
+    }
+    const layer = scene.layers.find((row) => row.id === selection.layerId);
+    const fields = doc.createElement('div');
+    fields.className = 'selected-item-fields';
+    root.append(fields);
+    if (layer) {
+      const name = doc.createElement('h3');
+      name.className = 'type-heading';
+      name.textContent = layer.name;
+      fields.append(name);
+      const cue = scene.objectCues.find((row) => row.layerId === layer.id);
+      const normal = typeof cue?.normalDrawDurationTicks === 'number' ? cue.normalDrawDurationTicks : 0;
+      const edit = (/** @type {PanelField} */ field) => ({ field, sceneId: scene.id, layerId: layer.id, raw: '' });
+      field(fields, 'Starts at', edit('layer-cue'));
+      field(fields, 'Drawing time', edit('layer-duration'), {
+        readOnly: isPathlessDrawLayer(scene, layer.id),
+        hint: isPathlessDrawLayer(scene, layer.id) ? 'This layer has no drawing strokes.' : normal > 0 ? 'Normal pen speed takes ' + formatLength(normal) + '.' : 'Leave blank for normal pen speed.',
+        placeholder: isPathlessDrawLayer(scene, layer.id) ? '' : normal > 0 ? formatLength(normal) : 'Normal pen speed',
+      });
+      const words = narrationWordRows(view);
+      field(fields, 'Starts on word', edit('layer-anchor'), {
+        options: [{ value: '', label: 'None' }, ...words.map((word) => ({ value: String(word.index), label: word.index + ' · ' + word.text }))],
+        hint: words.length ? 'The word start takes effect when you match to narration.' : 'This project has no narration words.',
+      });
+    } else {
+      const edit = (/** @type {PanelField} */ field) => ({ field, sceneId: scene.id, raw: '' });
+      field(fields, 'Starts at', edit('scene-cue'));
+      field(fields, 'Pause at the end', edit('scene-hold'));
+      field(fields, 'Opening words', edit('phrase'), {
+        hint: view.scenes.at(-1)?.id === scene.id ? 'Leave blank for a closing scene without words.' : 'Used when matching to narration.',
+      });
+    }
+  }
+  /** @param {import('./scene-timing.js').SceneTimingView} view */
+  function phrases(view) {
+    return view.scenes.map((scene, index) => {
+      const key = panelFieldKey({ field: 'phrase', sceneId: scene.id, raw: '' });
+      const value = drafts.get(key)?.value ?? scene.phrase ?? '';
+      return { sceneId: scene.id, phrase: index === view.scenes.length - 1 && value.trim() === '' ? null : value };
+    });
+  }
+  function reset() {
+    drafts.clear();
+    selected = { sceneId: null, layerId: null };
+    currentView = null;
+    root.replaceChildren();
+  }
+  /** Update display-only facts without replacing a focused field. @param {import('./scene-timing.js').SceneTimingView} view */
+  function refresh(view) {
+    currentView = view;
+    for (const [key, draft] of drafts) {
+      if (draft.pending !== null) continue;
+      const clean = draft.value === draft.saved && !draft.error;
+      const saved = panelFieldValue(view, draft.edit);
+      draft.saved = saved;
+      if (clean) {
+        draft.value = saved;
+        const input = liveField(key);
+        if (input && 'value' in input) /** @type {HTMLInputElement} */ (input).value = saved;
+      }
+    }
+    const scene = view.scenes.find((row) => row.id === selected.sceneId);
+    if (!scene) return;
+    const facts = root.querySelector('.selected-scene-facts');
+    const values = [formatMoment(scene.cueTicks), formatMoment(scene.cueTicks + (scene.durationTicks ?? 0)), formatLength(scene.durationTicks ?? 0)];
+    facts?.querySelectorAll('dd').forEach((node, index) => { node.textContent = values[index]; });
+    for (const layer of scene.layers) {
+      const button = doc.getElementById('selected-layer-' + layer.id);
+      if (button) button.textContent = layer.name + ' · ' + formatMoment(scene.cueTicks + panelLayerStart(scene, layer.id));
+    }
+  }
+  return { render, reset, refresh, phrases };
+}
+
+/** @param {number} started @param {number} current */
+export function shouldSelectDraggedScene(started, current) {
+  return started === current;
+}

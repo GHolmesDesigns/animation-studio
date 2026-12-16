@@ -8,7 +8,7 @@ import { sceneTimingView, TICKS_PER_FRAME } from './scene-timing.js';
 import { formatLength, formatMoment, parseTime } from './time.js';
 
 /**
- * @typedef {'cue' | 'duration' | 'anchor'} ObjectTimingField
+ * @typedef {'cue' | 'visible' | 'duration' | 'anchor'} ObjectTimingField
  * @typedef {{
  *   index: number,
  *   text: string,
@@ -149,6 +149,14 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
     }
     action = 'object-cue';
     body = { sceneId, layerId, cueTicks: parsed.ticks };
+  } else if (field === 'visible') {
+    const parsed = parseTime(raw, { originalTicks: object?.visibleFromTicks ?? 0 });
+    if (!parsed.ok) return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
+    if (parsed.ticks === (object?.visibleFromTicks ?? 0)) {
+      return { ok: /** @type {const} */ (true), posted: false, message: '', view };
+    }
+    action = 'object-visible-from';
+    body = { sceneId, layerId, visibleFromTicks: parsed.ticks };
   } else if (field === 'duration') {
     const parsed = parseOptionalTime(raw, object?.drawDurationTicks);
     if (!parsed.ok) {
@@ -227,7 +235,7 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
  * @param {boolean} cleared
  */
 export function objectTimingSavedMessage(field, name, cleared) {
-  const label = field === 'cue' ? 'start' : field === 'duration' ? 'drawing time' : 'word start';
+  const label = field === 'cue' || field === 'visible' ? 'start' : field === 'duration' ? 'drawing time' : 'word start';
   const base = `${cleared ? 'Cleared' : 'Saved'} the ${label} for ${name}.`;
   if (field !== 'anchor') return base;
   return cleared
@@ -524,7 +532,7 @@ export function renderObjectTiming(document, root, view, selectedSceneId, handle
  * @param {string} layerId
  */
 function fieldElementId(field, sceneId, layerId) {
-  if (field === 'cue') return `object-cue-${sceneId}-${layerId}`;
+  if (field === 'cue' || field === 'visible') return `object-cue-${sceneId}-${layerId}`;
   if (field === 'duration') return `object-duration-${sceneId}-${layerId}`;
   return `object-anchor-${sceneId}-${layerId}`;
 }

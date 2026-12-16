@@ -2,25 +2,16 @@
 import { bindEditorLayout, createProjectFetch, saveStateText } from './editor-layout.js';
 import { renderSceneSequenceNotice, postScenePlacement } from './scene-sequence.js';
 import {
-  clearSceneTimingError,
   cuePreviewFrame,
-  focusSceneTimingField,
   projectMetaRows,
-  renderSceneTimingList,
   sceneIsCovered,
   saveSceneTiming,
   sceneTimingView,
   scrubMaxFrame,
-  showSceneTimingError,
+  timingErrorMessage,
 } from './scene-timing.js';
-import {
-  clearObjectTimingError,
-  focusObjectTimingField,
-  renderObjectTiming,
-  saveObjectTiming,
-  objectTimingSavedMessage,
-  showObjectTimingError,
-} from './object-timing.js';
+import { saveObjectTiming } from './object-timing.js';
+import { createSelectedItemPanel, isPathlessDrawLayer, layerCueToSceneTime, MAX_SCENE_PHRASE_LENGTH, panelFieldValue, panelLayerStart, shouldSelectDraggedScene } from './selected-item-panel.js';
 import {
   renderTimeline,
   setTimelinePlayhead,
@@ -28,6 +19,8 @@ import {
   resetTimeline,
 } from './timeline.js';
 import { createTimelineDragQueue } from './timeline-drag-queue.js';
+import { createPanelSaveQueue } from './panel-save-queue.js';
+import { createTimingWriteBarrier } from './timing-write-barrier.js';
 import {
   applyEditorMode,
   EDITOR_MODES,
@@ -116,7 +109,6 @@ import {
 import { deleteAnimateMusic, postAnimateMusic, postAnimateMusicLevel, renderAnimateMusic } from './animate-music.js';
 import {
   postAnimateTimeToNarration,
-  readScenePhrasesFromDom,
   renderAnimateTimeToNarration,
   renderAnimateTimeToNarrationResult,
   setAnimateTimeToNarrationStatus,
@@ -176,6 +168,11 @@ let currentHand = null;
 /** @type {string | null} */
 let selectedObjectSceneId = null;
 /** @type {string | null} */
+let selectedAnimateLayerId = null;
+let animateSelectionRevision = 0;
+/** Panel and drag edits share the same project write boundary. */
+const panelSaveQueue = createPanelSaveQueue(() => timelineDragQueue.settled());
+/** @type {string | null} */
 let selectedComposeSceneId = null;
 /** @type {string | null} */
 let selectedComposeLayerId = null;
@@ -194,9 +191,13 @@ const timelineDragQueue = createTimelineDragQueue({
     return { projectId: currentProjectId, generation: timingGeneration, targets: currentTimingView.timelineDrag ?? [] };
   },
   busy: () => timingSaveInFlight,
-  blocked: () => historyStepPending,
+  blocked: () => historyStepPending || panelSaveQueue.pending() || timingWriteBarrier.isActive(timingGeneration),
   status: (message) => setTimelineStatus(message),
   save: saveTimelineDrag,
+});
+const timingWriteBarrier = createTimingWriteBarrier({
+  panel: () => panelSaveQueue.settled(),
+  drag: () => timelineDragQueue.settled(),
 });
 /** @type {boolean} */
 let composeLayerSaveInFlight = false;
@@ -245,7 +246,15 @@ const projectName = document.getElementById('project-name');
 const projectMeta = document.getElementById('project-meta');
 const projectError = document.getElementById('project-error');
 const sceneTimingStatus = document.getElementById('scene-timing-status');
-const sceneList = document.getElementById('scene-list');
+const selectedItemRoot = document.getElementById('selected-item-panel');
+selectedItemRoot?.addEventListener('focusin', () => { animateSelectionRevision += 1; });
+selectedItemRoot?.addEventListener('input', () => { animateSelectionRevision += 1; });
+const selectedPanel = selectedItemRoot ? createSelectedItemPanel(document, selectedItemRoot, {
+  onSelectScene: (id) => { chooseAnimateScene(id); document.getElementById('selected-scene-' + id)?.focus(); },
+  onSelectLayer: (id) => { chooseAnimateLayer(id); document.getElementById('selected-layer-' + id)?.focus(); },
+  onSave: queueSelectedItemSave,
+  onPhraseChange: () => renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView),
+}) : null;
 const composeSceneList = document.getElementById('compose-scene-list');
 const composeSceneEmpty = document.getElementById('compose-scene-empty');
 const composeSceneStatus = document.getElementById('compose-scene-status');
@@ -285,8 +294,7 @@ const composeUploadsSession = document.getElementById('compose-uploads-session')
 const composeUploadsGroupList = document.getElementById('compose-uploads-group-list');
 const composeUploadsStatus = document.getElementById('compose-uploads-status');
 const composeFacts = document.getElementById('compose-facts');
-const objectTimingStatus = document.getElementById('object-timing-status');
-const objectTiming = document.getElementById('object-timing');
+
 const timelineStatus = document.getElementById('timeline-status');
 const timelineRoot = document.getElementById('timeline');
 const animateNarrationStatus = document.getElementById('animate-narration-status');
@@ -678,11 +686,6 @@ async function onPlaceScenes(fromTimeline = false) {
   noteStudioHistory();
 }
 
-function setObjectTimingStatus(text) {
-  if (!objectTimingStatus) return;
-  objectTimingStatus.textContent = text;
-}
-
 function setTimelineStatus(text) {
   if (!timelineStatus) return;
   timelineStatus.textContent = text;
@@ -692,49 +695,24 @@ function clearSceneTiming() {
   setScenePreview(null);
   currentTimingView = null;
   selectedObjectSceneId = null;
-  if (sceneList) sceneList.replaceChildren();
-  if (objectTiming) objectTiming.replaceChildren();
+  selectedAnimateLayerId = null;
+  selectedPanel?.reset();
   if (timelineRoot) resetTimeline(timelineRoot);
   setSceneTimingStatus('');
-  setObjectTimingStatus('');
   setTimelineStatus('');
 }
 
-/**
- * @param {import('./scene-timing.js').SceneTimingView} view
- * @param {string | null} sceneId
- */
-function renderObjects(view, sceneId) {
-  if (!objectTiming) return;
-  const known = view.scenes.some((scene) => scene.id === sceneId) ? sceneId : (view.scenes[0]?.id ?? null);
-  selectedObjectSceneId = known;
-  for (const scene of view.scenes) {
-    const item = document.getElementById('scene-timing-item-' + scene.id);
-    if (scene.id === known) item?.setAttribute('aria-current', 'true');
-    else item?.removeAttribute('aria-current');
-  }
-  renderObjectTiming(document, objectTiming, view, known, {
-    onSelectScene: (nextSceneId) => {
-      chooseAnimateScene(nextSceneId);
-      setObjectTimingStatus('');
-      const select = document.getElementById('object-scene');
-      if (select && typeof select.focus === 'function') select.focus();
-    },
-    onSave: (detail) => {
-      void onSaveObjectTiming(detail);
-    },
-  });
+/** @param {import('./scene-timing.js').SceneTimingView} view */
+function renderSelectedPanel(view) {
+  const scene = view.scenes.find((row) => row.id === selectedObjectSceneId) ?? view.scenes[0];
+  selectedObjectSceneId = scene?.id ?? null;
+  if (!scene?.layers.some((layer) => layer.id === selectedAnimateLayerId)) selectedAnimateLayerId = null;
+  selectedPanel?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
 }
 
 /**
  * @param {ReturnType<typeof sceneTimingView>} view
- * @param {{
- *   focusSceneId?: string,
- *   focusField?: 'cue' | 'hold',
- *   selectedSceneId?: string,
- *   focusLayerId?: string,
- *   focusObjectField?: import('./object-timing.js').ObjectTimingField,
- * }} [options]
+ * @param {{ preservePanel?: boolean }} [options]
  */
 function applyTimingView(view, options = {}) {
   currentTimingView = view;
@@ -755,54 +733,26 @@ function applyTimingView(view, options = {}) {
   if (timelineNotice) renderSceneSequenceNotice(document, timelineNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(true); });
   const sequenceNotice = document.getElementById('scene-sequence-notice');
   if (sequenceNotice) renderSceneSequenceNotice(document, sequenceNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(); });
-  if (sceneList) {
-    renderSceneTimingList(document, sceneList, view, {
-      onSave: (detail) => {
-        void onSaveSceneTiming(detail);
-      },
-      onJump: (detail) => { chooseAnimateScene(detail.sceneId); },
-      onPhraseChange: () => {
-        renderTimeToNarrationControls(currentProjectSummary ?? view);
-      },
-    });
-  }
-  if (options.selectedSceneId) selectedObjectSceneId = options.selectedSceneId;
-  renderObjects(view, selectedObjectSceneId);
+  if (options.preservePanel) selectedPanel?.refresh(view);
+  else { selectedPanel?.reset(); renderSelectedPanel(view); }
   renderTimelinePanel(view);
   renderNarrationControls(currentProjectSummary ?? view);
   renderMusicControls(currentProjectSummary ?? view);
   renderTimeToNarrationControls(currentProjectSummary ?? view);
-  if (options.focusSceneId && options.focusField) {
-    focusSceneTimingField(document, options.focusSceneId, options.focusField);
-  }
-  if (options.focusLayerId && options.focusObjectField && selectedObjectSceneId) {
-    focusObjectTimingField(
-      document,
-      selectedObjectSceneId,
-      options.focusLayerId,
-      options.focusObjectField,
-    );
-  }
 }
 
-/**
- * @param {string} text
- */
+/** @param {string} text */
 function setNarrationProgress(text) {
   if (!animateNarrationProgress) return;
-  const message = String(text ?? '');
-  animateNarrationProgress.textContent = message;
-  animateNarrationProgress.hidden = message === '';
+  animateNarrationProgress.textContent = text;
+  animateNarrationProgress.hidden = text === '';
 }
 
-/**
- * @param {string} text
- */
+/** @param {string} text */
 function setTimeToNarrationProgress(text) {
   if (!animateTimeToNarrationProgress) return;
-  const message = String(text ?? '');
-  animateTimeToNarrationProgress.textContent = message;
-  animateTimeToNarrationProgress.hidden = message === '';
+  animateTimeToNarrationProgress.textContent = text;
+  animateTimeToNarrationProgress.hidden = text === '';
 }
 
 /**
@@ -814,9 +764,7 @@ function currentScenePhrases(project) {
     ? currentTimingView.scenes
     : (Array.isArray(project?.scenes) ? project.scenes : []);
   if (scenes.length === 0) return [];
-  if (sceneList) {
-    return readScenePhrasesFromDom(document, scenes.map((scene) => ({ id: String(scene.id) })));
-  }
+  if (selectedPanel && currentTimingView) return selectedPanel.phrases(currentTimingView);
   return scenes.map((scene) => ({
     sceneId: String(scene.id),
     phrase: Object.prototype.hasOwnProperty.call(scene, 'phrase')
@@ -926,11 +874,12 @@ async function onSetMusicGain(gainDb) {
 
 /**
  * @param {Record<string, any>} project
+ * @param {{ preservePanel?: boolean }} [options]
  */
-function applyNarrationProject(project) {
+function applyNarrationProject(project, options = {}) {
   currentProjectSummary = project;
   const view = sceneTimingView(project);
-  applyTimingView(view);
+  applyTimingView(view, options);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   if (preflightList) renderPreflight(document, preflightList, withKnownHand(project));
   noteStudioHistory();
@@ -1030,66 +979,67 @@ async function onNarrationWordsChosen(file) {
 }
 
 async function onTimeToNarration() {
-  if (currentProjectId === null || timeToNarrationBusy || currentTimingView === null) return;
+  if (currentProjectId === null || timeToNarrationBusy || historyStepPending || currentTimingView === null) return;
   const projectId = currentProjectId;
   const generation = timingGeneration;
-  const beforeSummary = currentProjectSummary;
-  const beforeView = currentTimingView;
-  const scenes = currentScenePhrases(beforeSummary ?? beforeView);
   timeToNarrationBusy = true;
-  setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
-  if (animateTimeToNarrationResult) {
-    renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
-  }
-  setTimeToNarrationProgress(timeToNarrationProgressLabel(undefined, null));
-  renderTimeToNarrationControls(beforeSummary ?? beforeView);
   try {
-    const result = await postAnimateTimeToNarration(
-      projectFetch,
-      projectId,
-      scenes,
-      (progress) => {
-        const scene = beforeSummary?.scenes?.find((item) => item.id === progress.scene);
-        setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, scene?.name));
-      },
-    );
-    if (generation !== timingGeneration || currentProjectId !== projectId) return;
-    if (!result.ok) {
+    await timingWriteBarrier.run(generation, async () => {
+      if (generation !== timingGeneration || currentProjectId !== projectId || !currentTimingView) return;
+      const beforeSummary = currentProjectSummary;
+      const beforeView = currentTimingView;
+      const scenes = currentScenePhrases(beforeSummary ?? beforeView);
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
+      if (animateTimeToNarrationResult) {
+        renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
+      }
+      setTimeToNarrationProgress(timeToNarrationProgressLabel(undefined, null));
+      renderTimeToNarrationControls(beforeSummary ?? beforeView);
+      const result = await postAnimateTimeToNarration(
+        projectFetch,
+        projectId,
+        scenes,
+        (progress) => {
+          const scene = beforeSummary?.scenes?.find((item) => item.id === progress.scene);
+          setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, scene?.name));
+        },
+      );
+      if (generation !== timingGeneration || currentProjectId !== projectId) return;
+      if (!result.ok) {
+        setTimeToNarrationProgress('');
+        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, result.message);
+        if (animateTimeToNarrationResult) {
+          renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
+            project: beforeSummary,
+            refusal: {
+              message: result.message,
+              code: result.code,
+              sceneId: result.sceneId ?? null,
+              candidates: result.candidates,
+            },
+          });
+        }
+        // Leave the timing surface, timeline and phrase fields as they were.
+        return;
+      }
       setTimeToNarrationProgress('');
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, result.message);
+      setAnimateTimeToNarrationStatus(
+        animateTimeToNarrationStatus,
+        'Timed the project to its narration.',
+      );
       if (animateTimeToNarrationResult) {
         renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
-          project: beforeSummary,
-          refusal: {
-            message: result.message,
-            code: result.code,
-            sceneId: result.sceneId ?? null,
-            candidates: result.candidates,
-          },
+          project: result.project,
+          proposal: result.proposal,
+          overwrittenHandSet: result.overwrittenHandSet,
         });
       }
-      // Leave the timing surface, timeline and phrase fields as they were.
-      return;
-    }
-    setTimeToNarrationProgress('');
-    setAnimateTimeToNarrationStatus(
-      animateTimeToNarrationStatus,
-      'Timed the project to its narration.',
-    );
-    if (animateTimeToNarrationResult) {
-      renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
-        project: result.project,
-        proposal: result.proposal,
-        overwrittenHandSet: result.overwrittenHandSet,
-      });
-    }
-    applyNarrationProject(result.project);
+      applyNarrationProject(result.project, { preservePanel: true });
+    });
   } finally {
     if (generation === timingGeneration && currentProjectId === projectId) {
       timeToNarrationBusy = false;
       renderTimeToNarrationControls(currentProjectSummary);
-    } else {
-      timeToNarrationBusy = false;
     }
   }
 }
@@ -1098,18 +1048,12 @@ async function onTimeToNarration() {
 function chooseAnimateScene(sceneId) {
   const scene = currentTimingView?.scenes.find((row) => row.id === sceneId);
   if (!scene || !currentTimingView) return;
+  animateSelectionRevision += 1;
   selectedObjectSceneId = sceneId;
-  setObjectTimingStatus('');
+  selectedAnimateLayerId = null;
   setTimelineStatus('');
-  renderObjects(currentTimingView, sceneId);
+  renderSelectedPanel(currentTimingView);
   renderTimelinePanel(currentTimingView);
-  const controls = document.querySelector('.animate-controls');
-  const item = document.getElementById('scene-timing-item-' + sceneId);
-  if (controls && item && controls.scrollHeight > controls.clientHeight) {
-    const bounds = controls.getBoundingClientRect();
-    const selected = item.getBoundingClientRect();
-    if (selected.top < bounds.top || selected.bottom > bounds.bottom) controls.scrollTop += selected.top - bounds.top;
-  }
   stopPlayback();
   const frame = cuePreviewFrame(scene.cueFrames);
   if (scene.durationTicks === 0) {
@@ -1117,23 +1061,36 @@ function chooseAnimateScene(sceneId) {
     frameQueue.clear();
     previewFrame.hidden = true;
     updatePlayhead(Math.max(0, Math.min(Math.max(0, durationFrames - 1), frame)), false);
-    if (timelineRoot) revealTimelineFrame(timelineRoot, frame);
-    return;
+  } else {
+    void showFrame(frame, sceneIsCovered(currentTimingView, sceneId, frame) ? sceneId : null);
   }
-  const covered = sceneIsCovered(currentTimingView, sceneId, frame);
-  void showFrame(frame, covered ? sceneId : null);
   if (timelineRoot) revealTimelineFrame(timelineRoot, frame);
+}
+
+/** @param {string} layerId */
+function chooseAnimateLayer(layerId) {
+  const scene = currentTimingView?.scenes.find((row) => row.id === selectedObjectSceneId);
+  if (!scene || !currentTimingView || !scene.layers.some((layer) => layer.id === layerId)) return;
+  animateSelectionRevision += 1;
+  selectedAnimateLayerId = layerId;
+  renderSelectedPanel(currentTimingView);
+  renderTimelinePanel(currentTimingView);
 }
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
 function renderTimelinePanel(view) {
   if (!timelineRoot) return;
   renderTimeline(document, timelineRoot, view, selectedObjectSceneId, currentFrame, {
+    selectedLayerId: selectedAnimateLayerId,
     onSeek: (frame) => { stopPlayback(); void showFrame(frame); },
     onDrag: (target, ticks) => { void onTimelineDrag(target, ticks); },
     onSelectScene: (sceneId) => {
       chooseAnimateScene(sceneId);
       document.getElementById('timeline-scene-' + sceneId)?.focus({ preventScroll: true });
+    },
+    onSelectLayer: (layerId) => {
+      chooseAnimateLayer(layerId);
+      document.getElementById('timeline-layer-' + layerId)?.focus({ preventScroll: true });
     },
   });
 }
@@ -1149,6 +1106,7 @@ async function saveTimelineDrag(target, ticks) {
   if (currentProjectId === null || !currentTimingView || timingSaveInFlight) return false;
   const projectId = currentProjectId;
   const generation = timingGeneration;
+  const selectionAtStart = animateSelectionRevision;
   timingSaveInFlight = true;
   stopPlayback();
   try {
@@ -1164,7 +1122,13 @@ async function saveTimelineDrag(target, ticks) {
       return false;
     }
     currentProjectSummary = result.project;
-    applyTimingView(sceneTimingView(result.project), { selectedSceneId: target.sceneId });
+    const followDrag = shouldSelectDraggedScene(selectionAtStart, animateSelectionRevision);
+    const sceneChanged = followDrag && selectedObjectSceneId !== target.sceneId;
+    if (followDrag) selectedObjectSceneId = target.sceneId;
+    if (sceneChanged) selectedAnimateLayerId = null;
+    const view = sceneTimingView(result.project);
+    applyTimingView(view, { preservePanel: true });
+    if (sceneChanged) renderSelectedPanel(view);
     setTimelineStatus('Timing saved.');
     noteStudioHistory();
     void showFrame(currentFrame);
@@ -1177,94 +1141,64 @@ async function saveTimelineDrag(target, ticks) {
   }
 }
 
-/**
- * @param {import('./scene-timing.js').SceneTimingSaveDetail} detail
- */
-async function onSaveSceneTiming(detail) {
-  if (currentProjectId === null || currentTimingView === null || timingSaveInFlight) return;
+/** @param {import('./selected-item-panel.js').PanelEdit} edit */
+function queueSelectedItemSave(edit) {
+  const id = currentProjectId;
   const generation = timingGeneration;
-  const projectId = currentProjectId;
-  const view = currentTimingView;
-  timingSaveInFlight = true;
-  clearSceneTimingError(document, detail.sceneId);
-  try {
-    const result = await saveSceneTiming(
-      projectFetch,
-      projectId,
-      detail.field,
-      detail.sceneId,
-      detail.raw,
-      view,
-    );
-    if (generation !== timingGeneration || currentProjectId !== projectId) return;
-    if (!result.ok || !result.view) {
-      setProjectSaveState('error', result.message);
-      showSceneTimingError(document, detail.sceneId, detail.field, result.message);
-      return;
-    }
-    if (!result.posted) {
-      setSceneTimingStatus('Time is unchanged.');
-      return;
-    }
-    const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
-    applyTimingView(result.view, {
-      focusSceneId: detail.sceneId,
-      focusField: detail.field,
-    });
-    setSceneTimingStatus(`Saved the ${detail.field === 'cue' ? 'start' : 'pause at the end'} for ${scene?.name ?? detail.sceneId}.`);
-    noteStudioHistory();
-  } finally {
-    timingSaveInFlight = false;
-  }
+  if (historyStepPending) return Promise.resolve({ ok: false, message: 'History is changing. Try again when it finishes.' });
+  if (timingWriteBarrier.isActive(generation)) return Promise.resolve({ ok: false, message: 'Matching to narration is in progress. Try again when it finishes.' });
+  return panelSaveQueue.enqueue(() => saveSelectedItem(edit, id, generation));
 }
 
-/**
- * @param {import('./object-timing.js').ObjectTimingSaveDetail} detail
- */
-async function onSaveObjectTiming(detail) {
-  if (currentProjectId === null || currentTimingView === null || timingSaveInFlight) return;
-  const generation = timingGeneration;
-  const projectId = currentProjectId;
+/** @param {import('./selected-item-panel.js').PanelEdit} edit @param {string | null} id @param {number} generation */
+async function saveSelectedItem(edit, id, generation) {
   const view = currentTimingView;
-  timingSaveInFlight = true;
-  stopPlayback();
-  clearObjectTimingError(document, detail.sceneId, detail.layerId);
-  try {
-    const result = await saveObjectTiming(
-      projectFetch,
-      projectId,
-      detail.field,
-      detail.sceneId,
-      detail.layerId,
-      detail.raw,
-      view,
-    );
-    if (generation !== timingGeneration || currentProjectId !== projectId) return;
-    if (!result.ok || !result.view) {
-      setProjectSaveState('error', result.message);
-      showObjectTimingError(document, detail.sceneId, detail.layerId, detail.field, result.message);
-      setObjectTimingStatus('');
-      return;
-    }
-    if (!result.posted) {
-      setObjectTimingStatus('Time is unchanged.');
-      return;
-    }
-    const scene = result.view.scenes.find((row) => row.id === detail.sceneId);
-    const object = scene?.objectCues?.find((cue) => cue.layerId === detail.layerId);
-    const name = typeof object?.name === 'string' && object.name.length > 0 ? object.name : detail.layerId;
-    applyTimingView(result.view, {
-      selectedSceneId: detail.sceneId,
-      focusLayerId: detail.layerId,
-      focusObjectField: detail.field,
-    });
-    const cleared = detail.raw.trim() === '';
-    setObjectTimingStatus(objectTimingSavedMessage(detail.field, name, cleared));
-    noteStudioHistory();
-    await showFrame(currentFrame);
-  } finally {
-    timingSaveInFlight = false;
+  if (!id || !view || id !== currentProjectId || generation !== timingGeneration) {
+    return { ok: false, message: 'The project is no longer open.' };
   }
+  const scene = view.scenes.find((row) => row.id === edit.sceneId);
+  if (!scene) return { ok: false, message: 'This scene no longer exists.' };
+  stopPlayback();
+  /** @type {{ ok: boolean, posted?: boolean, message?: string, view?: import('./scene-timing.js').SceneTimingView | null }} */
+  let result;
+  if (edit.field === 'scene-cue' || edit.field === 'scene-hold') {
+    result = await saveSceneTiming(projectFetch, id, edit.field === 'scene-cue' ? 'cue' : 'hold', edit.sceneId, edit.raw, view);
+  } else if (edit.field === 'phrase') {
+    const phrase = edit.raw.trim() === '' && view.scenes.at(-1)?.id === edit.sceneId ? null : edit.raw;
+    if (phrase !== null && (phrase.trim() === '' || phrase.length > MAX_SCENE_PHRASE_LENGTH)) {
+      return { ok: false, message: `Enter opening words, up to ${MAX_SCENE_PHRASE_LENGTH} characters.` };
+    }
+    if (phrase === scene.phrase) return { ok: true, value: panelFieldValue(view, edit) };
+    const response = await projectFetch('/api/projects/' + encodeURIComponent(id) + '/timing/scene-phrase', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ sceneId: edit.sceneId, phrase }),
+    });
+    const body = await response.json();
+    result = response.ok && body?.ok === true && body.project
+      ? { ok: true, posted: true, view: sceneTimingView(body.project) }
+      : { ok: false, message: timingErrorMessage(body) };
+  } else {
+    if (!edit.layerId) return { ok: false, message: 'Select a layer first.' };
+    let raw = edit.raw;
+    if (edit.field === 'layer-cue') {
+      const converted = layerCueToSceneTime(raw, scene.cueTicks, panelLayerStart(scene, edit.layerId));
+      if (!converted.ok) return { ok: false, message: converted.message };
+      raw = converted.raw;
+    }
+    const field = edit.field === 'layer-cue' ? (isPathlessDrawLayer(scene, edit.layerId) ? 'visible' : 'cue')
+      : edit.field === 'layer-duration' ? 'duration' : 'anchor';
+    result = await saveObjectTiming(projectFetch, id, field, edit.sceneId, edit.layerId, raw, view);
+  }
+  if (id !== currentProjectId || generation !== timingGeneration) return { ok: false, message: 'The project is no longer open.' };
+  if (!result.ok) return { ok: false, message: result.message ?? 'The change could not be saved.' };
+  if (result.posted && result.view) {
+    currentProjectSummary = result.view;
+    applyTimingView(result.view, { preservePanel: true });
+    setSceneTimingStatus('Saved.');
+    noteStudioHistory();
+    void showFrame(currentFrame);
+  }
+  return { ok: true, value: panelFieldValue(result.view ?? view, edit) };
 }
 
 /**
@@ -2921,12 +2855,12 @@ historyControls = bindHistoryControls(document, window, {
   fetchImpl: projectFetch,
   async beforeStep() {
     historyStepPending = true;
-    const hadPending = timelineDragQueue.pending();
-    await timelineDragQueue.settled();
+    const hadPending = timelineDragQueue.pending() || panelSaveQueue.pending() || timingWriteBarrier.isActive(timingGeneration);
+    await Promise.all([timelineDragQueue.settled(), panelSaveQueue.settled(), timingWriteBarrier.settled(timingGeneration)]);
     if (hadPending && currentProjectId !== null) await historyControls?.load(currentProjectId);
   },
   afterStep() { historyStepPending = false; },
-  canRequest: (direction) => direction === 'undo' && timelineDragQueue.pending(),
+  canRequest: (direction) => direction === 'undo' && (timelineDragQueue.pending() || panelSaveQueue.pending() || timingWriteBarrier.isActive(timingGeneration)),
   isActive() {
     return currentProjectId !== null && !!projectView && !projectView.hasAttribute('hidden');
   },

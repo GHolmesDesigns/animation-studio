@@ -178,20 +178,12 @@
         <aside class="animate-controls" aria-label="Scene and layer timing">
           <button type="button" id="animate-controls-toggle" class="control animate-controls-toggle" aria-controls="animate-controls-content" aria-expanded="true">Collapse controls</button>
           <div id="animate-controls-content" class="animate-controls-content">
-          <div class="timing-forms">
-            <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
-              <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
-              <p id="scene-timing-status" class="type-body" aria-live="polite" tabindex="-1"></p>
-              <div id="scene-sequence-notice" hidden></div>
-              <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
-            </section>
-
-            <section class="object-timing-block" aria-labelledby="object-timing-heading">
-              <h2 id="object-timing-heading" class="type-heading">Layers</h2>
-              <p id="object-timing-status" class="type-body" aria-live="polite"></p>
-              <div id="object-timing"></div>
-            </section>
-          </div>
+          <section class="selected-item-section" aria-labelledby="selected-item-heading">
+            <h2 id="selected-item-heading" class="type-heading">Selected item</h2>
+            <p id="scene-timing-status" class="type-body" aria-live="polite" tabindex="-1"></p>
+            <div id="scene-sequence-notice" hidden></div>
+            <div id="selected-item-panel"></div>
+          </section>
 
           <section id="animate-narration" class="animate-narration-block" aria-labelledby="animate-narration-heading">
             <h2 id="animate-narration-heading" class="type-heading">Narration</h2>

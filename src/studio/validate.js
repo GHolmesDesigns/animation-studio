@@ -1,6 +1,7 @@
 // @ts-check
 import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { TICKS_PER_FRAME } from '../scene/timeline.js';
+import { PROJECT_LIMITS } from '../project/project-schema.js';
 import { studioError } from './paths.js';
 
 /**
@@ -202,12 +203,14 @@ export function parsePathActionBody(body) {
 const TIMING_ID = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 /**
+ * @typedef {{ action: 'scene-phrase', body: { sceneId: string, phrase: string | null } }} ScenePhraseRequest
  * @typedef {{ action: 'scene-cue', body: { sceneId: string, cueTicks: number } }} SceneCueRequest
  * @typedef {{ action: 'scene-hold', body: { sceneId: string, holdTicks: number } }} SceneHoldRequest
+ * @typedef {{ action: 'object-visible-from', body: { sceneId: string, layerId: string, visibleFromTicks: number } }} ObjectVisibleFromRequest
  * @typedef {{ action: 'object-cue', body: { sceneId: string, layerId: string, cueTicks: number } }} ObjectCueRequest
  * @typedef {{ action: 'object-duration', body: { sceneId: string, layerId: string, durationTicks: number | null } }} ObjectDurationRequest
  * @typedef {{ action: 'object-anchor', body: { sceneId: string, layerId: string, wordIndex: number | null } }} ObjectAnchorRequest
- * @typedef {SceneCueRequest | SceneHoldRequest | ObjectCueRequest | ObjectDurationRequest | ObjectAnchorRequest} TimingRequest
+ * @typedef {ScenePhraseRequest | SceneCueRequest | SceneHoldRequest | ObjectCueRequest | ObjectVisibleFromRequest | ObjectDurationRequest | ObjectAnchorRequest} TimingRequest
  */
 
 /**
@@ -328,6 +331,17 @@ export function parseTimelineDragBody(body) {
  * @returns {{ ok: true, request: TimingRequest } | { ok: false, errors: StudioError[] }}
  */
 export function parseTimingBody(action, body) {
+  if (action === 'scene-phrase') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'phrase']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const phrase = parsed.record.phrase;
+    if (phrase !== null && (typeof phrase !== 'string' || phrase.trim() === '' || phrase.length > PROJECT_LIMITS.nameLength)) {
+      return { ok: false, errors: [studioError('body.invalid', '/phrase', `phrase must be a non-empty string of at most ${PROJECT_LIMITS.nameLength} characters, or null.`)] };
+    }
+    return { ok: true, request: { action, body: { sceneId: sceneId.id, phrase: /** @type {string | null} */ (phrase) } } };
+  }
   if (action === 'scene-cue' || action === 'scene-hold') {
     const field = action === 'scene-cue' ? 'cueTicks' : 'holdTicks';
     const parsed = parseTimingRecord(body, ['sceneId', field]);
@@ -340,6 +354,18 @@ export function parseTimingBody(action, body) {
       return { ok: true, request: { action, body: { sceneId: sceneId.id, cueTicks: ticks.ticks } } };
     }
     return { ok: true, request: { action, body: { sceneId: sceneId.id, holdTicks: ticks.ticks } } };
+  }
+
+  if (action === 'object-visible-from') {
+    const parsed = parseTimingRecord(body, ['sceneId', 'layerId', 'visibleFromTicks']);
+    if (!parsed.ok) return parsed;
+    const sceneId = parseTimingId(parsed.record.sceneId, 'sceneId');
+    if (!sceneId.ok) return sceneId;
+    const layerId = parseTimingId(parsed.record.layerId, 'layerId');
+    if (!layerId.ok) return layerId;
+    const ticks = parseTimingTicks(parsed.record.visibleFromTicks, 'visibleFromTicks', 'frame');
+    if (!ticks.ok) return ticks;
+    return { ok: true, request: { action, body: { sceneId: sceneId.id, layerId: layerId.id, visibleFromTicks: ticks.ticks } } };
   }
 
   if (action === 'object-cue' || action === 'object-duration') {

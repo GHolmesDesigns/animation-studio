@@ -10,7 +10,7 @@ test('the project bar and Animate panes follow keyboard reading order', () => {
     assert.ok(top.includes('id="' + id + '"'), id + ' belongs in the shared bar');
   }
   const animate = html.slice(html.indexOf('id="mode-panel-animate"'), html.indexOf('id="mode-panel-deliver"'));
-  const order = ['class="animate-controls"', 'id="scene-list"', 'id="object-timing"', 'id="animate-preview"', 'id="btn-play"', 'id="timeline-divider"', 'id="timeline"'];
+  const order = ['class="animate-controls"', 'id="selected-item-panel"', 'id="animate-narration"', 'id="animate-preview"', 'id="btn-play"', 'id="timeline-divider"', 'id="timeline"'];
   let last = -1;
   for (const marker of order) {
     const at = animate.indexOf(marker);
