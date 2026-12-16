@@ -1,4 +1,5 @@
 // Local studio page client. No CDN, no remote assets.
+import { bindEditorLayout, createProjectFetch, saveStateText } from './editor-layout.js';
 import {
   clearSceneTimingError,
   cuePreviewFrame,
@@ -116,6 +117,15 @@ import {
   setAnimateTimeToNarrationStatus,
   timeToNarrationProgressLabel,
 } from './animate-time-to-narration.js';
+
+const saveState = document.getElementById('project-save-state');
+function setProjectSaveState(state, reason = '') {
+  if (!saveState) return;
+  saveState.dataset.state = state;
+  saveState.textContent = saveStateText(state, reason);
+}
+const projectFetch = createProjectFetch(window.fetch.bind(window), setProjectSaveState);
+bindEditorLayout(document, window);
 
 /** @type {string | null} */
 let currentProjectId = null;
@@ -319,7 +329,7 @@ const btnApproveProposal = /** @type {HTMLButtonElement | null} */ (document.get
  * @param {RequestInit} [init]
  */
 async function api(path, init) {
-  const response = await fetch(path, {
+  const response = await projectFetch(path, {
     ...init,
     headers: {
       Accept: 'application/json',
@@ -383,7 +393,7 @@ function setExportBusy(busy) {
  *   | { ok: false, errors: Array<{ code?: string, message?: string }>, cancelled?: boolean }>}
  */
 async function streamExport(projectId, signal, onProgress) {
-  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export`, {
+  const response = await projectFetch(`/api/projects/${encodeURIComponent(projectId)}/export`, {
     method: 'POST',
     headers: {
       Accept: 'application/x-ndjson',
@@ -505,7 +515,7 @@ const frameQueue = new PreviewFrameQueue({
     if (currentProjectId === null) throw new Error('No project is open.');
     const priority = playback.playing ? '&priority=playback' : '';
     const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${frame}&format=png${priority}`;
-    const response = await fetch(url, { headers: { Accept: 'image/png' } });
+    const response = await projectFetch(url, { headers: { Accept: 'image/png' } });
     const ready = Number(response.headers.get('X-Preview-Ready'));
     const total = Number(response.headers.get('X-Preview-Total'));
     updatePreviewPreparationStatus(ready, total);
@@ -537,7 +547,7 @@ function stopPreviewStatusPolling() {
 
 function closePreviewPreparation(projectId) {
   if (!projectId) return;
-  void fetch(`/api/projects/${encodeURIComponent(projectId)}/preview/close`, { method: 'POST' }).catch(() => {});
+  void projectFetch(`/api/projects/${encodeURIComponent(projectId)}/preview/close`, { method: 'POST' }).catch(() => {});
 }
 
 function startPreviewStatusPolling() {
@@ -547,7 +557,7 @@ function startPreviewStatusPolling() {
   const refresh = async () => {
     if (projectId !== currentProjectId) return;
     try {
-      const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/preview-status`);
+      const response = await projectFetch(`/api/projects/${encodeURIComponent(projectId)}/preview-status`);
       if (!response.ok || projectId !== currentProjectId) return;
       const status = await response.json();
       updatePreviewPreparationStatus(status.ready, status.total);
@@ -814,7 +824,7 @@ async function onMusicChosen(file) {
   if (animateMusicStatus) animateMusicStatus.textContent = 'Uploading music…';
   renderMusicControls(currentProjectSummary);
   try {
-    const result = await postAnimateMusic(fetch, projectId, file);
+    const result = await postAnimateMusic(projectFetch, projectId, file);
     if (currentProjectId !== projectId) return;
     if (!result.ok) { if (animateMusicStatus) animateMusicStatus.textContent = result.message; return; }
     applyMusicProject(result.project);
@@ -827,7 +837,7 @@ async function onRemoveMusic() {
   const projectId = currentProjectId;
   musicBusy = true; renderMusicControls(currentProjectSummary);
   try {
-    const result = await deleteAnimateMusic(fetch, projectId);
+    const result = await deleteAnimateMusic(projectFetch, projectId);
     if (!result.ok) { if (animateMusicStatus) animateMusicStatus.textContent = result.message; return; }
     applyMusicProject(result.project);
     if (animateMusicStatus) animateMusicStatus.textContent = 'Music removed.';
@@ -839,7 +849,7 @@ async function onSetMusicGain(gainDb) {
   const projectId = currentProjectId;
   musicBusy = true;
   try {
-    const result = await postAnimateMusicLevel(fetch, projectId, gainDb);
+    const result = await postAnimateMusicLevel(projectFetch, projectId, gainDb);
     if (currentProjectId !== projectId) return;
     if (!result.ok) { if (animateMusicStatus) animateMusicStatus.textContent = result.message; return; }
     applyMusicProject(result.project);
@@ -882,7 +892,7 @@ async function onNarrationWavChosen(file) {
   renderNarrationControls(before);
   try {
     const result = await postAnimateNarration(
-      fetch,
+      projectFetch,
       projectId,
       file,
       (progress) => {
@@ -926,7 +936,7 @@ async function onNarrationWordsChosen(file) {
   renderNarrationControls(before);
   try {
     const bytes = await file.arrayBuffer();
-    const result = await postAnimateNarrationWords(fetch, projectId, bytes);
+    const result = await postAnimateNarrationWords(projectFetch, projectId, bytes);
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok) {
       setNarrationProgress('');
@@ -968,7 +978,7 @@ async function onTimeToNarration() {
   renderTimeToNarrationControls(beforeSummary ?? beforeView);
   try {
     const result = await postAnimateTimeToNarration(
-      fetch,
+      projectFetch,
       projectId,
       scenes,
       (progress) => {
@@ -1085,7 +1095,7 @@ async function onSaveSceneTiming(detail) {
   clearSceneTimingError(document, detail.sceneId);
   try {
     const result = await saveSceneTiming(
-      fetch,
+      projectFetch,
       projectId,
       detail.field,
       detail.sceneId,
@@ -1094,6 +1104,7 @@ async function onSaveSceneTiming(detail) {
     );
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok || !result.view) {
+      setProjectSaveState('error', result.message);
       showSceneTimingError(document, detail.sceneId, detail.field, result.message);
       if (detail.fromTimeline) {
         setTimelineStatus(result.message);
@@ -1134,7 +1145,7 @@ async function onSaveObjectTiming(detail) {
   clearObjectTimingError(document, detail.sceneId, detail.layerId);
   try {
     const result = await saveObjectTiming(
-      fetch,
+      projectFetch,
       projectId,
       detail.field,
       detail.sceneId,
@@ -1144,6 +1155,7 @@ async function onSaveObjectTiming(detail) {
     );
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok || !result.view) {
+      setProjectSaveState('error', result.message);
       showObjectTimingError(document, detail.sceneId, detail.layerId, detail.field, result.message);
       setObjectTimingStatus('');
       if (detail.fromTimeline) {
@@ -1409,7 +1421,7 @@ async function onComposeSceneTrace() {
   applyComposeTraceControls();
   if (btnComposeSceneAdd) btnComposeSceneAdd.disabled = true;
   try {
-    const result = await postComposeSceneTrace(fetch, projectId, sceneId, {
+    const result = await postComposeSceneTrace(projectFetch, projectId, sceneId, {
       signal: controller.signal,
       onProgress(event) {
         setComposeTraceProgress(
@@ -1463,7 +1475,7 @@ async function onComposeSceneWrite(action, body) {
   setComposeSceneStatus(composeSceneStatus, '');
   try {
     const result = await postComposeSceneWrite(
-      fetch,
+      projectFetch,
       projectId,
       action,
       body,
@@ -1471,6 +1483,7 @@ async function onComposeSceneWrite(action, body) {
     );
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok || !result.project) {
+      setProjectSaveState('error', result.message);
       setComposeSceneStatus(composeSceneStatus, result.message);
       return;
     }
@@ -1694,7 +1707,7 @@ async function onComposePsdImport(groupName) {
   applyComposeUploads();
   try {
     const result = await postComposePsdImport(
-      fetch,
+      projectFetch,
       projectId,
       {
         sceneId,
@@ -1738,7 +1751,7 @@ async function onComposeLayerWrite(action, body) {
   setComposeLayerStatus(composeLayerStatus, '');
   try {
     const result = await postComposeLayerWrite(
-      fetch,
+      projectFetch,
       projectId,
       action,
       body,
@@ -1746,6 +1759,7 @@ async function onComposeLayerWrite(action, body) {
     );
     if (generation !== timingGeneration || currentProjectId !== projectId) return;
     if (!result.ok || !result.project) {
+      setProjectSaveState('error', result.message);
       setComposeLayerStatus(composeLayerStatus, result.message);
       applyComposeFacts();
       showComposeArrangeError(document, result.message);
@@ -1951,6 +1965,7 @@ async function loadHome() {
  * @param {{ keepExport?: boolean }} [options]
  */
 async function loadProject(projectId, options = {}) {
+  setProjectSaveState('saved');
   timingGeneration += 1;
   if (currentProjectId !== projectId) closePreviewPreparation(currentProjectId);
   stopPreviewStatusPolling();
@@ -2321,7 +2336,7 @@ function drawRegionCanvas(region, proposal) {
  * @param {string} proposalId
  */
 async function loadProposalSource(proposalId) {
-  const response = await fetch(`/api/proposals/${encodeURIComponent(proposalId)}/source`, {
+  const response = await projectFetch(`/api/proposals/${encodeURIComponent(proposalId)}/source`, {
     headers: { Accept: 'image/png' },
   });
   if (!response.ok) throw new Error('Could not load the proposal source image.');
@@ -2804,7 +2819,7 @@ bindNewProject(document, {
 if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 
 historyControls = bindHistoryControls(document, window, {
-  fetchImpl: fetch,
+  fetchImpl: projectFetch,
   isActive() {
     return currentProjectId !== null && !!projectView && !projectView.hasAttribute('hidden');
   },

@@ -22,7 +22,7 @@ test('the frame takes what two side columns leave, in a wider page', () => {
   assert.match(layout, /grid-template-columns: minmax\(16rem, 18rem\) minmax\(0, 1fr\) minmax\(11rem, 14rem\);/);
   assert.match(layout, /"scenes preview facts"\n\s+"dock preview facts";/);
   assert.match(
-    rule('.page:has(#view-project:not([hidden]) #mode-panel-compose:not([hidden]))'),
+    rule('#mode-panel-compose:not([hidden])'),
     /max-width: 80rem;/,
   );
 });

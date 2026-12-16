@@ -82,14 +82,20 @@
 
     <section id="view-project" class="panel" hidden>
       <header class="project-topbar">
-        <div class="project-identity">
-          <a href="/" id="back-link" class="home-link">
-            <img class="home-mark" src="/logo-icon.svg" width="32" height="32" alt="">
-            <span class="wordmark"><strong>Animation</strong> Studio</span>
-          </a>
-          <h1 id="project-name" class="type-title project-name"></h1>
-          <p id="project-error" class="type-body notice project-status" hidden></p>
-        </div>
+        <a href="/" id="back-link" class="home-link" aria-label="Workspace home">
+          <img class="home-mark" src="/logo-icon.svg" width="32" height="32" alt="">
+        </a>
+        <h1 id="project-name" class="project-name"></h1>
+        <p id="project-save-state" class="project-save-state" role="status" aria-live="polite">Saved</p>
+        <details class="project-details">
+          <summary>Project details</summary>
+          <dl id="project-meta" class="meta type-body"></dl>
+        </details>
+        <nav id="mode-nav" class="mode-nav" aria-label="Editor">
+          <a id="mode-compose" class="mode-tab" href="?mode=compose" data-editor-mode="compose">Compose</a>
+          <a id="mode-animate" class="mode-tab" href="?mode=animate" data-editor-mode="animate" aria-current="page">Animate</a>
+          <a id="mode-deliver" class="mode-tab" href="?mode=deliver" data-editor-mode="deliver">Deliver</a>
+        </nav>
         <div class="history-controls">
           <div class="history-actions" role="group" aria-label="Undo and redo">
             <button type="button" id="history-undo" class="control" disabled aria-label="Undo" title="Undo" aria-keyshortcuts="Control+Z Meta+Z">Undo</button>
@@ -98,13 +104,8 @@
           <p id="history-status" class="type-body notice history-status" aria-live="polite" hidden></p>
           <button type="button" id="history-reload" class="control" hidden aria-describedby="history-status">Reload</button>
         </div>
-        <nav id="mode-nav" class="mode-nav" aria-label="Editor">
-          <a id="mode-compose" class="mode-tab" href="?mode=compose" data-editor-mode="compose">Compose</a>
-          <a id="mode-animate" class="mode-tab" href="?mode=animate" data-editor-mode="animate" aria-current="page">Animate</a>
-          <a id="mode-deliver" class="mode-tab" href="?mode=deliver" data-editor-mode="deliver">Deliver</a>
-        </nav>
+        <p id="project-error" class="type-body notice project-status" role="alert" hidden></p>
       </header>
-      <dl id="project-meta" class="meta type-body"></dl>
 
       <section id="mode-panel-compose" class="mode-panel compose-layout" hidden aria-labelledby="compose-heading">
         <div class="compose-scenes-pane">
@@ -165,26 +166,23 @@
       </section>
 
       <section id="mode-panel-animate" class="mode-panel animate-layout" aria-label="Animate">
-        <section id="animate-preview" class="animate-preview" aria-labelledby="preview-heading">
-          <h2 id="preview-heading" class="type-heading">Scrub preview</h2>
-          <div class="preview-stage">
-            <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
-          </div>
-          <div class="transport" role="group" aria-label="Preview transport">
-            <button type="button" id="btn-step-back" class="control">Step back</button>
-            <button type="button" id="btn-play" class="control control-brand">Play</button>
-            <button type="button" id="btn-step-forward" class="control">Step forward</button>
-            <label class="scrub type-label" for="scrub">
-              Time
-              <input id="scrub" type="range" min="0" max="0" value="0" step="1">
-            </label>
-            <p id="frame-readout" class="type-caption" aria-live="polite">0:00.00 of 0:00</p>
-              <p id="preview-sound-status" class="type-caption" role="status"></p>
-              <p id="preview-image-status" class="type-caption" role="status"></p>
-          </div>
-        </section>
+        <aside class="animate-controls" aria-label="Scene and layer timing">
+          <button type="button" id="animate-controls-toggle" class="control animate-controls-toggle" aria-controls="animate-controls-content" aria-expanded="true">Collapse controls</button>
+          <div id="animate-controls-content" class="animate-controls-content">
+          <div class="timing-forms">
+            <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
+              <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
+              <p id="scene-timing-status" class="type-body" aria-live="polite"></p>
+              <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
+            </section>
 
-        <section id="timing-surface" class="timing-surface" aria-label="Timing">
+            <section class="object-timing-block" aria-labelledby="object-timing-heading">
+              <h2 id="object-timing-heading" class="type-heading">Layers</h2>
+              <p id="object-timing-status" class="type-body" aria-live="polite"></p>
+              <div id="object-timing"></div>
+            </section>
+          </div>
+
           <section id="animate-narration" class="animate-narration-block" aria-labelledby="animate-narration-heading">
             <h2 id="animate-narration-heading" class="type-heading">Narration</h2>
             <p id="animate-narration-status" class="type-body" aria-live="polite"></p>
@@ -209,6 +207,30 @@
             <div id="animate-time-to-narration-result" aria-live="polite"></div>
           </section>
 
+
+          </div>
+        </aside>
+        <section id="animate-preview" class="animate-preview" aria-labelledby="preview-heading">
+          <h2 id="preview-heading" class="type-heading">Scrub preview</h2>
+          <div class="preview-stage">
+            <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
+          </div>
+          <div class="transport" role="group" aria-label="Preview transport">
+            <button type="button" id="btn-step-back" class="control">Step back</button>
+            <button type="button" id="btn-play" class="control control-brand">Play</button>
+            <button type="button" id="btn-step-forward" class="control">Step forward</button>
+            <label class="scrub type-label" for="scrub">
+              Time
+              <input id="scrub" type="range" min="0" max="0" value="0" step="1">
+            </label>
+            <p id="frame-readout" class="type-caption" aria-live="polite">0:00.00 of 0:00</p>
+              <p id="preview-sound-status" class="type-caption" role="status"></p>
+              <p id="preview-image-status" class="type-caption" role="status"></p>
+          </div>
+        </section>
+
+        <div id="timeline-divider" class="timeline-divider" role="separator" tabindex="0" aria-label="Resize picture and timeline" aria-orientation="horizontal" aria-valuemin="20" aria-valuemax="70" aria-valuenow="36"></div>
+        <div class="animate-timeline" aria-label="Timeline controls">
           <section class="timeline-block" aria-labelledby="timeline-heading">
             <h2 id="timeline-heading" class="type-heading">Timeline</h2>
             <p id="timeline-status" class="type-body" aria-live="polite"></p>
@@ -216,20 +238,8 @@
             <div id="timeline" aria-describedby="timeline-note"></div>
           </section>
 
-          <div class="timing-forms">
-            <section class="scene-timing-block" aria-labelledby="scene-timing-heading">
-              <h2 id="scene-timing-heading" class="type-heading">Scenes</h2>
-              <p id="scene-timing-status" class="type-body" aria-live="polite"></p>
-              <ul id="scene-list" class="scene-list" aria-labelledby="scene-timing-heading"></ul>
-            </section>
 
-            <section class="object-timing-block" aria-labelledby="object-timing-heading">
-              <h2 id="object-timing-heading" class="type-heading">Layers</h2>
-              <p id="object-timing-status" class="type-body" aria-live="polite"></p>
-              <div id="object-timing"></div>
-            </section>
-          </div>
-        </section>
+        </div>
       </section>
 
       <section id="mode-panel-deliver" class="mode-panel" hidden aria-label="Deliver">
