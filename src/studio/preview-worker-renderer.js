@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
  * One interruptible renderer for background preparation. A user save or scrub
  * can terminate its in-flight frame without making the server event loop wait.
  * @param {{ resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution }} handStore
+ * @param {{ omitPen?: boolean }} [options]
  */
-export function createPreviewWorkerRenderer(handStore) {
+export function createPreviewWorkerRenderer(handStore, options = {}) {
   /** @type {Worker | null} */
   let worker = null;
   let nextId = 0;
@@ -49,10 +50,10 @@ export function createPreviewWorkerRenderer(handStore) {
     render(project, frame) {
       const id = ++nextId;
       const active = startWorker();
-      const hand = handStore.resolve(project.size);
+      const hand = options.omitPen ? { ok: true, hand: null } : handStore.resolve(project.size);
       return new Promise((resolve) => {
         pending.set(id, resolve);
-        active.postMessage({ id, project, frame, hand });
+        active.postMessage({ id, project, frame, hand, omitPen: options.omitPen === true });
       });
     },
     cancel() {

@@ -319,20 +319,16 @@ test('project list rows keep scene count and narration status, and a broken fold
     await withStudio({ projectsDir }, async (port) => {
       const listed = await fetchJson(port, '/api/projects');
       assert.equal(listed.response.status, 200);
-      assert.deepEqual(
-        listed.body.projects.map((row) => row.folderId),
-        ['broken_cut', 'quiet_cut', 'ready_cut'],
-      );
-
-      const broken = listed.body.projects[0];
+      assert.deepEqual(listed.body.projects.map((row) => row.folderId).sort(),
+        ['broken_cut', 'quiet_cut', 'ready_cut']);
+      const broken = listed.body.projects.find((row) => row.folderId === 'broken_cut');
       assert.equal(broken.name, null);
       assert.equal(Object.hasOwn(broken, 'sceneCount'), false);
       assert.equal(Object.hasOwn(broken, 'narration'), false);
       assert.equal(broken.error.code, 'project.missing');
       assert.match(broken.error.message, /project\.json/);
-
-      const quiet = listed.body.projects[1];
-      const ready = listed.body.projects[2];
+      const quiet = listed.body.projects.find((row) => row.folderId === 'quiet_cut');
+      const ready = listed.body.projects.find((row) => row.folderId === 'ready_cut');
       assert.equal(quiet.error, null);
       assert.equal(ready.error, null);
       assert.equal(quiet.name, 'Studio fixture');

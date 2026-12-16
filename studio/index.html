@@ -32,12 +32,13 @@
           <button type="button" id="rail-templates" class="rail-item">Templates <span class="later-mark">Later</span></button>
           <button type="button" id="rail-library" class="rail-item">Library <span class="later-mark">Later</span></button>
           <button type="button" id="rail-brand-kits" class="rail-item">Brand kits <span class="later-mark">Later</span></button>
+          <a id="rail-renders" class="rail-item" href="#recent-exports-heading">Renders</a>
           <button type="button" id="rail-settings" class="rail-item">Settings <span class="later-mark">Later</span></button>
         </nav>
       </aside>
       <div class="workspace-main">
         <header class="home-bar">
-          <h1 id="home-heading" class="type-title">Projects</h1>
+          <h1 id="home-heading" class="type-title">Workspace</h1>
           <div class="home-new">
             <button type="button" id="new-project" class="control control-brand" aria-describedby="new-project-note">New project</button>
             <p id="new-project-note" class="type-caption">Creates a blank local project with one empty scene.</p>
@@ -72,9 +73,17 @@
           </dialog>
         </header>
         <p id="home-message" class="type-body notice" hidden></p>
-        <ul id="project-list" class="project-grid" aria-labelledby="home-heading"></ul>
+        <section aria-labelledby="projects-heading">
+          <h2 id="projects-heading" class="type-heading">Projects</h2>
+          <ul id="project-list" class="project-grid" aria-labelledby="projects-heading"></ul>
+        </section>
+        <section aria-labelledby="recent-exports-heading">
+          <h2 id="recent-exports-heading" class="type-heading">Recent exports</h2>
+          <p id="recent-exports-message" class="type-caption">No exports yet.</p>
+          <ul id="recent-exports-list" class="recent-export-list" aria-labelledby="recent-exports-heading"></ul>
+        </section>
 
-        <h2 id="proposals-home-heading" class="type-heading">Path proposals</h2>
+        <h2 id="proposals-home-heading" class="type-heading" hidden>Path proposals</h2>
         <p id="proposals-home-message" class="type-body notice" hidden></p>
         <ul id="proposal-list" class="project-list" aria-labelledby="proposals-home-heading"></ul>
       </div>

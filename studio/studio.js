@@ -89,6 +89,7 @@ import {
   bindNewProject,
   newProjectComposeHref,
   renderProjectCards,
+  renderRecentExports,
   renderProposalLinks,
   showHomeNotice,
 } from './workspace-home.js';
@@ -1923,7 +1924,7 @@ async function loadHome() {
   composePsdSessionProjectId = null;
   currentProposalId = null;
   currentProposalView = null;
-  setSiteHeaderVisible(true);
+  setSiteHeaderVisible(false);
   homeView?.removeAttribute('hidden');
   projectView?.setAttribute('hidden', '');
   proposalView?.setAttribute('hidden', '');
@@ -1974,6 +1975,7 @@ async function loadHome() {
     if (projectList) renderProjectCards(document, projectList, body.projects ?? []);
   }
 
+  void loadRecentExports();
   const proposals = await api('/api/proposals');
   if (!proposals.response.ok) {
     showHomeNotice(
@@ -1982,8 +1984,29 @@ async function loadHome() {
     );
     return;
   }
-  showHomeNotice(proposalsHomeMessage, proposals.body.message);
+  const proposalsHeading = document.getElementById("proposals-home-heading");
+  if (proposalsHeading) proposalsHeading.hidden = !(proposals.body.proposals?.length);
+  showHomeNotice(proposalsHomeMessage, proposals.body.proposals?.length ? proposals.body.message : "");
   if (proposalList) renderProposalLinks(document, proposalList, proposals.body.proposals ?? []);
+}
+
+async function loadRecentExports() {
+  const list = document.getElementById('recent-exports-list');
+  const message = document.getElementById('recent-exports-message');
+  if (!list || !message) return;
+  list.replaceChildren();
+  message.hidden = false;
+  message.textContent = 'Loading recent exports…';
+  try {
+    const { response, body } = await api('/api/recent-exports');
+    if (!response.ok) throw Error('Could not list recent exports.');
+    const exports = body.exports ?? [];
+    renderRecentExports(document, list, exports);
+    message.textContent = exports.length ? '' : 'No exports yet.';
+    message.hidden = exports.length > 0;
+  } catch {
+    message.textContent = 'Recent exports could not be loaded.';
+  }
 }
 
 /**

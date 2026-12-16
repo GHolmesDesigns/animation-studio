@@ -75,7 +75,7 @@ class AuthoredSceneSession {
  * caller's open project is left unchanged (decision 0021).
  * @param {Project} project
  * @param {string} sceneId
- * @param {{ penPath?: string, pen?: import('../scene/pen.js').PenSprite }} [options] penPath selects a hand or pen asset;
+ * @param {{ penPath?: string, pen?: import('../scene/pen.js').PenSprite | null }} [options] penPath selects a hand or pen asset;
  *   pen reuses one already loaded and validated; omitted uses the repository placeholder
  * @returns {{ ok: true, preview: ProjectPreview } | { ok: false, errors: import('../scene/pen.js').PenError[] }}
  */
