@@ -173,7 +173,7 @@ test('empty projects and scenes explain the next action', () => {
 test('Animate routes scene choice to the picture and leaves edits in number fields', () => {
   const js = readFileSync(new URL('./studio.js', import.meta.url), 'utf8');
   const timeline = readFileSync(new URL('./timeline.js', import.meta.url), 'utf8');
-  assert.match(js, /function chooseAnimateScene[\s\S]*?void showFrame\(frame, covered \? sceneId : null\)/);
+  assert.match(js, /function chooseAnimateScene[\s\S]*?void showFrame\(frame, sceneIsCovered\(currentTimingView, sceneId, frame\) \? sceneId : null\)/);
   assert.match(js, /setTimelinePlayhead\(document, frame, playing\)/);
   assert.doesNotMatch(timeline, /\bfetch\s*\(/);
 });
@@ -255,4 +255,18 @@ test('equal cues mark both scenes even when either has no duration', () => {
   assert.deepEqual(buildTimelineModel(touching, 'scn_1').scenes.map((scene) => scene.overlap), [false, false]);
   touching.scenes[1].cueFrames -= 1;
   assert.deepEqual(buildTimelineModel(touching, 'scn_1').scenes.map((scene) => scene.overlap), [true, true]);
+});
+
+test('a controlled layer selection follows the panel and reports timeline choices', () => {
+  const view = project();
+  const { doc, root } = fakeDocument();
+  const selected = [];
+  const handlers = { onSeek() {}, onSelectScene() {}, onSelectLayer: (id) => selected.push(id), selectedLayerId: 'lyr_b' };
+  renderTimeline(doc, root, view, 'scn_1', 0, handlers);
+  assert.equal(doc.getElementById('timeline-layer-lyr_b').getAttribute('aria-pressed'), 'true');
+  doc.getElementById('timeline-layer-lyr_a').fire('click');
+  assert.deepEqual(selected, ['lyr_a']);
+  renderTimeline(doc, root, view, 'scn_1', 0, { ...handlers, selectedLayerId: 'lyr_a' });
+  assert.equal(doc.getElementById('timeline-layer-lyr_a').getAttribute('aria-pressed'), 'true');
+  assert.equal(doc.getElementById('timeline-layer-lyr_b').getAttribute('aria-pressed'), 'false');
 });

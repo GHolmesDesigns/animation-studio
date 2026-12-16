@@ -245,15 +245,17 @@ test('scene timing controls name each cue and hold, and a refusal leaves the oth
   assert.equal(cueA.value, '9');
 });
 
-test('the project page mounts the scene list and only applies a successful timing write', () => {
+test('the project page mounts the selected panel and applies only successful timing writes', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
-  assert.match(html, /id="scene-timing-heading"/);
-  assert.match(html, /id="scene-list"/);
-  assert.match(html, /aria-labelledby="scene-timing-heading"/);
-  assert.match(js, /from '\.\/scene-timing\.js'/);
+  assert.match(html, /id="selected-item-heading"/);
+  assert.match(html, /id="selected-item-panel"/);
+  assert.match(html, /aria-labelledby="selected-item-heading"/);
+  assert.doesNotMatch(html, /id="scene-list"|id="object-timing"/);
   assert.match(js, /saveSceneTiming\(/);
-  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*setProjectSaveState\('error', result\.message\);\s*showSceneTimingError\(/);
+  assert.match(js, /if \(!result\.ok\) return \{ ok: false, message: result\.message/);
+  assert.match(js, /if \(result\.posted && result\.view\) \{/);
+  assert.match(js, /applyTimingView\(result\.view, \{ preservePanel: true \}\)/);
   assert.match(js, /scrubMaxFrame\(/);
   assert.match(js, /cuePreviewFrame\(/);
   const rows = projectMetaRows(sampleView());

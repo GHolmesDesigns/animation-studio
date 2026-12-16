@@ -1,0 +1,248 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { saveSceneTiming, sceneTimingView } from './scene-timing.js';
+import { saveObjectTiming } from './object-timing.js';
+import { createSelectedItemPanel, layerCueToSceneTime, panelFieldValue, panelLayers, shouldSelectDraggedScene } from './selected-item-panel.js';
+
+function fixture() {
+  return sceneTimingView({
+    durationTicks: 12000, durationFrames: 600,
+    narration: { words: [{ index: 0, text: 'First', startTicks: 0 }, { index: 1, text: 'second', startTicks: 600 }] },
+    scenes: [
+      { id: 'scn_1', name: 'First scene', order: 0, cueTicks: 1200, durationTicks: 3600, holdTicks: 0,
+        phrase: 'First opening', drawingOrder: ['lyr_b', 'lyr_a'],
+        layers: [{ id: 'lyr_a', name: 'A', stackIndex: 0 }, { id: 'lyr_b', name: 'B', stackIndex: 1 }],
+        objectCues: [{ layerId: 'lyr_a', cueTicks: 600, drawDurationTicks: null, normalDrawDurationTicks: 1200 },
+          { layerId: 'lyr_b', cueTicks: 0, drawDurationTicks: 600, anchor: { wordIndex: 1 } }] },
+      { id: 'scn_2', name: 'Last scene', order: 1, cueTicks: 6000, durationTicks: 3000, holdTicks: 600,
+        phrase: null, drawingOrder: [], layers: [], objectCues: [] },
+    ],
+  });
+}
+
+function documentFixture() {
+  function createElement(tag) {
+    const attrs = {};
+    const listeners = {};
+    const node = {
+      tag, id: '', value: '', placeholder: '', textContent: '', children: [], attrs,
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = children; },
+      setAttribute(key, value) { attrs[key] = String(value); },
+      getAttribute(key) { return attrs[key] ?? null; },
+      removeAttribute(key) { delete attrs[key]; },
+      addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
+      querySelectorAll(selector) {
+        const tags = selector.split(',').map((part) => part.trim());
+        return this.children.flatMap(function walk(child) {
+          return [...(tags.includes(child.tag) ? [child] : []), ...child.children.flatMap(walk)];
+        });
+      },
+      querySelector(selector) {
+        const cls = selector.startsWith('.') ? selector.slice(1) : '';
+        return this.children.flatMap(function walk(child) {
+          return [child, ...child.children.flatMap(walk)];
+        }).find((child) => child.className?.split(' ').includes(cls)) ?? null;
+      },
+      fire(type, event = {}) { for (const fn of listeners[type] ?? []) fn({ preventDefault() {}, ...event }); },
+    };
+    return node;
+  }
+  const root = createElement('div');
+  const doc = {
+    createElement,
+    getElementById(id) {
+      function find(node) { return node.id === id ? node : node.children.map(find).find(Boolean) ?? null; }
+      return find(root);
+    },
+  };
+  return { doc, root };
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+function mount(onSave = async (edit) => ({ ok: true, value: edit.raw })) {
+  const { doc, root } = documentFixture();
+  const selections = [];
+  const saves = [];
+  const panel = createSelectedItemPanel(doc, root, {
+    onSelectScene: (id) => selections.push(id), onSelectLayer: (id) => selections.push(id),
+    onSave: (edit) => { saves.push(edit); return onSave(edit); },
+  });
+  const view = fixture();
+  panel.render(view, { sceneId: 'scn_1', layerId: null });
+  const field = (key) => root.querySelectorAll('input, select').find((node) => node.getAttribute('data-panel-key') === key);
+  return { doc, root, panel, view, field, saves, selections };
+}
+
+test('the selected scene shows drawing order and absolute layer starts, with keyboard controls in both directions', () => {
+  const { doc, panel, view, field, saves, selections } = mount();
+  assert.deepEqual(panelLayers(view.scenes[0]).map((layer) => layer.id), ['lyr_b', 'lyr_a']);
+  assert.equal(field('scene-cue:scn_1:').value, '0:02.00');
+  assert.equal(field('scene-hold:scn_1:').value, '0 s');
+  doc.getElementById('selected-layer-lyr_a').fire('click');
+  assert.deepEqual(selections, ['lyr_a']);
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  assert.equal(field('layer-cue:scn_1:lyr_a').value, '0:03.00');
+  assert.equal(doc.getElementById('selected-layer-lyr_a').getAttribute('aria-pressed'), 'true');
+  doc.getElementById('selected-scene-scn_1').fire('click');
+  assert.deepEqual(selections, ['lyr_a', 'scn_1']);
+  for (const input of [field('layer-cue:scn_1:lyr_a'), field('layer-duration:scn_1:lyr_a'), field('layer-anchor:scn_1:lyr_a')]) {
+    input.fire('keydown', { key: 'Tab' });
+    input.fire('blur');
+    assert.ok(input.getAttribute('aria-describedby'));
+    const label = doc.getElementById(input.id + '-error');
+    assert.equal(label.getAttribute('role'), 'alert');
+  }
+  assert.equal(saves.length, 0);
+  panel.render(view, { sceneId: 'scn_2', layerId: null });
+  assert.equal(field('scene-hold:scn_2:').value, '1 s');
+});
+
+test('Enter and leaving save once, Escape restores, and refusals keep the value and announced reason', async () => {
+  const { doc, panel, view, field, saves } = mount(async (edit) =>
+    edit.raw === 'bad' ? { ok: false, message: 'Enter a valid time.' } : { ok: true, value: edit.raw });
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const cue = field('layer-cue:scn_1:lyr_a');
+  cue.value = '0:04.00'; cue.fire('input'); cue.fire('keydown', { key: 'Enter' }); cue.fire('blur');
+  await settle();
+  assert.equal(saves.length, 1);
+  const duration = field('layer-duration:scn_1:lyr_a');
+  duration.value = 'bad'; duration.fire('input'); duration.fire('blur');
+  await settle();
+  assert.equal(duration.value, 'bad');
+  assert.equal(duration.getAttribute('aria-invalid'), 'true');
+  assert.equal(doc.getElementById(duration.id + '-error').textContent, 'Enter a valid time.');
+  panel.render(view, { sceneId: 'scn_2', layerId: null });
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const restored = field('layer-duration:scn_1:lyr_a');
+  assert.equal(restored.value, 'bad');
+  restored.fire('keydown', { key: 'Escape' });
+  assert.equal(restored.value, '');
+  assert.equal(restored.getAttribute('aria-invalid'), null);
+  assert.equal(saves.length, 2);
+});
+
+test('opening words survive scene changes and every draft is supplied to matching', async () => {
+  const { panel, view, field, saves } = mount();
+  const first = field('phrase:scn_1:');
+  first.value = 'First changed'; first.fire('input'); first.fire('blur');
+  panel.render(view, { sceneId: 'scn_2', layerId: null });
+  const last = field('phrase:scn_2:');
+  last.value = 'Second changed'; last.fire('input'); last.fire('blur');
+  panel.render(view, { sceneId: 'scn_1', layerId: null });
+  assert.equal(field('phrase:scn_1:').value, 'First changed');
+  assert.deepEqual(panel.phrases(view), [
+    { sceneId: 'scn_1', phrase: 'First changed' }, { sceneId: 'scn_2', phrase: 'Second changed' },
+  ]);
+  await settle();
+  assert.equal(saves.length, 2);
+  panel.render(view, { sceneId: 'scn_2', layerId: null });
+  const closing = field('phrase:scn_2:');
+  closing.value = ''; closing.fire('input');
+  assert.equal(panel.phrases(view)[1].phrase, null);
+});
+
+test('project-clock starts become scene-local ticks for the existing save route', async () => {
+  const view = fixture();
+  const converted = layerCueToSceneTime('0:04.00', 1200, 600);
+  assert.deepEqual(converted, { ok: true, raw: '0:02.00' });
+  assert.equal(layerCueToSceneTime('0:01.00', 1200, 600).ok, false);
+  assert.equal(panelFieldValue(view, { field: 'layer-cue', sceneId: 'scn_1', layerId: 'lyr_a', raw: '' }), '0:03.00');
+  let body;
+  const result = await saveObjectTiming(async (_path, init) => {
+    body = JSON.parse(init.body);
+    return Response.json({ ok: true, project: view });
+  }, 'prj_fixture', 'cue', 'scn_1', 'lyr_a', converted.raw, view);
+  assert.equal(result.ok, true);
+  assert.deepEqual(body, { sceneId: 'scn_1', layerId: 'lyr_a', cueTicks: 1200 });
+});
+
+test('selecting a layer only changes selection and leaves the playhead and playback alone', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('./studio.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function chooseAnimateLayer(');
+  const end = source.indexOf('function renderTimelinePanel(', start);
+  assert.ok(start >= 0 && end > start);
+  const selection = source.slice(start, end);
+  assert.equal(/\b(?:showFrame|updatePlayhead|revealTimelineFrame|stopPlayback)\s*\(/.test(selection), false);
+});
+
+test('moving a scene refreshes cached absolute layer starts and keeps refused edits recoverable', async () => {
+  const { panel, view, field } = mount(async () => ({ ok: false, message: 'Invalid time.' }));
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_b' });
+  assert.equal(field('layer-cue:scn_1:lyr_b').value, '0:02.00');
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const rejected = field('layer-cue:scn_1:lyr_a');
+  rejected.value = 'bad'; rejected.fire('input'); rejected.fire('blur');
+  await settle();
+  const moved = structuredClone(view);
+  moved.scenes[0].cueTicks = 1800;
+  moved.scenes[0].cueFrames = 90;
+  panel.refresh(moved);
+  panel.render(moved, { sceneId: 'scn_1', layerId: 'lyr_b' });
+  assert.equal(field('layer-cue:scn_1:lyr_b').value, '0:03.00');
+  panel.render(moved, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const restored = field('layer-cue:scn_1:lyr_a');
+  assert.equal(restored.value, 'bad');
+  assert.equal(restored.getAttribute('aria-invalid'), 'true');
+  restored.fire('keydown', { key: 'Escape' });
+  assert.equal(restored.value, '0:04.00');
+});
+
+test('every scene pause saves on Enter or leaving, and a refusal preserves the saved value', async () => {
+  let stored = fixture();
+  const writes = [];
+  let panel;
+  const ui = mount(async (edit) => {
+    const result = await saveSceneTiming(async (path, init) => {
+      const body = JSON.parse(init.body);
+      writes.push({ path, body });
+      stored = structuredClone(stored);
+      stored.scenes.find((scene) => scene.id === body.sceneId).holdTicks = body.holdTicks;
+      return Response.json({ ok: true, project: stored });
+    }, 'prj_fixture', 'hold', edit.sceneId, edit.raw, stored);
+    if (!result.ok) return { ok: false, message: result.message };
+    panel.refresh(result.view);
+    return { ok: true, value: panelFieldValue(result.view, edit) };
+  });
+  panel = ui.panel;
+  const hold = ui.field('scene-hold:scn_1:');
+  hold.value = '2 s'; hold.fire('input'); hold.fire('keydown', { key: 'Enter' }); hold.fire('blur');
+  await settle();
+  assert.deepEqual(writes, [{ path: '/api/projects/prj_fixture/timing/scene-hold', body: { sceneId: 'scn_1', holdTicks: 1200 } }]);
+  hold.value = 'bad'; hold.fire('input'); hold.fire('blur');
+  await settle();
+  assert.equal(hold.value, 'bad');
+  assert.equal(hold.getAttribute('aria-invalid'), 'true');
+  assert.equal(stored.scenes[0].holdTicks, 1200);
+  hold.fire('keydown', { key: 'Escape' });
+  assert.equal(hold.value, '2 s');
+  hold.value = '3 s'; hold.fire('input'); hold.fire('blur');
+  await settle();
+  assert.equal(writes.length, 2);
+  panel.reset();
+  panel.render(stored, { sceneId: 'scn_1', layerId: null });
+  assert.equal(ui.field('scene-hold:scn_1:').value, '3 s');
+});
+
+test('a pathless drawing layer shows and saves its visibility start', async () => {
+  const { panel, view, field } = mount();
+  view.scenes[0].layers[0].hasPaths = false;
+  Object.assign(view.scenes[0].objectCues[0], { cueTicks: 1200, visibleFromTicks: 600, reveal: 'draw' });
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  assert.equal(field('layer-cue:scn_1:lyr_a').value, '0:03.00');
+  assert.equal(field('layer-duration:scn_1:lyr_a').readOnly, true);
+  assert.equal(field('layer-duration:scn_1:lyr_a').placeholder, '');
+  let body;
+  const result = await saveObjectTiming(async (path, init) => {
+    assert.equal(path, '/api/projects/prj_fixture/timing/object-visible-from');
+    body = JSON.parse(init.body);
+    return Response.json({ ok: true, project: view });
+  }, 'prj_fixture', 'visible', 'scn_1', 'lyr_a', '0:02.00', view);
+  assert.equal(result.ok, true);
+  assert.deepEqual(body, { sceneId: 'scn_1', layerId: 'lyr_a', visibleFromTicks: 1200 });
+});
+
+test('a completed drag cannot replace a later scene or field selection', () => {
+  assert.equal(shouldSelectDraggedScene(4, 4), true);
+  assert.equal(shouldSelectDraggedScene(4, 5), false);
+});

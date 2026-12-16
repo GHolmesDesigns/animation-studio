@@ -2216,3 +2216,38 @@ textarea:focus-visible {
 }
 .timeline-word-mismatch { border: 2px dashed var(--ink); }
 .timeline-word-warning { margin: 4px 8px; font-size: 0.85rem; color: var(--ink); }
+
+/* The Animate panel follows the current scene and layer selection. */
+.selected-item-section { min-width: 0; }
+.selected-scene-title { width: 100%; text-align: left; }
+.selected-scene-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-3) 0;
+}
+.selected-scene-facts dt, .selected-scene-facts dd { margin: 0; }
+.selected-layer-list { list-style: none; padding: 0; margin: var(--space-2) 0 var(--space-4); }
+.selected-layer-list li + li { margin-top: var(--space-1); }
+.selected-layer-button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.selected-layer-button[aria-pressed="true"], .selected-scene-title[aria-pressed="true"] {
+  border-color: var(--ink);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+.selected-item-fields, .selected-item-field { display: grid; gap: var(--space-2); }
+.selected-item-fields { gap: var(--space-3); }
+.selected-item-field input, .selected-item-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-3);
+}
+.selected-item-field p { margin: 0; }
+.selected-item-error:empty { margin: 0; }
+.selected-item-field [aria-invalid="true"] { border-color: var(--ink); border-width: 2px; }

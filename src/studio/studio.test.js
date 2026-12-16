@@ -1182,6 +1182,7 @@ test('studio timing edits persist across reopen and show on the project summary'
         name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: null,
+        normalDrawDurationTicks: 200,
         visibleFromTicks: null,
         drawEndTicks: 200,
         reveal: 'draw',
@@ -1231,6 +1232,7 @@ test('studio timing edits persist across reopen and show on the project summary'
         name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: 7,
+        normalDrawDurationTicks: 200,
         visibleFromTicks: null,
         drawEndTicks: 7,
         reveal: 'draw',
@@ -1754,7 +1756,7 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
 
       const page = await fetch(`http://127.0.0.1:${port}/projects/page_cut`);
       assert.equal(page.status, 200);
-      assert.match(await page.text(), /id="scene-list"/);
+      assert.match(await page.text(), /id="selected-item-panel"/);
       const module = await fetch(`http://127.0.0.1:${port}/scene-timing.js`);
       assert.equal(module.status, 200);
       assert.match(module.headers.get('content-type') ?? '', /javascript/);
@@ -1788,16 +1790,17 @@ test('project page scene cue and hold survive reload, and a refusal writes nothi
   }
 });
 
-test('the project page mounts the object table and refreshes preview after a successful write', () => {
+test('the project page mounts the selected panel and refreshes preview only after a successful write', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
-  assert.match(html, /id="object-timing-heading"/);
-  assert.match(html, /id="object-timing"/);
-  assert.match(html, /aria-labelledby="object-timing-heading"/);
+  assert.match(html, /id="selected-item-heading"/);
+  assert.match(html, /id="selected-item-panel"/);
+  assert.match(html, /aria-labelledby="selected-item-heading"/);
+  assert.doesNotMatch(html, /id="object-timing"/);
   assert.match(js, /from '\.\/object-timing\.js'/);
   assert.match(js, /saveObjectTiming\(/);
-  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*setProjectSaveState\('error', result\.message\);\s*showObjectTimingError\(/);
-  assert.match(js, /setObjectTimingStatus\([\s\S]*?\);\s*await showFrame\(currentFrame\)/);
+  assert.match(js, /if \(!result\.ok\) return \{ ok: false, message: result\.message/);
+  assert.match(js, /if \(result\.posted && result\.view\) \{[\s\S]*?applyTimingView\(result\.view, \{ preservePanel: true \}\)[\s\S]*?void showFrame\(currentFrame\)/);
 });
 
 /**
@@ -1943,7 +1946,7 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
 
       const page = await fetch('http://127.0.0.1:' + port + '/projects/object_cut');
       assert.equal(page.status, 200);
-      assert.match(await page.text(), /id="object-timing"/);
+      assert.match(await page.text(), /id="selected-item-panel"/);
       const module = await fetch('http://127.0.0.1:' + port + '/object-timing.js');
       assert.equal(module.status, 200);
       assert.match(module.headers.get('content-type') ?? '', /javascript/);

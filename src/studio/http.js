@@ -221,8 +221,12 @@ function namedLayer(summary, sceneId, layerId) {
  * @param {Parameters<typeof namedScene>[0]} summary
  */
 function timingLabel(request, summary) {
+  if (request.action === 'scene-phrase') return `Set opening words for ${namedScene(summary, request.body.sceneId)}`;
   if (request.action === 'scene-cue') return `Set start for ${namedScene(summary, request.body.sceneId)}`;
   if (request.action === 'scene-hold') return `Set pause at the end for ${namedScene(summary, request.body.sceneId)}`;
+  if (request.action === 'object-visible-from') {
+    return `Set start for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
+  }
   if (request.action === 'object-cue') {
     return `Set start for ${namedLayer(summary, request.body.sceneId, request.body.layerId)}`;
   }
@@ -788,7 +792,7 @@ export function createStudioServer(options = {}) {
       }
 
       const timingMatch = pathname.match(
-        /^\/api\/projects\/([^/]+)\/timing\/(scene-cue|scene-hold|object-cue|object-duration|object-anchor)$/,
+        /^\/api\/projects\/([^/]+)\/timing\/(scene-cue|scene-hold|scene-phrase|object-cue|object-visible-from|object-duration|object-anchor)$/,
       );
       if (timingMatch) {
         if (method !== 'POST') {
@@ -817,8 +821,12 @@ export function createStudioServer(options = {}) {
         const now = studioTicks();
         const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
         const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
+          if (request.action === 'scene-phrase') return session.setScenePhrase(request.body.sceneId, request.body.phrase);
           if (request.action === 'scene-cue') return session.setSceneCue(request.body.sceneId, request.body.cueTicks);
           if (request.action === 'scene-hold') return session.setSceneHold(request.body.sceneId, request.body.holdTicks);
+          if (request.action === 'object-visible-from') {
+            return session.setObjectVisibleFrom(request.body.sceneId, request.body.layerId, request.body.visibleFromTicks);
+          }
           if (request.action === 'object-cue') {
             return session.setObjectCue(request.body.sceneId, request.body.layerId, request.body.cueTicks);
           }

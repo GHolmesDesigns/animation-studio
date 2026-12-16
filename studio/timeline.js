@@ -13,7 +13,7 @@ const ZOOM_FACTOR = 2;
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, duration: number, overlap: boolean, selected: boolean }} SceneBlock */
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null }} LayerBar */
 /** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
-/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
+/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
 /** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
 /** @type {WeakMap<HTMLElement, TimelineState>} */
 const states = new WeakMap();
@@ -235,6 +235,7 @@ export function renderTimeline(doc, root, view, selectedSceneId, frame, handlers
     });
   }
   if (state.model.selectedSceneId !== model.selectedSceneId) state.selectedLayer = null;
+  if ('selectedLayerId' in handlers) state.selectedLayer = handlers.selectedLayerId ?? null;
   state.active = true;
   state.model = model;
   state.handlers = handlers;
@@ -406,6 +407,7 @@ function paint(root, state) {
     const bar = item(lane.track, 'timeline-layer-' + layer.id, layer.name, layer.start, layer.length,
       state.selectedLayer === layer.id, 'timeline-layer-bar', () => {
         state.selectedLayer = layer.id;
+        if (state.handlers.onSelectLayer) { state.handlers.onSelectLayer(layer.id); return; }
         paint(root, state);
         doc.getElementById('timeline-layer-' + layer.id)?.focus();
       });

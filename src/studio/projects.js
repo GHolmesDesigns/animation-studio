@@ -16,7 +16,7 @@ import {
 import {
   PROJECT_FILE, ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
-import { ticksToFrame } from '../scene/timeline.js';
+import { resolveTimeline, ticksToFrame } from '../scene/timeline.js';
 import { commitStudioHistory, pruneStudioHistory, snapshotStudioTree } from './history.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { mixPlan } from '../scene/mix-plan.js';
@@ -104,6 +104,14 @@ export function studioProjectSummary(project, folderId) {
       const pathLayers = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
       const layersWithPaths = new Set(pathLayers.values());
       const drawEnds = new Map();
+      const normalSpans = new Map();
+      if (entry && scene.objectCues.length > 0) {
+        for (const stroke of resolveTimeline(entry.scene).strokes) {
+          const span = normalSpans.get(stroke.layerId);
+          if (span) span.end = stroke.endTicks;
+          else normalSpans.set(stroke.layerId, { start: stroke.startTicks, end: stroke.endTicks });
+        }
+      }
       for (const stroke of entry?.timing.strokes ?? []) {
         const layer = pathLayers.get(stroke.pathId);
         if (layer !== undefined) drawEnds.set(layer, Math.max(drawEnds.get(layer) ?? 0, stroke.endTicks));
@@ -166,6 +174,8 @@ export function studioProjectSummary(project, folderId) {
           name: layerNames.get(cue.layerId) || cue.layerId,
           cueTicks: cue.cueTicks,
           drawDurationTicks: cue.drawDurationTicks ?? null,
+          normalDrawDurationTicks: normalSpans.has(cue.layerId)
+            ? normalSpans.get(cue.layerId).end - normalSpans.get(cue.layerId).start : null,
           visibleFromTicks: cue.visibleFromTicks ?? null,
           drawEndTicks: cue.reveal?.mode === 'pop' ? cue.cueTicks : cue.reveal && cue.reveal.mode !== 'draw'
             ? cue.cueTicks + cue.reveal.durationTicks

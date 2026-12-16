@@ -433,6 +433,37 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
       /** @type {Array<{ name: string, label: string, added: number, run: () => Promise<void> }>} */
       const cases = [
         {
+          name: 'timing pathless layer visibility',
+          label: 'Set start for 02-torso',
+          added: 1,
+          run: async () => {
+            const dir = savePilot(projectsDir, 'timing_visible');
+            await roundTrip(port, 'timing_visible', dir, async () => {
+              const result = await postJson(port, '/api/projects/timing_visible/timing/object-visible-from', {
+                sceneId: 'scn_a', layerId: 'lyr_torso', visibleFromTicks: TICKS_PER_FRAME,
+              });
+              assert.equal(result.response.status, 200, JSON.stringify(result.body));
+              const cue = result.body.project.scenes[0].objectCues.find((row) => row.layerId === 'lyr_torso');
+              assert.equal(cue.visibleFromTicks, TICKS_PER_FRAME);
+            }, { label: 'Set start for 02-torso', added: 1 });
+          },
+        },
+        {
+          name: 'timing scene-phrase',
+          label: 'Set opening words for Scene 2',
+          added: 1,
+          run: async () => {
+            const dir = savePilot(projectsDir, 'timing_phrase');
+            await roundTrip(port, 'timing_phrase', dir, async () => {
+              const result = await postJson(port, '/api/projects/timing_phrase/timing/scene-phrase', {
+                sceneId: 'scn_b', phrase: 'A synthetic opening',
+              });
+              assert.equal(result.response.status, 200, JSON.stringify(result.body));
+              assert.equal(result.body.project.scenes[1].phrase, 'A synthetic opening');
+            }, { label: 'Set opening words for Scene 2', added: 1 });
+          },
+        },
+        {
           name: 'timing scene-cue',
           label: 'Set start for Scene 2',
           added: 1,
@@ -1292,6 +1323,30 @@ test('freeze snapshots and export files are not recorded and survive undo', asyn
       assert.equal(hashStudioProjectState(dir), hashStudioProjectStateBefore);
       assert.equal(readFileSync(sentinel).toString(), 'export-artifact');
       assert.equal(existsSync(join(dir, 'renders', 'snap_hist', 'snapshot.json')), true);
+    });
+  } finally {
+    cleanup(projectsDir);
+  }
+});
+
+test('invalid opening words leave the project and history untouched', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-phrase-refusal-'));
+  try {
+    await withStudio(projectsDir, () => 7, async (port) => {
+      await createBlank(port, 'phrase_refusal');
+      const dir = join(projectsDir, 'phrase_refusal');
+      const before = fingerprintAll(dir);
+      for (const body of [
+        { sceneId: 'scn_001', phrase: '' },
+        { sceneId: 'scn_001', phrase: 'x'.repeat(201) },
+        { sceneId: '../outside', phrase: 'Opening' },
+        { sceneId: 'scn_001', phrase: 'Opening', extra: true },
+      ]) {
+        const result = await postJson(port, '/api/projects/phrase_refusal/timing/scene-phrase', body);
+        assert.equal(result.response.status, 400);
+        assert.equal(fingerprintAll(dir), before);
+      }
+      assert.equal((await historyOf(port, 'phrase_refusal')).body.undoCount, 0);
     });
   } finally {
     cleanup(projectsDir);
