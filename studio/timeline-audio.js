@@ -149,7 +149,7 @@ function drawWaveform(doc, waveform, scale, width, videoTicks, clip) {
 /** @typedef {{ projectId: string | null, loader: ReturnType<typeof createWaveformLoader>,
  * voiceControls: HTMLElement | null, voiceStatus: HTMLElement | null, voiceProgress: HTMLElement | null,
  * musicControls: HTMLElement | null, musicStatus: HTMLElement | null,
- * onAddVoice: () => void, onAddMusic: () => void, onLoadWords: () => void, open: { voice: boolean, music: boolean } }} AudioRows */
+ * onAddVoice: () => void, onAddMusic: () => void, onLoadWords: () => void, onSelectWord?: (index: number) => void, open: { voice: boolean, music: boolean } }} AudioRows */
 
 /** @param {Document} doc @param {HTMLElement} track @param {AudioTrack} kind
  * @param {{ audio: AudioRows, view: import('./scene-timing.js').SceneTimingView, scale: number,
@@ -215,7 +215,10 @@ export function renderAudioTrack(doc, track, kind, options) {
           if (label.index !== null && label.index === selectedWord) {
             button.className += ' timeline-voice-linked'; button.setAttribute('aria-current', 'true');
           }
-          button.addEventListener('click', () => onSeek(Math.round(label.ticks / (TICKS_PER_SECOND / 30))));
+          button.addEventListener('click', () => {
+            onSeek(Math.round(label.ticks / (TICKS_PER_SECOND / 30)));
+            if (label.index !== null) audio.onSelectWord?.(label.index);
+          });
           visual.append(button);
         }
       }

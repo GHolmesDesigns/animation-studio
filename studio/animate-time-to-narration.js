@@ -77,19 +77,17 @@ export function timeToNarrationDisabledReason(project, scenes) {
   if (!Array.isArray(scenes) || scenes.length === 0) {
     return 'This project has no scenes to time.';
   }
+  const missing = [];
   for (let i = 0; i < scenes.length; i += 1) {
     const phrase = scenes[i]?.phrase;
-    const isLast = i === scenes.length - 1;
-    const name = typeof scenes[i]?.sceneId === 'string' ? scenes[i].sceneId : `scene ${i + 1}`;
-    if (phrase === null) {
-      if (!isLast) {
-        return `Only the last scene may use “no words (closing scene)”. Fill an opening phrase for ${name}.`;
-      }
-      continue;
-    }
-    if (typeof phrase !== 'string' || phrase.trim() === '') {
-      return `Enter an opening phrase for every scene, or mark the last scene as “no words (closing scene)”. Missing: ${name}.`;
-    }
+    if (i === scenes.length - 1 && phrase === null) continue;
+    if (typeof phrase === 'string' && phrase.trim() !== '') continue;
+    const scene = project?.scenes?.find((row) => row.id === scenes[i]?.sceneId);
+    missing.push(typeof scene?.name === 'string' ? scene.name : 'Scene ' + (i + 1));
+  }
+  if (missing.length) {
+    const names = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(missing);
+    return 'Choose a starting word for ' + names + '.';
   }
   return '';
 }
@@ -97,15 +95,19 @@ export function timeToNarrationDisabledReason(project, scenes) {
 /**
  * Scene id named by a refusal, when the server or path carries one.
  * @param {unknown} body
+ * @param {ReadonlyArray<TimeScenePhrase>} [scenes]
  * @returns {string | null}
  */
-export function refusedTimingSceneId(body) {
+export function refusedTimingSceneId(body, scenes = []) {
   const record = /** @type {{
  *   errors?: Array<{ message?: string, path?: string }>,
  *   stoppedAt?: { scene?: string | null },
  * }} */ (body);
   const stopped = record?.stoppedAt?.scene;
   if (typeof stopped === 'string' && stopped.length > 0) return stopped;
+  const path = record?.errors?.[0]?.path;
+  const index = typeof path === 'string' ? /^\/scenes\/(\d+)(?:\/|$)/.exec(path) : null;
+  if (index && scenes[Number(index[1])]) return scenes[Number(index[1])].sceneId;
   const message = record?.errors?.[0]?.message;
   if (typeof message === 'string') {
     const named = message.match(/^Scene\s+(\S+):/);
@@ -328,7 +330,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
           message: animateTimeToNarrationErrorMessage(payload),
           code: payload?.errors?.[0]?.code,
           candidates: payload?.errors?.[0]?.candidates,
-          sceneId: refusedTimingSceneId(payload),
+          sceneId: refusedTimingSceneId(payload, scenes),
         };
       } catch {
         return {
@@ -385,7 +387,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
         message: animateTimeToNarrationErrorMessage(event),
         code: errors?.[0]?.code,
         candidates: errors?.[0]?.candidates,
-        sceneId: refusedTimingSceneId(event),
+        sceneId: refusedTimingSceneId(event, scenes),
         stoppedAt,
       };
     }
@@ -539,12 +541,11 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
 
   const proposalScenes = Array.isArray(result.proposal?.scenes) ? result.proposal.scenes : [];
   if (proposalScenes.length > 0) {
-    const block = doc.createElement('div');
+    const block = doc.createElement('details');
     block.className = 'animate-time-to-narration-proposal';
-    const heading = doc.createElement('h3');
-    heading.className = 'type-heading';
+    const heading = doc.createElement('summary');
     heading.id = 'animate-time-to-narration-proposal-heading';
-    heading.textContent = 'Proposal';
+    heading.textContent = 'Show details';
     block.append(heading);
 
     const table = doc.createElement('table');
@@ -593,26 +594,17 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
     nodes.push(block);
   }
 
-  const replaced = overwrittenHandSetNames(result.overwrittenHandSet);
-  if (replaced.length > 0) {
-    const block = doc.createElement('div');
-    block.className = 'animate-time-to-narration-replaced';
-    const heading = doc.createElement('h3');
-    heading.className = 'type-heading';
-    heading.id = 'animate-time-to-narration-replaced-heading';
-    heading.textContent = 'Hand-set values replaced';
-    const list = doc.createElement('ul');
-    list.className = 'animate-time-to-narration-replaced-list';
-    list.setAttribute('aria-labelledby', 'animate-time-to-narration-replaced-heading');
-    for (const name of replaced) {
-      const item = doc.createElement('li');
+  if (proposalScenes.length > 0) {
+    const replaced = overwrittenHandSetNames(result.overwrittenHandSet).map((name) => {
       let label = name;
-      for (const scene of result.project?.scenes ?? []) label = label.replace(`(${scene.id})`, `(${scene.name})`);
-      item.textContent = label;
-      list.append(item);
-    }
-    block.append(heading, list);
-    nodes.push(block);
+      for (const scene of result.project?.scenes ?? []) label = label.replace('(' + scene.id + ')', '(' + scene.name + ')');
+      return label;
+    });
+    const summary = doc.createElement('p');
+    summary.className = 'type-body animate-time-to-narration-summary';
+    summary.textContent = proposalScenes.length + (proposalScenes.length === 1 ? ' scene matched.' : ' scenes matched.')
+      + (replaced.length ? ' Hand-set timing replaced for ' + replaced.join(', ') + '.' : '');
+    nodes.unshift(summary);
   }
 
   root.replaceChildren(...nodes);

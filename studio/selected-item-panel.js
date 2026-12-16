@@ -95,7 +95,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
   async function submit(edit, draft) {
     const key = panelFieldKey(edit);
     const raw = draft.value;
-    if (raw === draft.saved || raw === draft.pending) return;
+    if (raw === draft.saved || raw === draft.pending) return { ok: true, value: draft.saved };
     draft.pending = raw;
     draft.error = '';
     showError(key, draft);
@@ -120,6 +120,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
       draft.error = result.message ?? 'The change could not be saved.';
     }
     showError(key, draft);
+    return result;
   }
 
   /**
@@ -277,9 +278,10 @@ export function createSelectedItemPanel(doc, root, handlers) {
         placeholder: isPathlessDrawLayer(scene, layer.id) ? '' : normal > 0 ? formatLength(normal) : 'Normal pen speed',
       });
       const words = narrationWordRows(view);
+      const linked = words.find((word) => word.index === cue?.anchor?.wordIndex);
       field(fields, 'Starts on word', edit('layer-anchor'), {
-        options: [{ value: '', label: 'None' }, ...words.map((word) => ({ value: String(word.index), label: word.index + ' · ' + word.text }))],
-        hint: words.length ? 'The word start takes effect when you match to narration.' : 'This project has no narration words.',
+        options: [{ value: '', label: 'None' }, ...(linked ? [{ value: String(linked.index), label: linked.text + ' · ' + formatMoment(linked.startTicks) }] : [])],
+        hint: words.length ? 'Choose a word in the narration transcript below.' : 'This project has no narration words.',
       });
     } else {
       const edit = (/** @type {PanelField} */ field) => ({ field, sceneId: scene.id, raw: '' });
@@ -289,6 +291,23 @@ export function createSelectedItemPanel(doc, root, handlers) {
         hint: view.scenes.at(-1)?.id === scene.id ? 'Leave blank for a closing scene without words.' : 'Used when matching to narration.',
       });
     }
+  }
+  /** Save a word choice through the same fields and write queue as typing.
+   * @param {PanelEdit} edit @returns {Promise<PanelResult>} */
+  async function pick(edit) {
+    if (!currentView) return { ok: false, message: 'No project is open.' };
+    const key = panelFieldKey(edit);
+    let draft = drafts.get(key);
+    if (!draft) {
+      const value = panelFieldValue(currentView, edit);
+      draft = { edit, saved: value, value, error: '', pending: null };
+      drafts.set(key, draft);
+    }
+    draft.value = edit.raw;
+    const input = liveField(key);
+    if (input && 'value' in input) /** @type {HTMLInputElement} */ (input).value = edit.raw;
+    if (edit.field === 'phrase') handlers.onPhraseChange?.();
+    return await submit(edit, draft);
   }
   /** @param {import('./scene-timing.js').SceneTimingView} view */
   function phrases(view) {
@@ -328,7 +347,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
       if (button) button.textContent = layer.name + ' · ' + formatMoment(scene.cueTicks + panelLayerStart(scene, layer.id));
     }
   }
-  return { render, reset, refresh, phrases };
+  return { render, reset, refresh, phrases, pick };
 }
 
 /** @param {number} started @param {number} current */
