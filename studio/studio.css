@@ -434,9 +434,11 @@ body {
 .compose-layout .compose-preview { grid-area: preview; }
 .compose-layout .compose-facts { grid-area: facts; }
 
-/* Compose arranges artwork, so it takes more of the window than a reading page. */
-.page:has(#view-project:not([hidden]) #mode-panel-compose:not([hidden])) {
+/* Compose has more room than a reading page while the project bar stays full width. */
+#mode-panel-compose:not([hidden]) {
   max-width: 80rem;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-7);
 }
 
 .compose-dock {
@@ -1966,8 +1968,3 @@ button.timeline-lane-label[aria-current="true"] {
   inset: 0;
 }
 #mode-panel-animate .animate-preview { align-items: stretch; }
-#mode-panel-compose:not([hidden]) {
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-6) var(--space-7);
-}
