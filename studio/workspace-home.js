@@ -5,6 +5,7 @@
 
 import { editorModeHref } from './editor-mode.js';
 import { composeSceneHref } from './compose-scenes.js';
+import { formatClock } from './time.js';
 import { FRAME_SIZE_OPTIONS, frameSizeValue, parseFrameSizeValue } from './frame-size.js';
 
 /** Rail controls that are not pages. */
@@ -156,54 +157,98 @@ function showInlineError(element, message) {
   element.textContent = text;
 }
 
-/**
- * @param {any} document
- * @param {any} list
- * @param {ReadonlyArray<any>} projects
- */
+/** @param {string | null | undefined} value */
+export function homeDate(value) {
+  if (!value) return 'Date unavailable';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Date unavailable';
+  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+/** @param {any} document @param {any} list @param {ReadonlyArray<any>} projects */
 export function renderProjectCards(document, list, projects) {
   list.replaceChildren();
-  for (const project of projects ?? []) {
+  const sorted = [...(projects ?? [])].sort((a, b) =>
+    String(b.modifiedAt ?? '').localeCompare(String(a.modifiedAt ?? '')) ||
+    String(a.folderId).localeCompare(String(b.folderId)));
+  for (const project of sorted) {
     const item = document.createElement('li');
+    item.className = 'project-card';
     if (project?.error) {
-      item.className = 'project-card project-card-error';
-      const message = typeof project.error.message === 'string'
-        ? project.error.message
-        : 'Project could not be opened.';
-      item.textContent = `${project.folderId}: ${message}`;
+      item.className += ' project-card-error';
+      const title = document.createElement('h3');
+      title.className = 'project-card-name';
+      title.textContent = String(project.folderId);
+      const reason = document.createElement('p');
+      reason.textContent = project.error.message || 'Project could not be opened.';
+      item.append(title, reason);
       list.append(item);
       continue;
     }
-    item.className = 'project-card';
-    const href = projectCardHref(String(project.folderId));
     const link = document.createElement('a');
     link.className = 'project-card-link';
+    const href = projectCardHref(String(project.folderId));
     link.href = href;
-    if (typeof link.setAttribute === 'function') link.setAttribute('href', href);
-
+    link.setAttribute('href', href);
+    const picture = document.createElement('div');
+    picture.className = 'project-card-picture';
+    picture.setAttribute('aria-hidden', 'true');
+    const fallback = document.createElement('span');
+    fallback.className = 'project-picture-fallback';
+    fallback.textContent = 'Picture unavailable';
+    picture.append(fallback);
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.className = 'project-card-image';
+    image.addEventListener('load', () => { fallback.hidden = true; });
+    image.addEventListener('error', () => { image.hidden = true; fallback.hidden = false; });
+    image.src = href.replace('/projects/', '/api/projects/') + '/thumbnail';
+    picture.append(image);
     const name = document.createElement('h3');
     name.className = 'project-card-name';
-    const label = typeof project.name === 'string' && project.name.length > 0
-      ? project.name
-      : String(project.folderId);
-    name.textContent = label;
-
+    name.textContent = typeof project.name === 'string' && project.name ? project.name : String(project.folderId);
     const meta = document.createElement('p');
     meta.className = 'project-card-meta';
     const scenes = document.createElement('span');
     scenes.className = 'project-card-scenes';
     scenes.textContent = sceneCountLabel(project.sceneCount);
-    meta.append(scenes);
-    const chipLabel = narrationChipLabel(project.narration?.status);
-    if (chipLabel) {
-      const chip = document.createElement('span');
-      chip.className = project.narration.status === 'present'
-        ? 'status-chip status-chip-present'
-        : 'status-chip';
-      chip.textContent = chipLabel;
-      meta.append(chip);
-    }
-    link.append(name, meta);
+    const length = document.createElement('span');
+    length.textContent = formatClock(project.durationTicks ?? 0);
+    const date = document.createElement('span');
+    date.textContent = 'Changed ' + homeDate(project.modifiedAt);
+    meta.append(scenes, length, date);
+    const chip = document.createElement('span');
+    chip.className = 'status-chip' + (project.state === 'Ready to export' ? ' status-chip-present' : '');
+    chip.textContent = project.state ?? (project.narration?.status === 'missing' ? 'Needs narration' : 'Needs matching');
+    link.append(picture, name, meta, chip);
+    item.append(link);
+    list.append(item);
+  }
+}
+
+/** @param {number} bytes */
+export function homeFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return 'Size unavailable';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+/** @param {any} document @param {any} list @param {ReadonlyArray<any>} exports */
+export function renderRecentExports(document, list, exports) {
+  list.replaceChildren();
+  for (const entry of (exports ?? []).slice(0, 4)) {
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.className = 'recent-export-link';
+    link.href = projectCardHref(String(entry.folderId));
+    link.setAttribute('href', link.href);
+    const name = document.createElement('strong');
+    name.textContent = String(entry.name);
+    const detail = document.createElement('span');
+    detail.textContent = homeFileSize(entry.sizeBytes) + ' · ' + formatClock(entry.durationTicks) + ' · ' + homeDate(entry.exportedAt);
+    link.append(name, detail);
     item.append(link);
     list.append(item);
   }

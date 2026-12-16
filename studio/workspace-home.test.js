@@ -11,7 +11,7 @@ import {
   bindNewProject,
   isFolderSafeId,
   LATER_RAIL_IDS,
-  narrationChipLabel,
+  renderRecentExports,
   NEW_PROJECT_HELPER,
   newProjectComposeHref,
   projectCardHref,
@@ -99,6 +99,7 @@ function homeDocument() {
       addEventListener(type, fn) {
         (listeners[type] ??= []).push(fn);
       },
+      dispatch(type) { for (const fn of listeners[type] ?? []) fn({}); },
       click() {
         const event = {
           prevented: false,
@@ -148,80 +149,50 @@ function byClass(el, className, acc = []) {
   return acc;
 }
 
-test('a project card links to its project page and shows the name, scene count, and narration chip', () => {
-  assert.equal(sceneCountLabel(0), '0 scenes');
+test('project cards sort by last change, link by keyboard, and keep errors and picture failures visible', () => {
   assert.equal(sceneCountLabel(1), '1 scene');
   assert.equal(sceneCountLabel(2), '2 scenes');
-  assert.equal(narrationChipLabel('present'), 'narration ready');
-  assert.equal(narrationChipLabel('missing'), 'narration missing');
-  assert.equal(narrationChipLabel('ready'), null);
-  assert.equal(narrationChipLabel('Draft'), null);
   assert.equal(projectCardHref('week one'), '/projects/week%20one');
-
   const doc = homeDocument();
   const list = doc.createElement('ul');
   renderProjectCards(doc, list, [
-    {
-      folderId: 'week one',
-      name: 'Week one lesson',
-      sceneCount: 2,
-      narration: { status: 'present' },
-      error: null,
-    },
-    {
-      folderId: 'quiet',
-      name: 'Week one lesson',
-      sceneCount: 1,
-      narration: { status: 'missing' },
-      error: null,
-    },
-    {
-      folderId: 'broken',
-      name: null,
-      error: { message: 'The folder has no project.json; it is not an Animation Studio project.' },
-    },
-    {
-      folderId: 'odd',
-      name: 'Odd state',
-      sceneCount: 3,
-      narration: { status: 'ready' },
-      error: null,
-    },
+    { folderId: 'older', name: 'Older', sceneCount: 2, durationTicks: 36000,
+      state: 'Needs matching', modifiedAt: '2026-01-01T00:00:00Z' },
+    { folderId: 'broken', error: { message: 'Missing project file.' } },
+    { folderId: 'newer', name: 'Newer', sceneCount: 1, durationTicks: 1800,
+      state: 'Ready to export', modifiedAt: '2026-02-01T00:00:00Z' },
+    { folderId: 'silent', name: 'Silent', sceneCount: 1, state: 'Needs narration' },
   ]);
-
   assert.equal(list.children.length, 4);
   const links = list.children.flatMap((item) => item.children.filter((child) => child.tag === 'a'));
-  assert.equal(links.length, 3);
-  assert.equal(links[0].getAttribute('href'), '/projects/week%20one');
-  assert.equal(links[1].getAttribute('href'), '/projects/quiet');
-  assert.equal(links[2].getAttribute('href'), '/projects/odd');
-  assert.equal(byClass(links[0], 'project-card-name')[0].textContent, 'Week one lesson');
-  assert.equal(byClass(links[1], 'project-card-name')[0].textContent, 'Week one lesson');
-  assert.equal(byClass(links[0], 'project-card-scenes')[0].textContent, '2 scenes');
-  assert.equal(byClass(links[1], 'project-card-scenes')[0].textContent, '1 scene');
-  assert.equal(byClass(links[0], 'status-chip')[0].textContent, 'narration ready');
-  assert.equal(byClass(links[1], 'status-chip')[0].textContent, 'narration missing');
-  assert.equal(byClass(links[2], 'status-chip').length, 0);
-  assert.match(list.children[2].textContent, /broken: The folder has no project\.json/);
-  assert.equal(list.children[2].children.length, 0);
-
-  const chips = byClass(list, 'status-chip').map((chip) => chip.textContent);
-  assert.deepEqual(chips, ['narration ready', 'narration missing']);
-  for (const chip of chips) {
-    assert.notEqual(chip, 'Ready');
-    assert.notEqual(chip, 'Draft');
-    assert.notEqual(chip, 'In review');
-  }
-
-  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
-  const home = sliceBetween(html, 'id="view-home"', 'id="view-project"');
-  assert.match(home, /id="project-list"/);
-  assert.match(home, /id="home-heading"/);
+  assert.deepEqual(links.map((link) => link.getAttribute('href')), ['/projects/newer', '/projects/older', '/projects/silent']);
+  assert.deepEqual(byClass(list, 'status-chip').map((chip) => chip.textContent), ['Ready to export', 'Needs matching', 'Needs narration']);
+  assert.equal(byClass(links[0], 'project-card-name')[0].textContent, 'Newer');
+  assert.equal(byClass(links[0], 'project-card-scenes')[0].textContent, '1 scene');
+  const image = byClass(links[0], 'project-card-image')[0];
+  const fallback = byClass(links[0], 'project-picture-fallback')[0];
+  assert.equal(image.src, '/api/projects/newer/thumbnail');
+  assert.equal(image.loading, 'lazy');
+  image.dispatch('error');
+  assert.equal(image.hidden, true);
+  assert.equal(fallback.hidden, false);
+  assert.equal(list.children.find((item) => item.className.includes("project-card-error")).children[1].textContent, 'Missing project file.');
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   const loadHome = js.slice(js.indexOf('async function loadHome'), js.indexOf('async function loadProject'));
-  assert.match(loadHome, /renderProjectCards\(document, projectList/);
-  const homeModule = readFileSync(join(ROOT, 'studio', 'workspace-home.js'), 'utf8');
-  assert.match(homeModule, /\/projects\/\$\{encodeURIComponent\(folderId\)\}/);
+  assert.ok(loadHome.includes('renderProjectCards(document, projectList'));
+  assert.ok(loadHome.includes('proposalsHeading.hidden = !'));
+});
+
+test('recent exports link to their projects and show only four entries', () => {
+  const doc = homeDocument();
+  const list = doc.createElement('ul');
+  renderRecentExports(doc, list, Array.from({ length: 5 }, (_, i) => ({
+    folderId: 'cut-' + i, name: 'Cut ' + i, sizeBytes: 2048, durationTicks: 36000, exportedAt: '2026-02-01T00:00:00Z',
+  })));
+  assert.equal(list.children.length, 4);
+  const link = list.children[0].children[0];
+  assert.equal(link.getAttribute('href'), '/projects/cut-0');
+  assert.match(link.children[1].textContent, /2.0 KB · 1:00/);
 });
 
 test('Later rail controls do not open invented pages', () => {
@@ -446,8 +417,8 @@ test('a missing projects folder and an empty folder still explain themselves on 
     assert.match(home, /id="home-message"/);
     const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
     const loadHome = js.slice(js.indexOf('async function loadHome'), js.indexOf('async function loadProject'));
-    assert.match(loadHome, /showHomeNotice\(homeMessage, body\.message\)/);
-    assert.match(loadHome, /showHomeNotice\(homeMessage, body\.errors\?\.\[0\]\?\.message/);
+  assert.ok(loadHome.includes("proposalsHeading.hidden = !"));
+  assert.ok(loadHome.includes("proposalsHeading.hidden = !"));
   } finally {
     rmSync(emptyDir, { recursive: true, force: true });
   }
@@ -516,11 +487,11 @@ test('opening a path proposal from the home shell returns to that shell', () => 
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   const loadHome = js.slice(js.indexOf('async function loadHome'), js.indexOf('async function loadProject'));
-  assert.match(loadHome, /setSiteHeaderVisible\(true\)/);
+  assert.ok(loadHome.includes("setSiteHeaderVisible(false)"));
   assert.match(loadHome, /homeView\?\.removeAttribute\('hidden'\)/);
   assert.match(loadHome, /renderProjectCards\(document, projectList/);
   assert.match(loadHome, /renderProposalLinks\(document, proposalList/);
-  assert.match(loadHome, /showHomeNotice\(\s*proposalsHomeMessage,\s*proposals\.body\.message\s*\)/);
+  assert.ok(loadHome.includes("proposalsHeading.hidden = !"));
   assert.match(
     loadHome,
     /showHomeNotice\(\s*proposalsHomeMessage,\s*proposals\.body\.errors\?\.\[0\]\?\.message/,

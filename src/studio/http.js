@@ -37,6 +37,7 @@ import { studioTimeMessage } from './time-messages.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { PreviewPreparationCache } from './preview-preparation.js';
 import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
+import { homeProjectExports } from './home.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
@@ -313,6 +314,7 @@ export function createStudioServer(options = {}) {
   const proposalSession = new ProposalSession();
   const handStore = createHandStore({ handPath: config.handPath, handDir: config.handDir });
   const previewWorker = createPreviewWorkerRenderer(handStore);
+  const thumbnailWorker = createPreviewWorkerRenderer(handStore);
   const previewPreparation = new PreviewPreparationCache({
     render: (project, frame) => previewWorker.render(project, frame),
     cancelRender: () => previewWorker.cancel(),
@@ -343,7 +345,7 @@ export function createStudioServer(options = {}) {
 
       if (pathname === '/api/projects') {
         if (method === 'GET') {
-          const listed = listStudioProjects(config.projectsDir, { nowTicks: studioTicks() });
+          const listed = listStudioProjects(config.projectsDir);
           if (!listed.ok) {
             sendErrors(res, 500, listed.errors);
             return;
@@ -380,6 +382,21 @@ export function createStudioServer(options = {}) {
           sendJson(res, 201, { ok: true, project: result.summary });
           return;
         }
+      }
+
+      if (method === 'GET' && pathname === '/api/recent-exports') {
+        const listed = listStudioProjects(config.projectsDir);
+        if (!listed.ok) { sendErrors(res, 500, listed.errors); return; }
+        const exports = [];
+        for (const row of listed.projects) {
+          if (row.error) continue;
+          const resolved = resolveProjectPath(config.projectsDir, row.folderId);
+          const opened = openStudioProject(config.projectsDir, row.folderId);
+          if (resolved.ok && opened.ok) exports.push(...homeProjectExports(resolved.directory, row.folderId, opened.project.id));
+        }
+        exports.sort((a, b) => b.exportedAt.localeCompare(a.exportedAt) || a.folderId.localeCompare(b.folderId));
+        sendJson(res, 200, { ok: true, exports: exports.slice(0, 4) });
+        return;
       }
 
       if (method === 'GET' && pathname === '/api/proposals') {
@@ -950,7 +967,7 @@ export function createStudioServer(options = {}) {
         return;
       }
 
-      const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview(?:-status)?|export))?$/);
+      const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview(?:-status)?|thumbnail|export))?$/);
       if (projectMatch) {
         const decoded = decodePathSegment(projectMatch[1]);
         if (!decoded.ok) {
@@ -971,6 +988,27 @@ export function createStudioServer(options = {}) {
           const hand = handStore.describe(opened.summary.size);
           previewPreparation.prepare(projectId, opened.project, 0);
           sendJson(res, 200, { ok: true, project: { ...opened.summary, hand } });
+          return;
+        }
+
+        if (method === 'GET' && action === 'thumbnail') {
+          const opened = openStudioProject(config.projectsDir, projectId);
+          if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
+          const scenes = opened.project.scenes;
+          let frame = null;
+          for (let i = 0; i < scenes.length; i++) {
+            const scene = scenes[i];
+            if (!scene.scene.paths.length) continue;
+            const end = Math.min(scene.cueTicks + scene.timing.durationTicks, scenes[i + 1]?.cueTicks ?? Infinity);
+            const candidate = Math.ceil(end / 20) - 1;
+            if (candidate * 20 >= scene.cueTicks) { frame = candidate; break; }
+          }
+          if (frame === null) { sendErrors(res, 404, [studioError('preview.empty', '/thumbnail', 'No picture is available yet.')]); return; }
+          const result = await thumbnailWorker.render(opened.project, frame);
+          if (!result.ok) { sendErrors(res, 400, result.errors); return; }
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(200, { 'Content-Type': result.contentType, 'Content-Length': result.body.length, 'Cache-Control': 'no-store' });
+          res.end(result.body);
           return;
         }
 
@@ -1380,7 +1418,7 @@ export function createStudioServer(options = {}) {
       )]);
     }
   });
-  server.on('close', () => previewPreparation.close());
+  server.on('close', () => { previewPreparation.close(); thumbnailWorker.close(); });
 
   return {
     server,

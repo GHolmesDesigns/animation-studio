@@ -19,6 +19,7 @@ import { ticksToFrame } from '../scene/timeline.js';
 import { commitStudioHistory, pruneStudioHistory, snapshotStudioTree } from './history.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { mixPlan } from '../scene/mix-plan.js';
+import { homeProjectMetadata } from './home.js';
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -230,6 +231,7 @@ export function listStudioProjects(projectsDir, options = {}) {
         folderId: entry.name,
         name: opened.summary.name,
         sceneCount: opened.summary.sceneCount,
+        ...homeProjectMetadata(join(projectsDir, entry.name), opened.project),
         narration: { status: opened.summary.narration.status },
         error: null,
       });
@@ -239,7 +241,7 @@ export function listStudioProjects(projectsDir, options = {}) {
       projects.push({ folderId: entry.name, name: null, error: first });
     }
   }
-  projects.sort((a, b) => a.folderId.localeCompare(b.folderId));
+  projects.sort((a, b) => ('modifiedAt' in b ? b.modifiedAt ?? '' : '').localeCompare('modifiedAt' in a ? a.modifiedAt ?? '' : '') || a.folderId.localeCompare(b.folderId));
   return {
     ok: true,
     projectsDir,
