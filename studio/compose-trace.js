@@ -23,6 +23,7 @@ import { composeSceneRow } from './compose-layers.js';
  *   sceneWipeLayers: string[],
  *   unchanged: boolean,
  *   regionsResolved: number,
+ *   notice?: string,
  * } | {
  *   ok: false,
  *   message: string,
@@ -264,6 +265,7 @@ export async function postComposeSceneTrace(fetchImpl, projectId, sceneId, optio
           sceneWipeLayers: Array.isArray(event.sceneWipeLayers)
             ? event.sceneWipeLayers.filter((name) => typeof name === 'string')
             : [],
+          ...(typeof event.notice === 'string' ? { notice: event.notice } : {}),
           unchanged: event.unchanged === true,
           regionsResolved: typeof event.regionsResolved === 'number' ? event.regionsResolved : 0,
         };

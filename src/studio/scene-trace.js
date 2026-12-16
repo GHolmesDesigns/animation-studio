@@ -281,6 +281,10 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
           errors: wipeApproved.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)),
         };
       }
+      const sequenced = session.sequenceAfterTrace(entry);
+      if (!sequenced.ok) {
+        return { ok: false, errors: sequenced.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)) };
+      }
       const wipeSaved = saveStudioSession(session, resolved.directory, wipeBefore, {
         label: `Trace scene ${entry.scene.name}`,
         nowTicks: options.nowTicks,
@@ -324,6 +328,10 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
         errors: revised.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)),
       };
     }
+    const sequenced = session.sequenceAfterTrace(entry);
+    if (!sequenced.ok) {
+      return { ok: false, errors: sequenced.errors.map((error) => studioError(error.code, error.path ?? '/trace', error.message)) };
+    }
     const saved = saveStudioSession(session, resolved.directory, traceBefore, {
       label: `Trace scene ${entry.scene.name}`,
       nowTicks: options.nowTicks,
@@ -351,6 +359,7 @@ export async function traceStudioScene(projectsDir, projectId, body, options = {
         .filter((layer) => layersWithPaths.has(layer.id))
         .map((layer) => layer.name),
       sceneWipeLayers: traced.sceneWipeLayers,
+      ...('warning' in sequenced && typeof sequenced.warning === 'string' ? { notice: sequenced.warning } : {}),
       unchanged: false,
     };
   } finally {

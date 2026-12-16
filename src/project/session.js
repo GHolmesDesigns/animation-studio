@@ -14,6 +14,7 @@ import { importNarration, narrationOverrun } from './narration.js';
 import { importMusic, removeMusic, setMusicGain } from './music.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
+import { placeScenesOneAfterAnother, sequenceAfterTrace } from './scene-sequence.js';
 import { freezeRenderSnapshot, loadRenderSnapshot, preflightFreeze } from './snapshot.js';
 import {
   addBlankScene as addBlankSceneToProject,
@@ -342,6 +343,15 @@ export class ProjectSession {
    */
   duplicateScene(sceneId, options = {}) {
     return this.#editProject((project) => duplicateSceneInProject(project, sceneId, options));
+  }
+
+  /** @param {import('./io.js').ProjectScene} previous */
+  sequenceAfterTrace(previous) {
+    return this.#editProject((project) => sequenceAfterTrace(project, previous));
+  }
+
+  placeScenesOneAfterAnother() {
+    return this.#editProject(placeScenesOneAfterAnother);
   }
 
   /** @param {string} sceneId */

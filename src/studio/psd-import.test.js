@@ -408,12 +408,13 @@ test('importing a group into an empty scene saves names, stacking, draw numbers 
       assert.deepEqual(pixel(target.data, target.width, 20, 12), [16, 16, 200, 255]);
       assert.deepEqual(pixel(target.data, target.width, 30, 12), [255, 255, 255, 255]);
 
-      // A pathless scene has no timed frames yet, so the preview route has nothing
-      // to play. The shared renderer above is what preview and export paint once
-      // a frame exists: the visible layers are already complete.
-      const preview = await fetchJson(port, '/api/projects/cut/preview?frame=0&format=png');
-      assert.equal(preview.response.status, 400);
-      assert.equal(preview.body.errors[0].code, 'preview.empty');
+      // The new six-second scene shows imported pathless layers before tracing.
+      const preview = await fetch(`http://127.0.0.1:${port}/api/projects/cut/preview?frame=0&format=png`);
+      assert.equal(preview.status, 200);
+      const previewPng = decodePng(Buffer.from(await preview.arrayBuffer()));
+      const scale = previewPng.width / saved.scene.canvas.width;
+      assert.deepEqual(pixel(previewPng.data, previewPng.width, Math.floor(10 * scale), Math.floor(12 * scale), previewPng.channels).slice(0, 3), [200, 16, 16]);
+      assert.deepEqual(pixel(previewPng.data, previewPng.width, Math.floor(30 * scale), Math.floor(12 * scale), previewPng.channels).slice(0, 3), [255, 255, 255]);
 
       const again = fingerprint(join(projectsDir, 'cut'));
       const second = await importGroup(port, 'cut', {

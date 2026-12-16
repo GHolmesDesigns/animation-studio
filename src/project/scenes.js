@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
-import { applyCues } from './cues.js';
+import { applyCues, videoDurationTicks } from './cues.js';
+import { EMPTY_SCENE_TICKS } from './scene-sequence.js';
 import { remasterScene } from './io.js';
 import { SCENES_DIR } from './project-schema.js';
 import { cloneObjectCue } from './reveal.js';
@@ -96,7 +97,7 @@ export function addBlankScene(project, options = {}) {
     return failed(handoffErrors(built.errors));
   }
   const scene = remasterScene(built.scene, sceneId, name);
-  const applied = applyCues(scene, [], 0);
+  const applied = applyCues(scene, [], EMPTY_SCENE_TICKS);
   if (!applied.ok) {
     if (tempDir !== null) rmSync(tempDir, { recursive: true, force: true });
     return failed(applied.errors);
@@ -107,8 +108,8 @@ export function addBlankScene(project, options = {}) {
     timing: applied.timing,
     timeline: applied.timeline,
     approval: /** @type {const} */ ({ status: 'unapproved' }),
-    cueTicks: 0,
-    holdTicks: 0,
+    cueTicks: videoDurationTicks(project),
+    holdTicks: EMPTY_SCENE_TICKS,
     objectCues: [],
     phrase: null,
   };
@@ -139,20 +140,19 @@ export function duplicateScene(project, sceneId, options = {}) {
     : `${entry.scene.name} copy`;
   const scene = cloneSceneIdentity(entry.scene, newId, newName);
   const objectCues = entry.objectCues.map((cue) => cloneObjectCue(cue));
-  const applied = applyCues(scene, objectCues, entry.holdTicks);
-  if (!applied.ok) return failed(applied.errors);
   /** @type {ProjectScene} */
   const copy = {
     scene,
-    timing: applied.timing,
-    timeline: applied.timeline,
+    timing: { ...entry.timing, strokes: entry.timing.strokes.map((stroke) => ({ ...stroke })) },
+    timeline: { ...entry.timeline, sceneId: newId },
     approval: /** @type {const} */ ({ status: 'unapproved' }),
-    cueTicks: entry.cueTicks,
+    cueTicks: entry.cueTicks + entry.timing.durationTicks,
     holdTicks: entry.holdTicks,
     objectCues,
-    phrase: entry.phrase,
+    phrase: null,
   };
-  const scenes = [...project.scenes];
+  const scenes = project.scenes.map((s, i) => i > index
+    ? { ...s, cueTicks: s.cueTicks + entry.timing.durationTicks } : s);
   scenes.splice(index + 1, 0, copy);
   return { ok: true, project: freezeProject({ ...project, scenes }) };
 }

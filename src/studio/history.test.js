@@ -682,6 +682,24 @@ test('each studio write route undoes and redoes to the same project bytes', asyn
           },
         },
         {
+          name: 'place scenes',
+          label: 'Place scenes one after another',
+          added: 1,
+          run: async () => {
+            const dir = savePilot(projectsDir, 'scene_place');
+            const overlap = await postJson(port, '/api/projects/scene_place/timing/scene-cue', {
+              sceneId: 'scn_b', cueTicks: 0,
+            });
+            assert.equal(overlap.response.status, 200, JSON.stringify(overlap.body));
+            await roundTrip(port, 'scene_place', dir, async () => {
+              const result = await postJson(port, '/api/projects/scene_place/scenes/scene-place', {});
+              assert.equal(result.response.status, 200, JSON.stringify(result.body));
+              assert.equal(result.body.project.sceneSequenceIssue, null);
+              assert.equal(result.body.project.scenes[1].cueTicks, result.body.project.scenes[0].durationTicks);
+            }, { label: 'Place scenes one after another', added: 1 });
+          },
+        },
+        {
           name: 'PSD import',
           label: 'Import PSD into Scene 1',
           added: 1,
