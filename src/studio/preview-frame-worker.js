@@ -7,7 +7,7 @@ if (parentPort === null) throw new Error('Preview rendering worker needs a paren
 parentPort.on('message', (request) => {
   try {
     const hand = { resolve: () => request.hand };
-    const encoded = encodeStudioPreviewFrame(request.project, request.frame, 'png', { hand });
+    const encoded = encodeStudioPreviewFrame(request.project, request.frame, 'png', { hand, omitPen: request.omitPen === true });
     if (!encoded.ok) {
       parentPort.postMessage({ id: request.id, ok: false, errors: encoded.errors });
       return;

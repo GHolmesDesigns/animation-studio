@@ -14,7 +14,7 @@ export function homeProjectState(project) {
   const scenes = project.scenes.map((entry) => ({
     id: entry.scene.id, phrase: entry.phrase,
   }));
-  if (scenes.some((scene, i) => !scene.phrase && i !== scenes.length - 1)) return 'Needs matching';
+  if (!scenes.some((scene) => scene.phrase) || scenes.some((scene, i) => !scene.phrase && i !== scenes.length - 1)) return 'Needs matching';
   const proposed = proposeTimings({
     plan: { schemaVersion: 1, id: project.id, name: project.name, psd: 'studio', cells: 'studio', narration: 'studio', scenes },
     words, scenes: project.scenes.map((entry) => ({ id: entry.scene.id, layers: [] })),
@@ -22,9 +22,12 @@ export function homeProjectState(project) {
   });
   if (!proposed.ok) return 'Needs matching';
   const matched = proposed.proposal.scenes.every((scene, i) => scene.cue.ticks === project.scenes[i].cueTicks);
-  const hasDrawings = project.scenes.some((entry) => entry.scene.paths.length > 0);
-  const hasAnchors = project.scenes.some((entry) => entry.objectCues.some((cue) => cue.anchor !== null));
-  return matched && (!hasDrawings || hasAnchors) ? 'Ready to export' : 'Needs matching';
+  const anchored = project.scenes.every((entry) => {
+    if (!entry.phrase) return true;
+    const drawnLayers = new Set(entry.scene.paths.map((path) => path.layerId));
+    return entry.objectCues.filter((cue) => drawnLayers.has(cue.layerId)).every((cue) => cue.anchor !== null);
+  });
+  return matched && anchored ? 'Ready to export' : 'Needs matching';
 }
 
 /** @param {string} directory @param {import('../project/io.js').Project} project */

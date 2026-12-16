@@ -37,7 +37,7 @@ export function fitStudioPreviewBitmap(bitmap) {
  * Render one project-absolute preview frame through ProjectPreview (same engine path).
  * @param {Project} project
  * @param {number} projectFrame
- * @param {{ hand?: { resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution } | null }} [options]
+ * @param {{ omitPen?: boolean, hand?: { resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution } | null }} [options]
  *   hand is the studio's hand store; omitted draws the placeholder marker.
  * @returns {{
  *   ok: true,
@@ -88,12 +88,13 @@ export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
   }
 
   // An arm too short for this size is still previewed; only export refuses it.
-  const hand = options.hand?.resolve(project.size) ?? { ok: /** @type {const} */ (true), hand: null };
+  const hand = options.omitPen ? { ok: /** @type {const} */ (true), hand: null }
+    : options.hand?.resolve(project.size) ?? { ok: /** @type {const} */ (true), hand: null };
   if (!hand.ok) return hand;
   const opened = openProjectPreview(
     project,
     resolved.scene.scene.id,
-    hand.hand === null ? {} : { pen: hand.hand.pen },
+    options.omitPen ? { pen: null } : hand.hand === null ? {} : { pen: hand.hand.pen },
   );
   if (!opened.ok) {
     return {
@@ -131,7 +132,7 @@ export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
  * @param {Project} project
  * @param {number} projectFrame
  * @param {'png' | 'rgba'} format
- * @param {{ hand?: { resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution } | null }} [options]
+ * @param {{ omitPen?: boolean, hand?: { resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution } | null }} [options]
  */
 export function encodeStudioPreviewFrame(project, projectFrame, format, options = {}) {
   const frame = renderStudioPreviewFrame(project, projectFrame, options);

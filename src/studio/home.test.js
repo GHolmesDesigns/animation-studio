@@ -24,6 +24,14 @@ test('home distinguishes missing narration, unmatched phrases and a matched save
     assert.equal(homeProjectState(session.project), 'Needs matching');
     assert.equal(session.setObjectAnchor(scene.id, 'lyr_mark', 0, { picked: true }).ok, true);
     assert.equal(homeProjectState(session.project), 'Ready to export');
+    const partlyMatched = structuredClone(session.project);
+    partlyMatched.scenes[0].objectCues[0].anchor = null;
+    assert.equal(homeProjectState(partlyMatched), 'Needs matching');
+    const untimed = structuredClone(session.project);
+    untimed.scenes[0].phrase = null;
+    untimed.scenes[0].scene.paths = [];
+    untimed.scenes[0].objectCues = [];
+    assert.equal(homeProjectState(untimed), 'Needs matching');
     const dir = join(root, 'projects', 'cut');
     assert.equal(session.save(dir).ok, true);
     const reopened = new ProjectSession();

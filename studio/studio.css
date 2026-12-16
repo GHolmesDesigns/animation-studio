@@ -2018,7 +2018,7 @@ button.timeline-lane-label[aria-current="true"] {
 .project-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-5);
-  margin: 0;
+  margin: var(--space-4) 0 0;
 }
 
 .project-card {
@@ -2042,7 +2042,8 @@ button.timeline-lane-label[aria-current="true"] {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 16 / 9;
+  height: 120px;
+  border: 1px solid var(--rule);
   background: var(--canvas);
   overflow: hidden;
   border-radius: var(--radius-control);
@@ -2125,3 +2126,6 @@ button.timeline-lane-label[aria-current="true"] {
   .workspace-main { padding: var(--space-4); }
   .project-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.project-card-link .status-chip { margin-left: auto; }
+.workspace-main #proposal-list:empty { display: none; }

@@ -221,7 +221,8 @@ export function renderProjectCards(document, list, projects) {
     const chip = document.createElement('span');
     chip.className = 'status-chip' + (project.state === 'Ready to export' ? ' status-chip-present' : '');
     chip.textContent = project.state ?? (project.narration?.status === 'missing' ? 'Needs narration' : 'Needs matching');
-    link.append(picture, name, meta, chip);
+    meta.append(chip);
+    link.append(picture, name, meta);
     item.append(link);
     list.append(item);
   }
