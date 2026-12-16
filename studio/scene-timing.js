@@ -19,6 +19,7 @@ export { TICKS_PER_FRAME };
  *   holdFrames: number,
  *   durationTicks: number | null,
  *   phrase: string | null,
+ *   drawingOrder: string[],
  *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
@@ -27,7 +28,6 @@ export { TICKS_PER_FRAME };
  *   sceneId: string,
  *   raw: string,
  *   input: { focus: () => void, value: string },
- *   fromTimeline?: boolean,
  * }} SceneTimingSaveDetail
  * @typedef {{ sceneId: string, cueFrames: number }} SceneTimingJumpDetail
  * @typedef {{ sceneId: string, phrase: string | null }} ScenePhraseChangeDetail
@@ -90,6 +90,7 @@ function sceneRow(scene) {
     holdFrames: holdTicks / TICKS_PER_FRAME,
     durationTicks: typeof scene.durationTicks === 'number' ? scene.durationTicks : null,
     phrase,
+    drawingOrder: Array.isArray(scene.drawingOrder) ? [...scene.drawingOrder] : [],
     objectCues: Array.isArray(scene.objectCues)
       ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))
       : [],
@@ -317,6 +318,7 @@ export function renderSceneTimingList(document, list, view, handlers) {
     const scene = view.scenes[index];
     const isLast = index === lastIndex;
     const item = document.createElement('li');
+    item.id = 'scene-timing-item-' + scene.id;
     const fields = document.createElement('fieldset');
     fields.className = 'scene-timing-fields';
     const legend = document.createElement('legend');

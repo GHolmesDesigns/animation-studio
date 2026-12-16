@@ -1182,6 +1182,8 @@ test('studio timing edits persist across reopen and show on the project summary'
         name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: null,
+        visibleFromTicks: null,
+        drawEndTicks: 200,
         reveal: 'draw',
         anchor: null,
       });
@@ -1229,6 +1231,8 @@ test('studio timing edits persist across reopen and show on the project summary'
         name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: 7,
+        visibleFromTicks: null,
+        drawEndTicks: 7,
         reveal: 'draw',
         anchor: { wordIndex: 0 },
         anchorPicked: true,

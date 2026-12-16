@@ -99,6 +99,12 @@ export function studioProjectSummary(project, folderId) {
         .sort((a, b) => a.stackIndex - b.stackIndex);
       const layerNames = new Map(sceneLayers.map((layer) => [layer.id, layer.name]));
       const sceneCanvas = entry?.scene.canvas ?? { width: 0, height: 0 };
+      const pathLayers = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
+      const drawEnds = new Map();
+      for (const stroke of entry?.timing.strokes ?? []) {
+        const layer = pathLayers.get(stroke.pathId);
+        if (layer !== undefined) drawEnds.set(layer, Math.max(drawEnds.get(layer) ?? 0, stroke.endTicks));
+      }
       return {
         id: scene.id,
         name: scene.name,
@@ -108,6 +114,10 @@ export function studioProjectSummary(project, folderId) {
         cueTicks: scene.cueTicks,
         holdTicks: scene.holdTicks,
         phrase: scene.phrase,
+        drawingOrder: (() => {
+          const paths = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
+          return [...new Set((entry?.scene.drawOrder ?? []).map((id) => paths.get(id)).filter((id) => id !== undefined))];
+        })(),
         canvas: {
           width: sceneCanvas.width,
           height: sceneCanvas.height,
@@ -153,6 +163,10 @@ export function studioProjectSummary(project, folderId) {
           name: layerNames.get(cue.layerId) || cue.layerId,
           cueTicks: cue.cueTicks,
           drawDurationTicks: cue.drawDurationTicks ?? null,
+          visibleFromTicks: cue.visibleFromTicks ?? null,
+          drawEndTicks: cue.reveal && cue.reveal.mode !== 'draw'
+            ? cue.cueTicks + cue.reveal.durationTicks
+            : (drawEnds.get(cue.layerId) ?? cue.visibleFromTicks ?? cue.cueTicks),
           reveal: cue.reveal?.mode ?? 'draw',
           anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
           ...(cue.anchor != null && cue.anchorPicked === true ? { anchorPicked: true } : {}),

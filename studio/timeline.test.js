@@ -1,526 +1,191 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { renderSceneTimingList, sceneTimingView, TICKS_PER_FRAME } from './scene-timing.js';
-import { renderObjectTiming, saveObjectTiming } from './object-timing.js';
-import { saveSceneTiming } from './scene-timing.js';
+import { sceneTimingView } from './scene-timing.js';
 import {
-  buildTimelineModel,
-  playheadFrame,
-  renderTimeline,
-  resolveTimelineDrag,
-  setTimelinePlayhead,
-  snapFrame,
-  timelineEditAtFrame,
-  timelinePixelsPerFrame,
-  timelineSpanFrames,
-  TIMELINE_MAX_PX_PER_FRAME,
-  TIMELINE_MIN_PX_PER_FRAME,
+  barGeometry, buildTimelineModel, clampScale, fitScale, frameToPosition, positionToFrame,
+  renderTimeline, resetTimeline, rulerMarks, setTimelinePlayhead, revealTimelineFrame, TIMELINE_LABEL_WIDTH,
 } from './timeline.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-/**
- * A small document stand-in so the timeline can be rendered without a browser.
- * @returns {any}
- */
+const FRAME = 20;
+const SECOND = 600;
+function project(seconds = 57, count = 6) {
+  return sceneTimingView({
+    durationFrames: seconds * 30, durationTicks: seconds * SECOND,
+    scenes: Array.from({ length: count }, (_, i) => ({
+      id: 'scn_' + (i + 1), name: 'Scene ' + (i + 1), order: i,
+      cueTicks: Math.round(seconds * SECOND / count / FRAME) * FRAME * i,
+      durationTicks: Math.round(seconds * SECOND / count / FRAME) * FRAME,
+      holdTicks: 0,
+      drawingOrder: ['lyr_b', 'lyr_a'],
+      objectCues: [
+        { layerId: 'lyr_a', name: 'Outline', cueTicks: SECOND, drawEndTicks: 3 * SECOND },
+        { layerId: 'lyr_b', name: 'Title', cueTicks: 0, drawEndTicks: 0 },
+      ],
+    })),
+  });
+}
 function fakeDocument() {
-  /** @type {Map<string, any>} */
-  const byId = new Map();
-  /** @type {any} */
-  let active = null;
-
-  /**
-   * @param {string} tag
-   */
+  const ids = new Map();
+  const docListeners = {};
   function createElement(tag) {
-    /** @type {Record<string, Array<(event: any) => void>>} */
+    const attrs = {};
     const listeners = {};
+    const style = { setProperty(k, v) { this[k] = v; } };
     let id = '';
-    let textContent = '';
-    /** @type {any} */
     const el = {
-      tag,
-      children: /** @type {any[]} */ ([]),
-      attrs: /** @type {Record<string, string>} */ ({}),
-      className: '',
-      value: '',
-      hidden: false,
-      htmlFor: '',
-      type: '',
-      min: '',
-      max: '',
-      step: '',
-      style: /** @type {Record<string, string>} */ ({}),
-      get id() {
-        return id;
-      },
-      set id(value) {
-        if (id) byId.delete(id);
-        id = String(value);
-        el.attrs.id = id;
-        if (id) byId.set(id, el);
-      },
-      get textContent() {
-        return textContent;
-      },
-      set textContent(value) {
-        textContent = String(value);
-      },
-      /**
-       * @param {string} name
-       * @param {string} value
-       */
-      setAttribute(name, value) {
-        el.attrs[name] = String(value);
-        if (name === 'id') el.id = String(value);
-      },
-      /**
-       * @param {string} name
-       */
-      getAttribute(name) {
-        return Object.prototype.hasOwnProperty.call(el.attrs, name) ? el.attrs[name] : null;
-      },
-      /**
-       * @param {string} name
-       */
-      removeAttribute(name) {
-        delete el.attrs[name];
-      },
-      /**
-       * @param {...any} nodes
-       */
-      append(...nodes) {
-        el.children.push(...nodes);
-      },
-      /**
-       * @param {...any} nodes
-       */
-      replaceChildren(...nodes) {
-        el.children = [...nodes];
-      },
-      /**
-       * @param {string} type
-       * @param {(event: any) => void} fn
-       */
-      addEventListener(type, fn) {
-        (listeners[type] ??= []).push(fn);
-      },
-      focus() {
-        active = el;
-      },
-      /**
-       * @param {string} type
-       * @param {Record<string, unknown>} [event]
-       */
-      dispatchPointer(type, event = {}) {
-        for (const fn of listeners[type] ?? []) {
-          fn({
-            preventDefault() {},
-            stopPropagation() {},
-            ...event,
-          });
-        }
-      },
-      /**
-       * @param {{ key: string }} event
-       */
-      dispatchKey(event) {
-        let prevented = false;
-        for (const fn of listeners.keydown ?? []) {
-          fn({
-            key: event.key,
-            preventDefault() {
-              prevented = true;
-            },
-            stopPropagation() {},
-          });
-        }
-        return prevented;
-      },
-      dispatchInput() {
-        for (const fn of listeners.input ?? []) fn({ preventDefault() {} });
-      },
+      tag, style, children: [], attrs, scrollLeft: 0, clientWidth: 914,
+      get id() { return id; },
+      set id(v) { id = v; ids.set(v, el); },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] ?? null; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = nodes; },
+      addEventListener(k, fn) { (listeners[k] ??= []).push(fn); },
+      getBoundingClientRect() { return { left: 0, width: 800 }; },
+      setPointerCapture() {},
+      closest() { return null; },
+      focus() { doc.activeElement = el; },
+      fire(k, data = {}) { for (const fn of listeners[k] ?? []) fn({ target: el, preventDefault() {}, ...data }); },
     };
     return el;
   }
-
-  return {
-    createElement,
-    /**
-     * @param {string} id
-     */
-    getElementById(id) {
-      return byId.get(id) ?? null;
-    },
-    get activeElement() {
-      return active;
-    },
-  };
+  const doc = { createElement, getElementById: (id) => ids.get(id) ?? null,
+    addEventListener(k, fn) { docListeners[k] = fn; }, docListeners, activeElement: null };
+  const root = createElement('div');
+  root.id = 'timeline';
+  return { doc, root };
 }
-
-/**
- * @param {any} el
- * @param {any[]} [acc]
- */
-function walk(el, acc = []) {
-  acc.push(el);
-  for (const child of el.children ?? []) walk(child, acc);
-  return acc;
-}
-
-/**
- * @param {number} frame
- * @param {number} spanFrames
- * @param {number} width
- */
-function offsetForFrame(frame, spanFrames, width) {
-  const max = Math.max(spanFrames - 1, 0);
-  return (frame / max) * width;
-}
-
-function sampleProject() {
-  return {
-    folderId: 'page_cut',
-    name: 'Studio fixture',
-    sceneCount: 2,
-    durationFrames: 40,
-    durationTicks: 800,
-    narration: { status: 'missing', words: /** @type {any[]} */ ([]) },
-    freeze: null,
-    scenes: [
-      {
-        id: 'scn_b',
-        name: 'B',
-        order: 1,
-        cueTicks: 15 * TICKS_PER_FRAME,
-        holdTicks: 0,
-        durationTicks: 4 * TICKS_PER_FRAME,
-        objectCues: [{
-          layerId: 'lyr_mark',
-          name: 'Mark',
-          cueTicks: TICKS_PER_FRAME,
-          drawDurationTicks: null,
-          reveal: 'draw',
-          anchor: null,
-        }],
-      },
-      {
-        id: 'scn_a',
-        name: 'A',
-        order: 0,
-        cueTicks: 0,
-        holdTicks: TICKS_PER_FRAME,
-        durationTicks: 5 * TICKS_PER_FRAME,
-        objectCues: [
-          {
-            layerId: 'lyr_mark',
-            name: 'Mark',
-            cueTicks: 0,
-            drawDurationTicks: 7,
-            reveal: 'draw',
-            anchor: null,
-          },
-          {
-            layerId: 'lyr_card',
-            name: 'Card',
-            cueTicks: 2 * TICKS_PER_FRAME,
-            drawDurationTicks: null,
-            reveal: 'draw',
-            anchor: null,
-          },
-        ],
-      },
-    ],
-  };
-}
-
-test('the playhead stays on the preview frame while the preview scrubs or plays', () => {
-  const view = sceneTimingView(sampleProject());
-  assert.equal(playheadFrame(12, view.durationFrames), 12);
-  assert.equal(playheadFrame(80, view.durationFrames), 39);
-
-  const doc = fakeDocument();
-  const root = doc.createElement('div');
-  /** @type {number[]} */
+function walk(el) { return [el, ...el.children.flatMap(walk)]; }
+function mount(view, selection = 'scn_1') {
+  const { doc, root } = fakeDocument();
   const seeks = [];
-  renderTimeline(doc, root, view, 'scn_a', 12, {
-    onSeek: (frame) => seeks.push(frame),
-    onSelectScene() {},
-    onEdit() {},
-    onReject() {},
+  const scenes = [];
+  renderTimeline(doc, root, view, selection, 0, {
+    onSeek: (frame) => seeks.push(frame), onSelectScene: (id) => scenes.push(id),
   });
-  const playhead = doc.getElementById('timeline-playhead');
-  assert.equal(playhead.value, '12');
-  assert.equal(playhead.getAttribute('aria-valuenow'), String(12 / 30));
-  assert.equal(playhead.step, '1');
+  return { doc, root, seeks, scenes };
+}
 
-  setTimelinePlayhead(doc, 15);
-  assert.equal(playhead.value, '15');
-  assert.equal(playhead.getAttribute('aria-valuenow'), String(15 / 30));
-  assert.equal(playhead.getAttribute('aria-valuetext'), '0:00.50');
-  assert.equal(playheadFrame(15, view.durationFrames), 15);
-
-  playhead.value = '18';
-  playhead.dispatchInput();
-  assert.deepEqual(seeks, [18]);
-
-  const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
-  assert.match(
-    js,
-    /currentFrame = frame;\s*scrub\.value = String\(frame\);\s*scrub\.setAttribute\('aria-valuetext'.*\);\s*setTimelinePlayhead\(document, frame\);/,
-  );
-  assert.match(js, /onFrame\(frame, playing\) \{\s*updatePlayhead\(frame, playing\)/);
-  assert.match(js, /async function showFrame\(frame\)[\s\S]*?updatePlayhead\(clamped, false\)/);
+test('the whole video fits the viewport for short, ordinary and long projects', () => {
+  for (const duration of [6, 57, 1440]) {
+    const { root } = mount(project(duration));
+    const content = walk(root).find((el) => el.className === 'timeline-content');
+    assert.equal(content.style.width, '912px');
+    assert.equal(fitScale(duration * 30, 800) * duration, 800);
+    assert.equal(TIMELINE_LABEL_WIDTH, 112);
+  }
 });
 
-test('a timeline drag snaps to a whole frame and matches the scene and object forms after save', async () => {
-  const project = sampleProject();
-  const view = sceneTimingView(project);
-  const doc = fakeDocument();
-  const root = doc.createElement('div');
-  /** @type {Array<{ kind: string, sceneId: string, layerId: string | null, raw: string }>} */
-  const edits = [];
-  renderTimeline(doc, root, view, 'scn_a', 0, {
-    onSeek() {},
-    onSelectScene() {},
-    onEdit: (detail) => edits.push({
-      kind: detail.kind,
-      sceneId: detail.sceneId,
-      layerId: detail.layerId,
-      raw: detail.raw,
-    }),
-    onReject() {},
-  });
-
-  const span = timelineSpanFrames(view);
-  const scale = doc.getElementById('timeline-scale');
-  assert.equal(scale.getAttribute('data-px'), String(timelinePixelsPerFrame(span)));
-  assert.ok(timelinePixelsPerFrame(span) >= TIMELINE_MIN_PX_PER_FRAME);
-  assert.ok(timelinePixelsPerFrame(span) <= TIMELINE_MAX_PX_PER_FRAME);
-  const cue = doc.getElementById('timeline-scene-cue-scn_a');
-  assert.equal(cue.tag, 'button');
-  assert.equal(cue.getAttribute('role'), 'slider');
-  const offset = offsetForFrame(10, span, scale.trackWidth);
-  const snapped = snapFrame(offset, scale.trackWidth, span);
-  assert.deepEqual(snapped, { ok: true, frame: 10 });
-
-  cue.dispatchPointer('pointerdown');
-  cue.dispatchPointer('pointerup', { offsetX: offset });
-  assert.equal(edits.length, 1);
-  assert.equal(edits[0].kind, 'scene-cue');
-  assert.equal(edits[0].raw, '0:00.33');
-
-  const duration = doc.getElementById('timeline-object-duration-scn_a-lyr_mark');
-  assert.equal(duration.getAttribute('aria-valuenow'), String(7 / 600));
-  const moved = duration.dispatchKey({ key: 'ArrowRight' });
-  assert.equal(moved, true);
-  assert.equal(edits[1].kind, 'object-duration');
-  assert.equal(edits[1].raw, '0.03 s');
-
-  const savedCue = await saveSceneTiming(
-    async (_path, init) => ({
-      ok: true,
-      headers: { get: () => 'application/json' },
-      json: async () => ({
-        ok: true,
-        project: {
-          ...project,
-          scenes: project.scenes.map((scene) => (scene.id === 'scn_a'
-            ? { ...scene, cueTicks: 10 * TICKS_PER_FRAME }
-            : scene)),
-        },
-      }),
-    }),
-    'page_cut',
-    'cue',
-    'scn_a',
-    edits[0].raw,
-    view,
-  );
-  assert.equal(savedCue.ok, true);
-  const list = doc.createElement('ul');
-  renderSceneTimingList(doc, list, /** @type {any} */ (savedCue.view), {
-    onSave() {},
-    onJump() {},
-  });
-  renderTimeline(doc, root, /** @type {any} */ (savedCue.view), 'scn_a', 0, {
-    onSeek() {},
-    onSelectScene() {},
-    onEdit() {},
-    onReject() {},
-  });
-  assert.equal(doc.getElementById('scene-cue-scn_a').value, '0:00.33');
-  assert.equal(doc.getElementById('timeline-scene-cue-scn_a').getAttribute('aria-valuenow'), String(10 / 30));
-
-  const savedDuration = await saveObjectTiming(
-    async () => ({
-      ok: true,
-      headers: { get: () => 'application/json' },
-      json: async () => ({
-        ok: true,
-        project: {
-          ...project,
-          scenes: project.scenes.map((scene) => (scene.id === 'scn_a'
-            ? {
-              ...scene,
-              objectCues: scene.objectCues.map((object) => (object.layerId === 'lyr_mark'
-                ? { ...object, drawDurationTicks: TICKS_PER_FRAME }
-                : object)),
-            }
-            : scene)),
-        },
-      }),
-    }),
-    'page_cut',
-    'duration',
-    'scn_a',
-    'lyr_mark',
-    edits[1].raw,
-    /** @type {any} */ (savedCue.view),
-  );
-  assert.equal(savedDuration.ok, true);
-  const objects = doc.createElement('div');
-  renderObjectTiming(doc, objects, /** @type {any} */ (savedDuration.view), 'scn_a', {
-    onSave() {},
-    onSelectScene() {},
-  });
-  renderTimeline(doc, root, /** @type {any} */ (savedDuration.view), 'scn_a', 0, {
-    onSeek() {},
-    onSelectScene() {},
-    onEdit() {},
-    onReject() {},
-  });
-  assert.equal(doc.getElementById('object-duration-scn_a-lyr_mark').value, '0.03 s');
-  assert.equal(
-    doc.getElementById('timeline-object-duration-scn_a-lyr_mark').getAttribute('aria-valuenow'),
-    String(TICKS_PER_FRAME / 600),
-  );
-
-  const model = buildTimelineModel(view, 'scn_a');
-  const scene = model.scenes.find((row) => row.id === 'scn_a');
-  assert.ok(scene);
-  const hold = timelineEditAtFrame(
-    model,
-    { kind: 'scene-hold', sceneId: 'scn_a', layerId: null, raw: '1' },
-    scene.endFrame + 2,
-  );
-  assert.equal(hold.ok, true);
-  if (hold.ok) assert.equal(hold.raw, '0.1 s');
-  const beforeHold = resolveTimelineDrag(
-    { cancelled: false, kind: 'scene-hold', sceneId: 'scn_a', layerId: null, raw: '1' },
-    model,
-    { ok: true, frame: scene.holdStart - 1 },
-  );
-  assert.deepEqual(beforeHold, { write: false, reason: 'invalid' });
+test('ruler marks use clock times and stay separated across the zoom range', () => {
+  for (const duration of [6, 57, 1440]) {
+    const fit = fitScale(duration * 30, 800);
+    for (const scale of [fit, Math.max(fit, 10), Math.max(fit, 80), Math.max(fit, 160)]) {
+      const marks = rulerMarks(duration * 30, scale);
+      assert.ok(marks.length > 0);
+      for (let i = 0; i < marks.length; i += 1) {
+        assert.match(marks[i].label, /^\d+:\d{2}$/);
+        if (i) assert.ok(marks[i].x - marks[i - 1].x >= marks[i - 1].label.length * 8 + 8);
+      }
+    }
+  }
 });
 
-test('a cancelled or invalid drag does not write', () => {
-  const view = sceneTimingView(sampleProject());
-  const doc = fakeDocument();
-  const root = doc.createElement('div');
-  /** @type {string[]} */
-  const writes = [];
-  /** @type {string[]} */
-  const rejects = [];
-  renderTimeline(doc, root, view, 'scn_a', 0, {
-    onSeek() {},
-    onSelectScene() {},
-    onEdit: (detail) => writes.push(detail.raw),
-    onReject: (message) => rejects.push(message),
-  });
-  const span = timelineSpanFrames(view);
-  const scale = doc.getElementById('timeline-scale');
-  const cue = doc.getElementById('timeline-scene-cue-scn_a');
-  const offset = offsetForFrame(10, span, scale.trackWidth);
-
-  cue.dispatchPointer('pointerdown');
-  assert.equal(cue.dispatchKey({ key: 'Escape' }), true);
-  cue.dispatchPointer('pointerup', { offsetX: offset });
-  assert.deepEqual(writes, []);
-  assert.deepEqual(rejects, []);
-  assert.equal(cue.getAttribute('aria-valuenow'), '0');
-
-  cue.dispatchPointer('pointerdown');
-  cue.dispatchPointer('pointerup', { offsetX: Number.NaN });
-  assert.deepEqual(writes, []);
-  assert.equal(rejects.length, 1);
-
-  cue.dispatchPointer('pointerdown');
-  cue.dispatchPointer('pointercancel');
-  cue.dispatchPointer('pointerup', { offsetX: offset });
-  assert.deepEqual(writes, []);
-
-  const model = buildTimelineModel(view, 'scn_a');
-  assert.equal(resolveTimelineDrag(
-    { cancelled: true, kind: 'scene-cue', sceneId: 'scn_a', layerId: null, raw: '0' },
-    model,
-    { ok: true, frame: 10 },
-  ).write, false);
-  assert.equal(snapFrame(Number.NaN, scale.trackWidth, span).ok, false);
+test('time and position round trip at frame boundaries and zoom stays bounded', () => {
+  for (const scale of [0.5, 12, 160]) {
+    for (const frame of [0, 1, 29, 30, 1723]) {
+      assert.equal(positionToFrame(frameToPosition(frame, scale), scale, 1724), frame);
+    }
+    assert.equal(positionToFrame(-100, scale, 1724), 0);
+    assert.equal(positionToFrame(1e6, scale, 1724), 1723);
+  }
+  assert.equal(clampScale(0, 4), 4);
+  assert.equal(clampScale(1000, 4, 160), 160);
+  assert.deepEqual(barGeometry(30, 0, 2, 100), { x: 2, width: 6 });
 });
 
-test('a project with one scene or no objects still shows a timeline', () => {
-  const alone = sceneTimingView({
-    folderId: 'solo',
-    name: 'Solo',
-    sceneCount: 1,
-    durationFrames: 12,
-    durationTicks: 240,
-    narration: { status: 'missing' },
-    scenes: [{
-      id: 'scn_a',
-      name: 'Opening',
-      order: 0,
-      cueTicks: 0,
-      holdTicks: 0,
-      durationTicks: 12 * TICKS_PER_FRAME,
-      objectCues: [],
-    }],
-  });
-  const doc = fakeDocument();
-  const root = doc.createElement('div');
-  renderTimeline(doc, root, alone, null, 0, {
-    onSeek() {},
-    onSelectScene() {},
-    onEdit() {},
-    onReject() {},
-  });
-  const text = walk(root).map((el) => el.textContent).join('\n');
-  assert.match(text, /This scene has no layers/);
-  assert.equal(doc.getElementById('timeline-scene-cue-scn_a').getAttribute('aria-valuenow'), '0');
-  assert.equal(doc.getElementById('timeline-playhead').value, '0');
-
-  const empty = sceneTimingView({
-    folderId: 'empty',
-    name: 'Empty',
-    sceneCount: 0,
-    durationFrames: 0,
-    durationTicks: 0,
-    narration: { status: 'missing' },
-    scenes: [],
-  });
-  renderTimeline(doc, root, empty, null, 0, {
-    onSeek() {},
-    onSelectScene() {},
-    onEdit() {},
-    onReject() {},
-  });
-  assert.match(walk(root).map((el) => el.textContent).join('\n'), /This project has no scenes/);
-  assert.equal(doc.getElementById('timeline-playhead').value, '0');
+test('scene blocks end at the next start and overlaps are identified without altering saved time', () => {
+  const view = project();
+  view.scenes[1].cueFrames = 100;
+  view.scenes[1].cueTicks = 100 * FRAME;
+  const before = structuredClone(view);
+  const model = buildTimelineModel(view, 'scn_4');
+  assert.equal(model.scenes[0].end, 100);
+  assert.equal(model.scenes[1].end, view.scenes[2].cueFrames);
+  assert.equal(model.scenes[0].overlap, true);
+  assert.equal(model.scenes[1].overlap, true);
+  assert.equal(model.scenes[3].selected, true);
+  assert.deepEqual(model.layers.map((l) => l.id), ['lyr_b', 'lyr_a']);
+  assert.equal(model.layers[1].start, view.scenes[3].cueFrames + 30);
+  assert.equal(model.layers[1].length, 60);
+  assert.deepEqual(view, before);
 });
 
-test('the project page mounts one timeline and saves it through the existing timing controls', () => {
-  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
-  const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
-  const timeline = readFileSync(join(ROOT, 'studio', 'timeline.js'), 'utf8');
-  assert.match(html, /id="timeline-heading"/);
-  assert.match(html, /id="timeline"/);
-  assert.match(js, /from '\.\/timeline\.js'/);
-  assert.match(js, /renderTimeline\(/);
-  assert.match(js, /fromTimeline: true/);
-  assert.equal(/\bfetch\s*\(/.test(timeline), false);
-  assert.equal(/\/api\/projects\//.test(timeline), false);
+test('selecting a scene or layer and zooming do not write or move the playhead', () => {
+  const view = project();
+  const before = structuredClone(view);
+  const { doc, root, seeks, scenes } = mount(view, 'scn_4');
+  const scene = doc.getElementById('timeline-scene-scn_4');
+  assert.equal(scene.getAttribute('aria-pressed'), 'true');
+  assert.match(scene.getAttribute('aria-label'), /Scene 4, starts .*length/);
+  scene.fire('click');
+  assert.deepEqual(scenes, ['scn_4']);
+  const layer = doc.getElementById('timeline-layer-lyr_a');
+  assert.match(layer.getAttribute('aria-label'), /Outline, starts .*length/);
+  layer.fire('click');
+  assert.equal(doc.getElementById('timeline-layer-lyr_a').getAttribute('aria-pressed'), 'true');
+  doc.getElementById('timeline-zoom-in').fire('click');
+  doc.getElementById('timeline-scene-zoom').fire('click');
+  doc.docListeners.keydown({ key: '!', shiftKey: true, preventDefault() {} });
+  doc.getElementById('timeline-whole').fire('click');
+  assert.deepEqual(seeks, []);
+  assert.deepEqual(view, before);
+  assert.equal(walk(root).some((el) => el.className === 'timeline-handle'), false);
+});
+
+test('ruler and empty rows scrub while playback updates and follows the one playhead', () => {
+  const { doc, root, seeks } = mount(project());
+  const ruler = doc.getElementById('timeline-playhead');
+  ruler.fire('pointerdown', { button: 0, pointerId: 3, clientX: 400 });
+  ruler.fire('pointermove', { pointerId: 3, clientX: 200 });
+  ruler.fire('pointerup', { pointerId: 3, clientX: 200 });
+  ruler.fire('keydown', { key: 'End' });
+  assert.equal(seeks.length, 4);
+  assert.equal(seeks[3], 57 * 30 - 1);
+  doc.getElementById('timeline-zoom-in').fire('click');
+  const scroll = walk(root).find((el) => el.className === 'timeline-scroll');
+  setTimelinePlayhead(doc, 1600, true);
+  assert.ok(scroll.scrollLeft > 0);
+  assert.equal(doc.getElementById('timeline-playhead').getAttribute('aria-valuetext'), '0:53.33');
+  revealTimelineFrame(root, 0);
+  assert.equal(scroll.scrollLeft, 0);
+});
+
+test('empty projects and scenes explain the next action', () => {
+  const empty = mount(sceneTimingView({ durationFrames: 0, scenes: [] }));
+  assert.match(walk(empty.root).map((el) => el.textContent).join(' '), /Add a scene in Compose/);
+  const view = project(6, 1);
+  view.scenes[0].objectCues = [];
+  const scene = mount(view);
+  assert.match(walk(scene.root).map((el) => el.textContent).join(' '), /Add artwork or text/);
+});
+
+test('Animate routes scene choice to the picture and leaves edits in number fields', () => {
+  const js = readFileSync(new URL('./studio.js', import.meta.url), 'utf8');
+  const timeline = readFileSync(new URL('./timeline.js', import.meta.url), 'utf8');
+  assert.match(js, /function chooseAnimateScene[\s\S]*?void showFrame\(frame\)/);
+  assert.match(js, /setTimelinePlayhead\(document, frame, playing\)/);
+  assert.doesNotMatch(timeline, /\bfetch\s*\(/);
+});
+
+test('opening another project starts at whole-video zoom and clears layer selection', () => {
+  const view = project();
+  const { doc, root } = mount(view);
+  doc.getElementById('timeline-layer-lyr_a').fire('click');
+  doc.getElementById('timeline-zoom-in').fire('click');
+  resetTimeline(root);
+  assert.equal(root.children.length, 0);
+  renderTimeline(doc, root, view, 'scn_1', 0, { onSeek() {}, onSelectScene() {} });
+  assert.equal(walk(root).find((el) => el.className === 'timeline-content').style.width, '912px');
+  assert.equal(doc.getElementById('timeline-layer-lyr_a').getAttribute('aria-pressed'), 'false');
 });

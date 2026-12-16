@@ -1,647 +1,398 @@
 // @ts-check
-// Frame-snapped timing timeline for the local studio project page.
-// One scale fits a short project and scrolls when a longer one needs it.
-// Cue, hold, and draw-duration edits are reported to the caller. This file
-// does not fetch: the page saves them through the existing timing API.
-
+// A read-only view of project time. Timing edits remain in the number fields.
 import { objectRowsForScene } from './object-timing.js';
-import { scrubMaxFrame, TICKS_PER_FRAME } from './scene-timing.js';
-import { formatClock, formatLength, formatMoment, TICKS_PER_SECOND } from './time.js';
+import { formatClock, formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from './time.js';
+import { scrubMaxFrame } from './scene-timing.js';
 
-/** At least this many pixels per frame, so a cue stays grabbable. */
-export const TIMELINE_MIN_PX_PER_FRAME = 8;
-/** Cap so a one-scene project does not stretch across the page. */
-export const TIMELINE_MAX_PX_PER_FRAME = 32;
-/** Width a short project aims to fill before the minimum pixel size takes over. */
-export const TIMELINE_FIT_PX = 720;
-/** Extra frames after the project so a cue or hold can move past the current end. */
-export const TIMELINE_TAIL_FRAMES = 60;
+export const TIMELINE_LABEL_WIDTH = 112;
+export const TIMELINE_MAX_PX_PER_SECOND = 160;
+const MARK_SPACE = 76;
+const ZOOM_FACTOR = 2;
 
-/**
- * @typedef {'scene-cue' | 'scene-hold' | 'object-cue' | 'object-duration'} TimelineEditKind
- * @typedef {{
- *   kind: TimelineEditKind,
- *   sceneId: string,
- *   layerId: string | null,
- *   raw: string,
- * }} TimelineTarget
- * @typedef {{
- *   id: string,
- *   name: string,
- *   cueFrames: number,
- *   holdFrames: number,
- *   durationFrames: number,
- *   holdStart: number,
- *   endFrame: number,
- *   selected: boolean,
- * }} TimelineScene
- * @typedef {{
- *   layerId: string,
- *   name: string,
- *   sceneId: string,
- *   cueFrames: number,
- *   startFrame: number,
- *   endFrame: number,
- *   drawDurationTicks: number | null,
- * }} TimelineObject
- * @typedef {{
- *   spanFrames: number,
- *   durationFrames: number,
- *   pixelsPerFrame: number,
- *   scenes: TimelineScene[],
- *   objects: TimelineObject[],
- *   selectedSceneId: string | null,
- *   emptyScenes: boolean,
- *   emptyObjects: boolean,
- * }} TimelineModel
- * @typedef {{
- *   onSeek: (frame: number) => void,
- *   onSelectScene: (sceneId: string) => void,
- *   onEdit: (detail: TimelineTarget & { input: { focus: () => void, value: string } }) => void,
- *   onReject: (message: string) => void,
- * }} TimelineHandlers
- */
+/** @typedef {{ id: string, name: string, start: number, end: number, length: number, duration: number, overlap: boolean, selected: boolean }} SceneBlock */
+/** @typedef {{ id: string, name: string, start: number, end: number, length: number }} LayerBar */
+/** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
+/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void }} TimelineHandlers */
+/** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, doc: Document, frame: number, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
+/** @type {WeakMap<HTMLElement, TimelineState>} */
+const states = new WeakMap();
 
-/**
- * @param {number} spanFrames
- */
-export function timelinePixelsPerFrame(spanFrames) {
-  const span = Number.isFinite(spanFrames) && spanFrames > 0 ? spanFrames : 1;
-  const fit = TIMELINE_FIT_PX / span;
-  return Math.max(TIMELINE_MIN_PX_PER_FRAME, Math.min(TIMELINE_MAX_PX_PER_FRAME, fit));
-}
+/** @param {number} value */
+function seconds(value) { return Math.max(0, Number.isFinite(value) ? value : 0) / 30; }
 
-/**
- * @param {import('./scene-timing.js').SceneTimingRow} scene
- */
-function sceneDurationFrames(scene) {
-  const ticks = scene.durationTicks;
-  if (typeof ticks === 'number' && ticks >= 0 && ticks % TICKS_PER_FRAME === 0) {
-    return ticks / TICKS_PER_FRAME;
-  }
-  return Number.isFinite(scene.holdFrames) && scene.holdFrames > 0 ? scene.holdFrames : 0;
-}
-
-/**
- * @param {import('./scene-timing.js').SceneTimingView} view
- */
-export function timelineSpanFrames(view) {
-  const duration = Number.isInteger(view.durationFrames) && view.durationFrames > 0
-    ? view.durationFrames
-    : 1;
-  let end = duration;
-  for (const scene of view.scenes) {
-    const sceneEnd = scene.cueFrames + sceneDurationFrames(scene);
-    if (Number.isFinite(sceneEnd) && sceneEnd > end) end = sceneEnd;
-  }
-  return Math.ceil(end) + TIMELINE_TAIL_FRAMES;
-}
-
-/**
- * The playhead shows the same frame the preview is on.
- * @param {number} previewFrame
- * @param {number} durationFrames
- */
-export function playheadFrame(previewFrame, durationFrames) {
-  const max = scrubMaxFrame(durationFrames);
-  if (!Number.isInteger(previewFrame)) return 0;
-  return Math.min(max, Math.max(0, previewFrame));
-}
-
-/**
- * @param {number} offsetX
- * @param {number} trackWidth
- * @param {number} spanFrames
- * @returns {{ ok: true, frame: number } | { ok: false, message: string }}
- */
-export function snapFrame(offsetX, trackWidth, spanFrames) {
-  if (!Number.isFinite(offsetX) || !Number.isFinite(trackWidth) || trackWidth <= 0
-    || !Number.isInteger(spanFrames) || spanFrames < 1) {
-    return { ok: false, message: 'That time is outside the timeline.' };
-  }
-  if (offsetX < 0 || offsetX > trackWidth) {
-    return { ok: false, message: 'That time is outside the timeline.' };
-  }
-  const max = Math.max(spanFrames - 1, 0);
-  const frame = Math.round((offsetX / trackWidth) * max);
-  if (!Number.isInteger(frame) || frame < 0 || frame > max) {
-    return { ok: false, message: 'That time is outside the timeline.' };
-  }
-  return { ok: true, frame };
-}
-
-/**
- * @param {import('./scene-timing.js').SceneTimingView} view
- * @param {string | null} selectedSceneId
- * @returns {TimelineModel}
- */
+/** @param {import('./scene-timing.js').SceneTimingView} view @param {string | null} selectedSceneId
+ * @returns {TimelineModel} */
 export function buildTimelineModel(view, selectedSceneId) {
-  const spanFrames = timelineSpanFrames(view);
-  const durationFrames = Number.isInteger(view.durationFrames) ? view.durationFrames : 0;
-  const selected = view.scenes.some((scene) => scene.id === selectedSceneId)
-    ? selectedSceneId
-    : (view.scenes[0]?.id ?? null);
-  const scenes = view.scenes.map((scene) => {
-    const duration = sceneDurationFrames(scene);
-    const endFrame = scene.cueFrames + duration;
-    return {
-      id: scene.id,
-      name: scene.name,
-      cueFrames: scene.cueFrames,
-      holdFrames: scene.holdFrames,
-      durationFrames: duration,
-      holdStart: endFrame - scene.holdFrames,
-      endFrame,
-      selected: scene.id === selected,
-    };
+  const duration = Math.max(0, Number.isFinite(view.durationFrames) ? view.durationFrames : 0);
+  const selected = view.scenes.find((scene) => scene.id === selectedSceneId) ?? view.scenes[0] ?? null;
+  const scenes = view.scenes.map((scene, index) => {
+    const start = Math.max(0, scene.cueFrames);
+    const actualEnd = start + Math.max(0, (scene.durationTicks ?? 0) / TICKS_PER_FRAME);
+    const next = view.scenes[index + 1];
+    const end = Math.max(start, next ? next.cueFrames : duration);
+    const overlap = view.scenes.some((other) => other.id !== scene.id
+      && start < other.cueFrames + Math.max(0, (other.durationTicks ?? 0) / TICKS_PER_FRAME)
+      && other.cueFrames < actualEnd);
+    return { id: scene.id, name: scene.name, start, end, length: end - start, duration: actualEnd - start,
+      overlap, selected: scene.id === selected?.id };
   });
-  const scene = scenes.find((row) => row.id === selected) ?? null;
-  const source = view.scenes.find((row) => row.id === selected) ?? null;
-  const objects = source === null ? [] : objectRowsForScene(source).map((object) => {
-    const startFrame = (scene?.cueFrames ?? 0) + object.cueFrames;
-    const duration = object.drawDurationTicks === null ? 0 : object.drawDurationTicks / TICKS_PER_FRAME;
-    return {
-      layerId: object.layerId,
-      name: object.name,
-      sceneId: source.id,
-      cueFrames: object.cueFrames,
-      startFrame,
-      endFrame: startFrame + duration,
-      drawDurationTicks: object.drawDurationTicks,
-    };
-  });
-  return {
-    spanFrames,
-    durationFrames,
-    pixelsPerFrame: timelinePixelsPerFrame(spanFrames),
-    scenes,
-    objects,
-    selectedSceneId: selected,
-    emptyScenes: scenes.length === 0,
-    emptyObjects: selected !== null && objects.length === 0,
-  };
+  const order = Array.isArray(selected?.drawingOrder) ? selected.drawingOrder : [];
+  const rank = new Map(order.map((id, index) => [id, index]));
+  const layers = selected ? objectRowsForScene(selected).map((layer) => {
+    const cue = selected.objectCues.find((entry) => entry.layerId === layer.layerId);
+    const startTicks = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : layer.cueTicks;
+    const endTicks = typeof cue?.drawEndTicks === 'number' ? cue.drawEndTicks
+      : startTicks + (layer.drawDurationTicks ?? 0);
+    const start = selected.cueFrames + startTicks / TICKS_PER_FRAME;
+    const length = Math.max(0, (endTicks - startTicks) / TICKS_PER_FRAME);
+    return { id: layer.layerId, name: layer.name, start, end: start + length, length };
+  }).sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER)) : [];
+  return { duration, scenes, layers, selectedSceneId: selected?.id ?? null };
 }
 
-/**
- * @param {TimelineEditKind} kind
- * @param {string} sceneId
- * @param {string | null} layerId
- */
-export function timelineHandleId(kind, sceneId, layerId) {
-  if (kind === 'scene-cue') return `timeline-scene-cue-${sceneId}`;
-  if (kind === 'scene-hold') return `timeline-scene-hold-${sceneId}`;
-  if (kind === 'object-cue') return `timeline-object-cue-${sceneId}-${layerId}`;
-  return `timeline-object-duration-${sceneId}-${layerId}`;
+/** @param {number} durationFrames @param {number} viewportWidth */
+export function fitScale(durationFrames, viewportWidth) {
+  return Math.max(1, viewportWidth) / Math.max(seconds(durationFrames), 1 / 30);
 }
 
-/**
- * @param {TimelineModel} model
- * @param {TimelineTarget} target
- * @param {number} frame
- * @returns {{ ok: true, raw: string } | { ok: false, message: string }}
- */
-export function timelineEditAtFrame(model, target, frame) {
-  const max = Math.max(model.spanFrames - 1, 0);
-  if (!Number.isInteger(frame) || frame < 0 || frame > max) {
-    return { ok: false, message: 'That time is outside the timeline.' };
+/** @param {number} scale @param {number} fit */
+export function clampScale(scale, fit, limit = TIMELINE_MAX_PX_PER_SECOND) {
+  return Math.max(fit, Math.min(Math.max(limit, fit), scale));
+}
+
+/** @param {number} frame @param {number} scale */
+export function frameToPosition(frame, scale) { return seconds(frame) * scale; }
+
+/** @param {number} x @param {number} scale @param {number} duration */
+export function positionToFrame(x, scale, duration) {
+  if (!Number.isFinite(x) || !Number.isFinite(scale) || scale <= 0) return 0;
+  return Math.max(0, Math.min(scrubMaxFrame(duration), Math.round(x / scale * 30)));
+}
+
+/** @param {number} raw */
+function niceStep(raw) {
+  const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  return steps.find((step) => step >= raw) ?? Math.ceil(raw / 3600) * 3600;
+}
+
+/** @param {number} durationFrames @param {number} scale */
+export function rulerMarks(durationFrames, scale) {
+  if (!Number.isFinite(scale) || scale <= 0 || durationFrames <= 0) return [];
+  const duration = seconds(durationFrames);
+  const width = duration * scale;
+  const step = niceStep(Math.max(MARK_SPACE / scale, duration / 2000));
+  const marks = [];
+  for (let second = 0; second <= duration; second += step) {
+    const label = formatClock(second * TICKS_PER_SECOND);
+    const x = second * scale;
+    // Leave room for the label at the right edge.
+    if (second > 0 && x + label.length * 8 + 8 > width) break;
+    marks.push({ second, x, label });
   }
-  const scene = model.scenes.find((row) => row.id === target.sceneId);
-  if (!scene) return { ok: false, message: 'That time is outside the timeline.' };
-  if (target.kind === 'scene-cue') return { ok: true, raw: formatMoment(frame * TICKS_PER_FRAME) };
-  if (target.kind === 'scene-hold') {
-    const holdFrames = frame - scene.holdStart;
-    if (!Number.isInteger(holdFrames) || holdFrames < 0) {
-      return { ok: false, message: 'That time is outside the timeline.' };
-    }
-    return { ok: true, raw: formatLength(holdFrames * TICKS_PER_FRAME) };
-  }
-  const object = model.objects.find((row) => row.sceneId === target.sceneId && row.layerId === target.layerId);
-  if (!object) return { ok: false, message: 'That time is outside the timeline.' };
-  if (target.kind === 'object-cue') {
-    const local = frame - scene.cueFrames;
-    if (!Number.isInteger(local) || local < 0) {
-      return { ok: false, message: 'That time is outside the timeline.' };
-    }
-    return { ok: true, raw: formatMoment(local * TICKS_PER_FRAME) };
-  }
-  const frames = frame - object.startFrame;
-  const ticks = frames * TICKS_PER_FRAME;
-  if (!Number.isInteger(frames) || !Number.isInteger(ticks) || ticks < 1) {
-    return { ok: false, message: 'That time is outside the timeline.' };
-  }
-  return { ok: true, raw: formatLength(ticks) };
+  return marks;
 }
 
-/**
- * A cancelled drag, a drag that misses the track, or a value the timing
- * fields would refuse does not write. An unchanged value does not write.
- * @param {{ cancelled?: boolean, kind: TimelineEditKind, sceneId: string, layerId: string | null, raw: string }} drag
- * @param {TimelineModel} model
- * @param {{ ok: true, frame: number } | { ok: false, message?: string } | null} snapped
- * @returns {{ write: false, reason: 'cancelled' | 'invalid' | 'unchanged' }
- *   | { write: true, reason: 'snap', edit: { ok: true, raw: string } }}
- */
-export function resolveTimelineDrag(drag, model, snapped) {
-  if (!drag || drag.cancelled) return { write: false, reason: 'cancelled' };
-  if (!snapped || snapped.ok !== true) return { write: false, reason: 'invalid' };
-  const edit = timelineEditAtFrame(model, drag, snapped.frame);
-  if (!edit.ok) return { write: false, reason: 'invalid' };
-  if (edit.raw === drag.raw) return { write: false, reason: 'unchanged' };
-  return { write: true, reason: 'snap', edit };
+/** @param {number} start @param {number} length @param {number} scale @param {number} width */
+export function barGeometry(start, length, scale, width) {
+  const x = Math.min(Math.max(0, width - 6), frameToPosition(start, scale));
+  return { x, width: Math.min(Math.max(6, frameToPosition(length, scale)), Math.max(6, width - x)) };
 }
 
-/**
- * @param {number} frame
- * @param {number} spanFrames
- */
-function leftPercent(frame, spanFrames) {
-  const max = Math.max(spanFrames - 1, 1);
-  if (!Number.isFinite(frame)) return 0;
-  return (frame / max) * 100;
+/** @param {string} name @param {number} start @param {number} length */
+function itemLabel(name, start, length) {
+  return name + ', starts ' + formatMoment(start * TICKS_PER_FRAME)
+    + ', length ' + formatLength(length * TICKS_PER_FRAME);
 }
 
-/**
- * @param {TimelineModel} model
- * @param {TimelineTarget} target
- * @param {number} delta
- * @returns {{ ok: true, raw: string } | { ok: false, message: string }}
- */
-function nudgeEdit(model, target, delta) {
-  const scene = model.scenes.find((row) => row.id === target.sceneId);
-  if (!scene) return { ok: false, message: 'That time is outside the timeline.' };
-  const nextFrame = (/** @type {number} */ frame) => delta > 0 ? Math.floor(frame) + delta : Math.ceil(frame) + delta;
-  if (target.kind === 'scene-cue') return timelineEditAtFrame(model, target, nextFrame(scene.cueFrames));
-  if (target.kind === 'scene-hold') return timelineEditAtFrame(model, target, nextFrame(scene.endFrame));
-  const object = model.objects.find((row) => row.sceneId === target.sceneId && row.layerId === target.layerId);
-  if (!object) return { ok: false, message: 'That time is outside the timeline.' };
-  if (target.kind === 'object-cue') return timelineEditAtFrame(model, target, nextFrame(object.startFrame));
-  if (object.drawDurationTicks === null) {
-    return { ok: false, message: 'That time is outside the timeline.' };
+/** @param {HTMLElement} root */
+function availableWidth(root) {
+  return Math.max(1, (root.clientWidth || 832) - TIMELINE_LABEL_WIDTH - 2);
+}
+
+/** @param {HTMLElement} root @param {TimelineState} state */
+function fitFor(root, state) { return fitScale(state.model.duration, availableWidth(root)); }
+
+/** @param {HTMLElement} root @param {TimelineState} state */
+function scaleFor(root, state) {
+  const fit = fitFor(root, state);
+  if (state.mode === 'whole') return fit;
+  if (state.mode === 'scene') {
+    const selected = state.model.scenes.find((scene) => scene.selected);
+    return Math.max(fit, fitScale(Math.max(1, selected?.duration ?? 1), availableWidth(root)));
   }
-  const end = object.startFrame + object.drawDurationTicks / TICKS_PER_FRAME;
-  const next = delta > 0 ? Math.floor(end) + delta : Math.ceil(end) + delta;
-  return timelineEditAtFrame(model, target, next);
+  return clampScale(state.scale, fit, maxScaleFor(root, state));
 }
 
-/**
- * Move the playhead to the preview frame. Duration and span fall back to the
- * values rendered on the playhead, so playback can update it without rebuilding.
- * @param {Document} document
- * @param {number} previewFrame
- * @param {number} [durationFrames]
- * @param {number} [spanFrames]
- */
-export function setTimelinePlayhead(document, previewFrame, durationFrames, spanFrames) {
-  const input = document.getElementById('timeline-playhead');
-  const duration = Number.isInteger(durationFrames)
-    ? durationFrames
-    : Number(input?.getAttribute('data-duration'));
-  const span = Number.isInteger(spanFrames) && spanFrames > 0
-    ? spanFrames
-    : Number(input?.getAttribute('data-span'));
-  const frame = playheadFrame(previewFrame, duration);
-  if (input) {
-    input.value = String(frame);
-    input.setAttribute('aria-valuenow', String(frame / 30));
-    input.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
+/** @param {HTMLElement} root @param {TimelineState} state */
+function maxScaleFor(root, state) {
+  const scene = state.model.scenes.find((row) => row.selected);
+  return Math.max(TIMELINE_MAX_PX_PER_SECOND, fitFor(root, state),
+    scene ? fitScale(Math.max(1, scene.duration), availableWidth(root)) : 0);
+}
+
+/** @param {HTMLElement} root @param {TimelineState} state @param {'whole' | 'scene' | 'custom'} mode
+ * @param {number} [scale] @param {number} [anchor] */
+function changeZoom(root, state, mode, scale = state.scale, anchor = availableWidth(root) / 2) {
+  const oldScale = state.scale;
+  const oldLeft = state.scroll?.scrollLeft ?? 0;
+  state.mode = mode;
+  state.scale = scale;
+  state.scale = scaleFor(root, state);
+  paint(root, state);
+  if (!state.scroll) return;
+  if (mode === 'whole') state.scroll.scrollLeft = 0;
+  else if (mode === 'scene') {
+    const selected = state.model.scenes.find((scene) => scene.selected);
+    state.scroll.scrollLeft = frameToPosition(selected?.start ?? 0, state.scale);
+  } else {
+    state.scroll.scrollLeft = Math.max(0, (oldLeft + anchor) * state.scale / oldScale - anchor);
   }
-  const line = document.getElementById('timeline-playhead-line');
-  const percent = `${leftPercent(frame, span)}%`;
-  if (line) line.style.left = percent;
-  const host = document.getElementById('timeline');
-  host?.style?.setProperty?.('--playhead', percent);
 }
 
-/**
- * @param {HTMLElement} scale
- * @param {{ clientX?: number, offsetX?: number }} event
- * @param {number} spanFrames
- */
-function pointerFrame(scale, event, spanFrames) {
-  if (typeof scale.getBoundingClientRect === 'function' && Number.isFinite(event.clientX)) {
-    const rect = scale.getBoundingClientRect();
-    if (rect && Number.isFinite(rect.width) && rect.width > 0) {
-      return snapFrame(/** @type {number} */ (event.clientX) - rect.left, rect.width, spanFrames);
-    }
+/** @param {HTMLElement} root */
+export function resetTimeline(root) {
+  const state = states.get(root);
+  if (state) {
+    state.active = false;
+    state.mode = 'whole';
+    state.selectedLayer = null;
+    state.frame = 0;
+    state.scroll = undefined;
+    state.content = undefined;
   }
-  return snapFrame(
-    /** @type {number} */ (event.offsetX),
-    Number(/** @type {any} */ (scale).trackWidth),
-    spanFrames,
-  );
-}
-
-/**
- * @param {Document} document
- * @param {HTMLElement} root
- * @param {import('./scene-timing.js').SceneTimingView} view
- * @param {string | null} selectedSceneId
- * @param {number} previewFrame
- * @param {TimelineHandlers} handlers
- */
-export function renderTimeline(document, root, view, selectedSceneId, previewFrame, handlers) {
-  const model = buildTimelineModel(view, selectedSceneId);
   root.replaceChildren();
-  const frame = playheadFrame(previewFrame, model.durationFrames);
-  const maxFrame = Math.max(model.spanFrames - 1, 0);
-  const width = Math.max(maxFrame, 1) * model.pixelsPerFrame;
+}
 
-  if (model.emptyScenes) {
-    const empty = document.createElement('p');
-    empty.className = 'type-body';
-    empty.textContent = 'This project has no scenes.';
-    root.append(empty);
+/** @param {HTMLElement} root @param {number} frame */
+export function revealTimelineFrame(root, frame) {
+  const state = states.get(root);
+  if (!state?.scroll) return;
+  const width = availableWidth(root);
+  const x = frameToPosition(frame, state.scale);
+  if (x < state.scroll.scrollLeft) state.scroll.scrollLeft = x;
+  else if (x > state.scroll.scrollLeft + width - 2) state.scroll.scrollLeft = Math.max(0, x - width + 2);
+}
+
+/** @param {Document} doc @param {number} frame @param {boolean} [playing] */
+export function setTimelinePlayhead(doc, frame, playing = false) {
+  const root = doc.getElementById('timeline');
+  if (!root) return;
+  const state = states.get(root);
+  if (!state) return;
+  const at = Math.max(0, Math.min(scrubMaxFrame(state.model.duration), Math.round(frame) || 0));
+  state.frame = at;
+  state.content?.style.setProperty?.('--timeline-playhead', frameToPosition(at, state.scale) + 'px');
+  const ruler = doc.getElementById('timeline-playhead');
+  if (ruler) {
+    ruler.setAttribute('aria-valuenow', String(seconds(at)));
+    ruler.setAttribute('aria-valuetext', formatMoment(at * TICKS_PER_FRAME));
   }
+  if (playing) revealTimelineFrame(root, at);
+}
 
-  const scroll = document.createElement('div');
-  scroll.className = 'timeline-scroll';
-  const percent = `${leftPercent(frame, model.spanFrames)}%`;
-  root.style?.setProperty?.('--playhead', percent);
-
-  /**
-   * Labels sit outside the frame scale, so every track shares one width.
-   * @param {HTMLElement} track
-   */
-  function sizeTrack(track) {
-    track.style.width = `${width}px`;
-    /** @type {any} */ (track).trackWidth = width;
-    return track;
-  }
-
-  const rulerRow = document.createElement('div');
-  rulerRow.className = 'timeline-lane';
-  const rulerLabel = document.createElement('p');
-  rulerLabel.className = 'type-label timeline-lane-label';
-  rulerLabel.textContent = 'Playhead';
-  const ruler = document.createElement('div');
-  ruler.id = 'timeline-scale';
-  ruler.className = 'timeline-ruler';
-  sizeTrack(ruler);
-  ruler.setAttribute('data-px', String(model.pixelsPerFrame));
-  const playhead = document.createElement('input');
-  playhead.id = 'timeline-playhead';
-  playhead.className = 'timeline-playhead';
-  playhead.type = 'range';
-  playhead.min = '0';
-  playhead.max = String(maxFrame);
-  playhead.step = '1';
-  playhead.value = String(frame);
-  playhead.setAttribute('aria-label', 'Playhead');
-  playhead.setAttribute('aria-valuemin', '0');
-  playhead.setAttribute('aria-valuemax', String(maxFrame / 30));
-  playhead.setAttribute('aria-valuenow', String(frame / 30));
-  playhead.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
-  playhead.setAttribute('data-span', String(model.spanFrames));
-  playhead.setAttribute('data-duration', String(model.durationFrames));
-  playhead.addEventListener('input', () => {
-    const next = Number(playhead.value);
-    if (!Number.isInteger(next)) {
-      handlers.onReject('That time is outside the timeline.');
-      return;
+/** @param {Document} doc @param {HTMLElement} root @param {import('./scene-timing.js').SceneTimingView} view
+ * @param {string | null} selectedSceneId @param {number} frame @param {TimelineHandlers} handlers */
+export function renderTimeline(doc, root, view, selectedSceneId, frame, handlers) {
+  const model = buildTimelineModel(view, selectedSceneId);
+  let state = states.get(root);
+  if (!state) {
+    state = { mode: 'whole', scale: 1, width: availableWidth(root), selectedLayer: null, model, handlers, doc, frame, active: true };
+    states.set(root, state);
+    const current = state;
+    const Observer = doc.defaultView?.ResizeObserver;
+    if (Observer) {
+      current.observer = new Observer(() => {
+        if (!current.active) return;
+        const width = availableWidth(root);
+        if (width === current.width) return;
+        current.width = width;
+        current.scale = scaleFor(root, current);
+        paint(root, current);
+      });
+      current.observer.observe(root);
     }
-    handlers.onSeek(next);
-  });
-  playhead.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') event.preventDefault();
-  });
-  ruler.append(playhead);
-  const secondsPerMark = model.spanFrames / 30 > 120 ? 10 : model.spanFrames / 30 > 30 ? 5 : 1;
-  for (let tick = 0; tick < model.spanFrames * TICKS_PER_FRAME; tick += secondsPerMark * TICKS_PER_SECOND) {
-    const mark = document.createElement('span');
-    mark.className = 'timeline-mark';
-    mark.style.left = `${leftPercent(tick / TICKS_PER_FRAME, model.spanFrames)}%`;
-    mark.textContent = formatClock(tick);
-    mark.setAttribute('aria-hidden', 'true');
-    ruler.append(mark);
-  }
-  const line = document.createElement('div');
-  line.id = 'timeline-playhead-line';
-  line.className = 'timeline-playhead-line';
-  line.style.left = percent;
-  line.setAttribute('aria-hidden', 'true');
-  ruler.append(line);
-  rulerRow.append(rulerLabel, ruler);
-  scroll.append(rulerRow);
-
-  /** @type {{ cancelled: boolean, kind: TimelineEditKind, sceneId: string, layerId: string | null, raw: string, handle: any, originLeft: string } | null} */
-  let drag = null;
-
-  /**
-   * @param {any} handle
-   */
-  function restore(handle) {
-    if (handle) handle.style.left = handle.originLeft ?? handle.style.left;
-  }
-
-  /**
-   * @param {TimelineEditKind} kind
-   * @param {string} sceneId
-   * @param {string | null} layerId
-   * @param {string} raw
-   * @param {string} label
-   * @param {number} atFrame
-   */
-  function addHandle(parent, kind, sceneId, layerId, raw, label, atFrame) {
-    const handle = document.createElement('button');
-    handle.type = 'button';
-    handle.className = 'timeline-handle';
-    handle.id = timelineHandleId(kind, sceneId, layerId);
-    handle.style.left = `${leftPercent(atFrame, model.spanFrames)}%`;
-    /** @type {any} */ (handle).originLeft = handle.style.left;
-    handle.setAttribute('role', 'slider');
-    handle.setAttribute('aria-orientation', 'horizontal');
-    handle.setAttribute('aria-label', label);
-    handle.setAttribute('aria-valuemin', '0');
-    handle.setAttribute('aria-valuemax', String(maxFrame / 30));
-    handle.setAttribute('aria-valuenow', String(atFrame * TICKS_PER_FRAME / TICKS_PER_SECOND));
-    handle.setAttribute('aria-valuetext', label);
-    handle.setAttribute('data-timeline-kind', kind);
-    handle.setAttribute('data-scene-id', sceneId);
-    if (layerId) handle.setAttribute('data-layer-id', layerId);
-    const target = { kind, sceneId, layerId, raw };
-    handle.addEventListener('pointerdown', (event) => {
-      event.stopPropagation?.();
-      if (typeof handle.focus === 'function') handle.focus();
-      drag = { cancelled: false, ...target, handle, originLeft: /** @type {any} */ (handle).originLeft };
-      if (typeof handle.setPointerCapture === 'function' && event.pointerId != null) {
-        handle.setPointerCapture(event.pointerId);
-      }
-    });
-    handle.addEventListener('pointermove', (event) => {
-      if (!drag || drag.handle !== handle || drag.cancelled) return;
-      const snapped = pointerFrame(parent, event, model.spanFrames);
-      if (!snapped.ok) return;
-      handle.style.left = `${leftPercent(snapped.frame, model.spanFrames)}%`;
-    });
-    handle.addEventListener('pointerup', (event) => {
-      if (!drag || drag.handle !== handle) return;
-      const current = drag;
-      drag = null;
-      const decision = resolveTimelineDrag(current, model, current.cancelled
-        ? null
-        : pointerFrame(parent, event, model.spanFrames));
-      if (!decision.write) {
-        handle.style.left = current.originLeft;
-        if (decision.reason === 'invalid') handlers.onReject('That time is outside the timeline.');
-        return;
-      }
-      handlers.onEdit({ ...target, raw: decision.edit.raw, input: handle });
-    });
-    handle.addEventListener('pointercancel', () => {
-      if (!drag || drag.handle !== handle) return;
-      drag.cancelled = true;
-      const current = drag;
-      drag = null;
-      handle.style.left = current.originLeft;
-    });
-    handle.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        if (!drag || drag.handle !== handle) return;
-        drag.cancelled = true;
-        const current = drag;
-        drag = null;
-        handle.style.left = current.originLeft;
-        event.preventDefault();
-        return;
-      }
-      const delta = event.key === 'ArrowRight' || event.key === 'ArrowUp'
-        ? 1
-        : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
-          ? -1
-          : 0;
-      if (delta === 0) return;
+    doc.addEventListener?.('keydown', (event) => {
+      const target = /** @type {HTMLElement | null} */ (event.target);
+      if (!current.active || (event.key !== '!' && event.code !== 'Digit1') || !event.shiftKey || !root.getClientRects?.().length
+        || target?.matches?.('textarea, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"])')) return;
       event.preventDefault();
-      const edit = nudgeEdit(model, target, delta);
-      if (!edit.ok || edit.raw === raw) {
-        if (!edit.ok) handlers.onReject(edit.message);
-        return;
-      }
-      handlers.onEdit({ ...target, raw: edit.raw, input: handle });
+      changeZoom(root, current, 'whole');
     });
-    parent.append(handle);
-    return handle;
   }
+  if (state.model.selectedSceneId !== model.selectedSceneId) state.selectedLayer = null;
+  state.active = true;
+  state.model = model;
+  state.handlers = handlers;
+  state.frame = frame;
+  state.width = availableWidth(root);
+  state.scale = scaleFor(root, state);
+  paint(root, state);
+  setTimelinePlayhead(doc, frame);
+}
 
-  /**
-   * @param {number} start
-   * @param {number} end
-   * @param {number} holdStart
-   */
-  function addRange(parent, start, end, holdStart) {
-    const range = document.createElement('div');
-    range.className = 'timeline-range';
-    const left = leftPercent(start, model.spanFrames);
-    const right = leftPercent(Math.max(end, start), model.spanFrames);
-    range.style.left = `${left}%`;
-    range.style.width = `${Math.max(right - left, 0)}%`;
-    if (end > holdStart && end > start) {
-      const hold = document.createElement('span');
-      hold.className = 'timeline-hold';
-      const holdLeft = Math.max(holdStart, start);
-      const span = Math.max(end - start, 0.0001);
-      hold.style.left = `${((holdLeft - start) / span) * 100}%`;
-      hold.style.width = `${(Math.max(end - holdLeft, 0) / span) * 100}%`;
-      range.append(hold);
-    }
-    parent.append(range);
+/** @param {HTMLElement} root @param {TimelineState} state */
+function paint(root, state) {
+  const doc = state.doc;
+  const oldScroll = state.scroll?.scrollLeft ?? 0;
+  const focusedId = doc.activeElement?.id;
+  root.replaceChildren();
+  const toolbar = doc.createElement('div');
+  toolbar.className = 'timeline-toolbar';
+  toolbar.setAttribute('aria-label', 'Timeline zoom');
+  const fit = fitFor(root, state);
+  const max = maxScaleFor(root, state);
+  /** @param {string} id @param {string} label @param {() => void} click @param {boolean} disabled */
+  function zoomButton(id, label, click, disabled) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.id = id;
+    button.className = 'control';
+    button.textContent = label;
+    button.disabled = disabled;
+    button.addEventListener('click', click);
+    toolbar.append(button);
   }
+  zoomButton('timeline-zoom-in', 'Zoom in', () => changeZoom(root, state, 'custom', clampScale(state.scale * ZOOM_FACTOR, fit, max)), state.scale >= max);
+  zoomButton('timeline-zoom-out', 'Zoom out', () => changeZoom(root, state, 'custom', clampScale(state.scale / ZOOM_FACTOR, fit, max)), state.scale <= fit);
+  zoomButton('timeline-whole', 'Whole video', () => changeZoom(root, state, 'whole'), false);
+  zoomButton('timeline-scene-zoom', 'This scene', () => changeZoom(root, state, 'scene'), !state.model.selectedSceneId);
+  root.append(toolbar);
+  const scroll = doc.createElement('div');
+  scroll.className = 'timeline-scroll';
+  const content = doc.createElement('div');
+  content.className = 'timeline-content';
+  const width = Math.max(1, frameToPosition(state.model.duration, state.scale));
+  content.style.width = (width + TIMELINE_LABEL_WIDTH) + 'px';
+  content.style.setProperty?.('--timeline-label-width', TIMELINE_LABEL_WIDTH + 'px');
+  content.style.setProperty?.('--timeline-playhead', frameToPosition(state.frame, state.scale) + 'px');
+  state.scroll = scroll;
+  state.content = content;
 
-  for (const scene of model.scenes) {
-    const lane = document.createElement('div');
-    lane.className = 'timeline-lane';
-    const select = document.createElement('button');
-    select.type = 'button';
-    select.className = 'timeline-lane-label';
-    select.id = `timeline-scene-${scene.id}`;
-    select.textContent = scene.name;
-    select.setAttribute('aria-label', `Show layers in ${scene.name}`);
-    if (scene.selected) select.setAttribute('aria-current', 'true');
-    select.addEventListener('click', () => handlers.onSelectScene(scene.id));
-    const track = document.createElement('div');
-    track.className = 'timeline-lane-track';
-    sizeTrack(track);
+  /** @param {HTMLElement} track */
+  function scrub(track) {
+    let pointer = -1;
+    /** @param {PointerEvent} event */
+    const seek = (event) => {
+      const rect = track.getBoundingClientRect();
+      state.handlers.onSeek(positionToFrame(event.clientX - rect.left, state.scale, state.model.duration));
+    };
     track.addEventListener('pointerdown', (event) => {
-      const target = /** @type {any} */ (event.target);
-      if (target?.getAttribute?.('data-timeline-kind')) return;
-      const snapped = pointerFrame(track, event, model.spanFrames);
-      if (!snapped.ok) {
-        handlers.onReject(snapped.message);
-        return;
-      }
-      handlers.onSeek(snapped.frame);
+      if (event.button !== 0 || (/** @type {Element} */ (event.target)).closest('button')) return;
+      pointer = event.pointerId;
+      track.setPointerCapture?.(pointer);
+      seek(event);
     });
-    addRange(track, scene.cueFrames, scene.endFrame, scene.holdStart);
-    addHandle(
-      track,
-      'scene-cue',
-      scene.id,
-      null,
-      formatMoment(scene.cueFrames * TICKS_PER_FRAME),
-      `Starts at for ${scene.name}, ${formatMoment(scene.cueFrames * TICKS_PER_FRAME)}`,
-      scene.cueFrames,
-    );
-    addHandle(
-      track,
-      'scene-hold',
-      scene.id,
-      null,
-      formatLength(scene.holdFrames * TICKS_PER_FRAME),
-      `Pause at the end for ${scene.name}, ${formatLength(scene.holdFrames * TICKS_PER_FRAME)}`,
-      scene.endFrame,
-    );
-    lane.append(select, track);
-    scroll.append(lane);
+    track.addEventListener('pointermove', (event) => { if (event.pointerId === pointer) seek(event); });
+    track.addEventListener('pointerup', (event) => {
+      if (event.pointerId !== pointer) return;
+      seek(event);
+      pointer = -1;
+    });
+    track.addEventListener('pointercancel', () => { pointer = -1; });
   }
-
-  if (model.selectedSceneId && !model.emptyScenes) {
-    const heading = document.createElement('p');
-    heading.className = 'type-label timeline-object-heading';
-    const selected = model.scenes.find((scene) => scene.id === model.selectedSceneId);
-    heading.textContent = `Layers in ${selected?.name ?? model.selectedSceneId}`;
-    scroll.append(heading);
-    if (model.emptyObjects) {
-      const empty = document.createElement('p');
-      empty.className = 'type-body timeline-empty';
-      empty.textContent = 'This scene has no layers.';
-      scroll.append(empty);
+  /** @param {string} label @param {string} className */
+  function row(label, className) {
+    const lane = doc.createElement('div');
+    lane.className = 'timeline-row ' + className;
+    const name = doc.createElement('div');
+    name.className = 'timeline-row-label';
+    name.textContent = label;
+    const track = doc.createElement('div');
+    track.className = 'timeline-track';
+    track.style.width = width + 'px';
+    lane.append(name, track);
+    content.append(lane);
+    scrub(track);
+    return { lane, track };
+  }
+  const ruler = row('Time', 'timeline-ruler');
+  ruler.track.id = 'timeline-playhead';
+  ruler.track.tabIndex = 0;
+  ruler.track.setAttribute('role', 'slider');
+  ruler.track.setAttribute('aria-label', 'Timeline playhead');
+  ruler.track.setAttribute('aria-valuemin', '0');
+  ruler.track.setAttribute('aria-valuemax', String(seconds(scrubMaxFrame(state.model.duration))));
+  ruler.track.addEventListener('keydown', (event) => {
+    const value = Number(ruler.track.getAttribute('aria-valuenow')) * 30;
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? value + 1
+      : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - 1
+        : event.key === 'Home' ? 0 : event.key === 'End' ? scrubMaxFrame(state.model.duration) : null;
+    if (next === null) return;
+    event.preventDefault();
+    state.handlers.onSeek(Math.max(0, Math.min(scrubMaxFrame(state.model.duration), Math.round(next))));
+  });
+  for (const mark of rulerMarks(state.model.duration, state.scale)) {
+    const el = doc.createElement('span');
+    el.className = 'timeline-mark';
+    el.style.left = mark.x + 'px';
+    el.textContent = mark.label;
+    el.setAttribute('aria-hidden', 'true');
+    ruler.track.append(el);
+  }
+  const scenes = row('Scenes', 'timeline-scenes');
+  /** @param {HTMLElement} track @param {string} id @param {string} name @param {number} start
+   * @param {number} length @param {boolean} selected @param {string} kind @param {() => void} click */
+  function item(track, id, name, start, length, selected, kind, click) {
+    const bar = doc.createElement('button');
+    const geometry = barGeometry(start, length, state.scale, width);
+    bar.type = 'button';
+    bar.id = id;
+    bar.className = 'timeline-item ' + kind + (length === 0 ? ' timeline-instant' : '');
+    bar.style.left = geometry.x + 'px';
+    bar.style.width = geometry.width + 'px';
+    bar.setAttribute('aria-label', itemLabel(name, start, length));
+    bar.setAttribute('aria-pressed', String(selected));
+    bar.title = itemLabel(name, start, length);
+    if (kind === 'timeline-scene-block') bar.textContent = name + ' · ' + formatLength(length * TICKS_PER_FRAME);
+    bar.addEventListener('click', click);
+    track.append(bar);
+    return bar;
+  }
+  for (const scene of state.model.scenes) {
+    const bar = item(scenes.track, 'timeline-scene-' + scene.id, scene.name, scene.start, scene.length,
+      scene.selected, 'timeline-scene-block', () => state.handlers.onSelectScene(scene.id));
+    if (scene.overlap) {
+      bar.className += ' timeline-overlap';
+      bar.setAttribute('aria-label', itemLabel(scene.name, scene.start, scene.length) + ', overlaps another scene');
     }
   }
-
-  for (const object of model.objects) {
-    const lane = document.createElement('div');
-    lane.className = 'timeline-lane';
-    const label = document.createElement('p');
-    label.className = 'type-label timeline-lane-label';
-    label.textContent = object.name;
-    const track = document.createElement('div');
-    track.className = 'timeline-lane-track';
-    sizeTrack(track);
-    if (object.drawDurationTicks !== null) {
-      addRange(track, object.startFrame, object.endFrame, object.endFrame);
-    }
-    addHandle(
-      track,
-      'object-cue',
-      object.sceneId,
-      object.layerId,
-      formatMoment(object.cueFrames * TICKS_PER_FRAME),
-      `Starts at for ${object.name}, ${formatMoment(object.cueFrames * TICKS_PER_FRAME)}`,
-      object.startFrame,
-    );
-    if (object.drawDurationTicks !== null) {
-      addHandle(
-        track,
-        'object-duration',
-        object.sceneId,
-        object.layerId,
-        formatLength(object.drawDurationTicks),
-        `Drawing time for ${object.name}, ${formatLength(object.drawDurationTicks)}`,
-        object.endFrame,
-      );
-    }
-    lane.append(label, track);
-    scroll.append(lane);
+  const heading = doc.createElement('p');
+  heading.className = 'timeline-object-heading';
+  const selected = state.model.scenes.find((scene) => scene.selected);
+  heading.textContent = selected ? 'Layers in ' + selected.name : 'Scenes and layers';
+  content.append(heading);
+  function empty(message) {
+    const text = doc.createElement('p');
+    text.className = 'timeline-empty';
+    text.textContent = message;
+    content.append(text);
   }
-
+  if (!state.model.scenes.length) empty('Add a scene in Compose to start the timeline.');
+  else if (!state.model.layers.length) empty('Add artwork or text to this scene in Compose to see its layers.');
+  for (const layer of state.model.layers) {
+    const lane = row(layer.name, 'timeline-layer');
+    item(lane.track, 'timeline-layer-' + layer.id, layer.name, layer.start, layer.length,
+      state.selectedLayer === layer.id, 'timeline-layer-bar', () => {
+        state.selectedLayer = layer.id;
+        paint(root, state);
+        doc.getElementById('timeline-layer-' + layer.id)?.focus();
+      });
+  }
+  const line = doc.createElement('div');
+  line.className = 'timeline-playhead-line';
+  line.setAttribute('aria-hidden', 'true');
+  content.append(line);
+  scroll.append(content);
   root.append(scroll);
+  scroll.scrollLeft = oldScroll;
+  scroll.addEventListener('wheel', (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const rect = scroll.getBoundingClientRect();
+    const anchor = Math.max(0, event.clientX - rect.left - TIMELINE_LABEL_WIDTH);
+    const next = clampScale(state.scale * Math.exp(-event.deltaY * 0.002), fitFor(root, state), maxScaleFor(root, state));
+    changeZoom(root, state, 'custom', next, anchor);
+  }, { passive: false });
+  setTimelinePlayhead(doc, state.frame);
+  if (focusedId && focusedId.startsWith('timeline-')) doc.getElementById(focusedId)?.focus?.({ preventScroll: true });
 }
