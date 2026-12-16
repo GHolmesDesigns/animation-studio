@@ -301,35 +301,26 @@ function innerHtmlById(html, id) {
   assert.fail(`unclosed #${id}`);
 }
 
-test('Animate lays out a scrub preview stage and one timing surface', () => {
+test('Animate keeps its timing controls, picture and timeline in reading order', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const css = readFileSync(join(ROOT, 'studio', 'studio.css'), 'utf8');
   const panel = innerHtmlById(html, 'mode-panel-animate');
   const preview = innerHtmlById(panel, 'animate-preview');
-  const surface = innerHtmlById(panel, 'timing-surface');
-
-  assert.ok(panel.indexOf('id="animate-preview"') < panel.indexOf('id="timing-surface"'));
+  const controls = innerHtmlById(panel, 'animate-controls-content');
+  assert.ok(panel.indexOf('id="animate-controls-content"') < panel.indexOf('id="animate-preview"'));
+  assert.ok(panel.indexOf('id="animate-preview"') < panel.indexOf('id="timeline"'));
   assert.match(preview, /class="preview-stage"/);
   for (const id of ['preview-frame', 'btn-step-back', 'btn-play', 'btn-step-forward', 'scrub', 'frame-readout', 'preview-sound-status']) {
-    assert.match(preview, new RegExp(`id="${id}"`));
-    assert.equal(surface.includes(`id="${id}"`), false, `${id} stays in the preview stage`);
+    assert.ok(preview.includes('id="' + id + '"'), id + ' remains in the picture pane');
+    assert.equal(controls.includes('id="' + id + '"'), false);
   }
-  for (const id of ['timeline', 'timeline-heading', 'scene-list', 'scene-timing-heading', 'object-timing', 'object-timing-heading']) {
-    assert.equal(surface.includes(`id="${id}"`), true, `${id} is inside the timing surface`);
-    assert.equal(preview.includes(`id="${id}"`), false, `${id} is not part of the preview stage`);
+  for (const id of ['scene-list', 'scene-timing-heading', 'object-timing', 'object-timing-heading', 'animate-narration', 'animate-music', 'animate-time-to-narration-block']) {
+    assert.ok(controls.includes('id="' + id + '"'), id + ' remains in controls');
   }
-  const outsideSurface = panel.replace(surface, '');
-  assert.equal(outsideSurface.includes('id="scene-list"'), false);
-  assert.equal(outsideSurface.includes('id="object-timing"'), false);
-  assert.equal(outsideSurface.includes('class="scene-timing-block"'), false);
-  assert.equal(outsideSurface.includes('class="object-timing-block"'), false);
-  assert.equal(outsideSurface.includes('id="timeline"'), false);
-  assert.match(surface, /class="timing-forms"[\s\S]*class="scene-timing-block"[\s\S]*class="object-timing-block"/);
-
-  assert.match(css, /\.animate-preview\s*\{[^}]*align-items:\s*center/);
-  assert.match(css, /\.timing-surface\s*\{[^}]*border-top:\s*1px solid var\(--rule\)/);
-  assert.match(css, /\.timing-forms\s*\{[^}]*display:\s*grid/);
-  assert.match(css, /\.timing-forms\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
+  assert.ok(panel.includes('id="timeline-heading"'));
+  assert.match(css, /"controls preview" "divider divider" "timeline timeline"/);
+  assert.match(css, /#mode-panel-animate \.preview-frame\s*\{[^}]*object-fit:\s*contain/);
+  assert.match(css, /@media \(max-width: 1023px\)/);
 });
 
 test('preview stays reachable in Animate and export stays reachable in Deliver', () => {

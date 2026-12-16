@@ -721,7 +721,7 @@ test('shortcuts on the project page undo a step and ignore text fields', async (
 test('the project top bar wires undo and redo without reloading the page', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const topbarStart = html.indexOf('class="project-topbar"');
-  const topbarEnd = html.indexOf('id="project-meta"');
+  const topbarEnd = html.indexOf('</header>', topbarStart);
   const topbar = html.slice(topbarStart, topbarEnd);
   assert.match(topbar, /id="history-undo"/);
   assert.match(topbar, /id="history-redo"/);

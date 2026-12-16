@@ -234,10 +234,10 @@ function sampleProjectWithAnchor() {
   return project;
 }
 
-test('Animate narration shell is labelled inside the timing surface', () => {
+test('Animate narration shell is labelled inside the controls', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
-  const surfaceStart = html.indexOf('id="timing-surface"');
-  const surfaceEnd = html.indexOf('id="mode-panel-deliver"');
+  const surfaceStart = html.indexOf('id="animate-controls-content"');
+  const surfaceEnd = html.indexOf('id="animate-preview"');
   assert.ok(surfaceStart > 0);
   assert.ok(surfaceEnd > surfaceStart);
   const surface = html.slice(surfaceStart, surfaceEnd);

@@ -1789,3 +1789,185 @@ button.timeline-lane-label[aria-current="true"] {
 .timeline-empty {
   margin: var(--space-3) 0 0;
 }
+
+/* Project editor fills the window. Each Animate pane owns its scrolling. */
+.page:has(#view-project:not([hidden])) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+#view-project .project-topbar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  height: 56px;
+  margin: 0;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  background: var(--canvas);
+}
+.project-topbar .home-link { flex: 0 0 auto; }
+.project-topbar .project-name {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-heading-size);
+  line-height: var(--type-heading-line);
+}
+.project-save-state {
+  flex: 0 1 auto;
+  max-width: 18rem;
+  margin: 0;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line);
+}
+.project-save-state[data-state="error"] { color: var(--ink); font-weight: 700; }
+.project-details { flex: 0 0 auto; }
+.project-details summary { cursor: pointer; font-size: var(--type-label-size); }
+.project-details[open] .meta {
+  position: absolute;
+  top: 55px;
+  left: var(--space-3);
+  z-index: 3;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+}
+.project-topbar .mode-nav,
+.project-topbar .history-controls { flex: 0 0 auto; }
+.project-topbar .history-actions .control { max-width: 7rem; white-space: nowrap; }
+.project-topbar .project-status:not([hidden]),
+.project-topbar .history-status:not([hidden]) {
+  position: absolute;
+  top: 55px;
+  left: var(--space-3);
+  padding: var(--space-2);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+}
+.page:has(#view-project:not([hidden]) #mode-panel-animate:not([hidden])) {
+  height: 100dvh;
+  overflow: hidden;
+}
+#view-project:not([hidden]):has(#mode-panel-animate:not([hidden])) {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+#view-project:not([hidden]):has(#mode-panel-animate:not([hidden])) .project-topbar { flex: 0 0 56px; }
+#mode-panel-animate:not([hidden]) {
+  --timeline-share: 36%;
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 8px minmax(0, var(--timeline-share));
+  grid-template-areas: "controls preview" "divider divider" "timeline timeline";
+  gap: 0;
+}
+.animate-controls {
+  grid-area: controls;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--rule);
+  padding: var(--space-3);
+}
+.animate-controls-content { display: flex; flex-direction: column; gap: var(--space-5); }
+.animate-controls-toggle { display: none; }
+#mode-panel-animate .timing-forms { display: grid; grid-template-columns: minmax(0, 1fr); }
+#mode-panel-animate .animate-preview {
+  grid-area: preview;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+}
+#mode-panel-animate .animate-preview .type-heading,
+#mode-panel-animate .animate-preview .preview-stage,
+#mode-panel-animate .animate-preview .transport { width: 100%; }
+#mode-panel-animate .animate-preview .preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+#mode-panel-animate .preview-frame {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+#mode-panel-animate .transport { margin: 0; }
+#mode-panel-animate .transport p:empty { display: none; }
+.timeline-divider {
+  grid-area: divider;
+  cursor: row-resize;
+  touch-action: none;
+  background: var(--canvas);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.timeline-divider:focus-visible, .timeline-divider:hover { background: var(--brand); }
+.animate-timeline {
+  grid-area: timeline;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+}
+#mode-panel-deliver:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(20rem, 2fr) minmax(12rem, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  padding: var(--space-4);
+}
+#mode-panel-deliver .output-matrix { min-width: 0; }
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .animate-controls-toggle { display: inline-block; margin-bottom: var(--space-3); }
+  #mode-panel-animate[data-controls-collapsed="true"] { grid-template-columns: 7rem minmax(0, 1fr); }
+  #mode-panel-animate[data-controls-collapsed="true"] .animate-controls-content { display: none; }
+  #mode-panel-animate[data-controls-collapsed="true"] .animate-controls { padding: var(--space-1); }
+}
+@media (max-width: 1023px) {
+  .page:has(#view-project:not([hidden]) #mode-panel-animate:not([hidden])) { height: auto; overflow: visible; }
+  #view-project:not([hidden]):has(#mode-panel-animate:not([hidden])) { height: auto; display: block; }
+  #view-project .project-topbar { height: auto; min-height: 56px; flex-wrap: wrap; padding: var(--space-2); }
+  #mode-panel-animate:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "controls" "preview" "timeline";
+  }
+  .animate-controls { overflow: visible; border-right: 0; border-bottom: 1px solid var(--rule); }
+  #mode-panel-animate .animate-preview { grid-template-rows: auto auto auto; }
+  #mode-panel-animate .animate-preview .preview-stage { height: min(55vh, 480px); }
+  .timeline-divider { display: none; }
+  #mode-panel-deliver:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+}
+/* Keep intrinsic image dimensions from expanding beyond the picture pane. */
+#mode-panel-animate .animate-preview .preview-stage {
+  position: relative;
+  padding: 0;
+}
+#mode-panel-animate .preview-frame {
+  position: absolute;
+  inset: 0;
+}
+#mode-panel-animate .animate-preview { align-items: stretch; }
+#mode-panel-compose:not([hidden]) {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-7);
+}
