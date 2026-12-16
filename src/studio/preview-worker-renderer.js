@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 /**
  * One interruptible renderer for background preparation. A user save or scrub
  * can terminate its in-flight frame without making the server event loop wait.
- * @param {{ omitPen?: boolean }} [options]
  * @param {{ resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution }} handStore
+ * @param {{ omitPen?: boolean }} [options]
  */
 export function createPreviewWorkerRenderer(handStore, options = {}) {
   /** @type {Worker | null} */

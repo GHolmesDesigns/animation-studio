@@ -462,6 +462,7 @@ test('opening a path proposal from the home shell returns to that shell', () => 
   assert.match(home, /id="rail-library"[\s\S]*Later/);
   assert.match(home, /id="rail-brand-kits"[\s\S]*Later/);
   assert.match(home, /id="rail-settings"[\s\S]*Later/);
+  assert.match(home, /<a id="rail-renders" class="rail-item" href="#recent-exports-heading">Renders<\/a>/);
   assert.match(home, /id="project-list"/);
   assert.match(home, /id="proposals-home-heading"[^>]*>Path proposals/);
   assert.match(home, /id="proposals-home-message"/);
