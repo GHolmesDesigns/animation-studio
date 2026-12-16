@@ -18,8 +18,10 @@ export function createPreviewWorkerRenderer(handStore) {
 
   function startWorker() {
     if (worker !== null) return worker;
-    worker = new Worker(fileURLToPath(new URL('./preview-frame-worker.js', import.meta.url)));
-    worker.on('message', (message) => {
+    const current = new Worker(fileURLToPath(new URL('./preview-frame-worker.js', import.meta.url)));
+    worker = current;
+    current.on('message', (message) => {
+      if (worker !== current) return;
       const resolve = pending.get(message.id);
       if (!resolve) return;
       pending.delete(message.id);
@@ -27,13 +29,14 @@ export function createPreviewWorkerRenderer(handStore) {
         ? { ok: true, contentType: 'image/png', body: Buffer.from(message.body) }
         : { ok: false, errors: message.errors });
     });
-    worker.on('error', (error) => {
+    current.on('error', (error) => {
+      if (worker !== current) return;
       for (const resolve of pending.values()) resolve({ ok: false, errors: [{ message: error.message }] });
       pending.clear();
       worker = null;
     });
-    worker.on('exit', () => {
-      if (worker === null) return;
+    current.on('exit', () => {
+      if (worker !== current) return;
       for (const resolve of pending.values()) resolve({ ok: false, errors: [{ message: 'Preview rendering worker stopped.' }] });
       pending.clear();
       worker = null;
