@@ -19,6 +19,7 @@ import {
   resetTimeline,
 } from './timeline.js';
 import { createTimelineDragQueue } from './timeline-drag-queue.js';
+import { createWaveformLoader } from './timeline-audio.js';
 import { createPanelSaveQueue } from './panel-save-queue.js';
 import { createTimingWriteBarrier } from './timing-write-barrier.js';
 import {
@@ -90,7 +91,7 @@ import {
   showHomeNotice,
 } from './workspace-home.js';
 import { applyFrameAspect } from './frame-size.js';
-import { isPlaybackShortcut, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
+import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
 import { formatExportProgress, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
@@ -297,6 +298,8 @@ const composeFacts = document.getElementById('compose-facts');
 
 const timelineStatus = document.getElementById('timeline-status');
 const timelineRoot = document.getElementById('timeline');
+const waveformLoader = createWaveformLoader(projectFetch);
+const audioRowsOpen = { voice: false, music: false };
 const animateNarrationStatus = document.getElementById('animate-narration-status');
 const animateNarrationProgress = document.getElementById('animate-narration-progress');
 const animateNarrationControls = document.getElementById('animate-narration-controls');
@@ -513,11 +516,11 @@ function previewTracks() {
   const base = `/api/projects/${encodeURIComponent(currentProjectId)}`;
   return {
     voice: project.narration?.status === 'present' ? {
-      element: previewVoiceAudio, src: new URL(`${base}/narration/audio`, location.href).href,
+      element: previewVoiceAudio, src: previewAudioUrl(base, 'narration', project.narration.sha256 ?? '', location.href),
       duration: (voiceClip?.durationTicks ?? project.narration.durationTicks) / 600,
     } : undefined,
     music: project.music?.status === 'present' ? {
-      element: previewMusicAudio, src: new URL(`${base}/music/audio`, location.href).href,
+      element: previewMusicAudio, src: previewAudioUrl(base, 'music', project.music.sha256, location.href),
       duration: (musicClip?.durationTicks ?? project.music.durationTicks) / 600, loop: true,
     } : undefined,
   };
@@ -799,7 +802,8 @@ function renderNarrationControls(project) {
   if (!animateNarrationControls) return;
   renderAnimateNarration(document, animateNarrationControls, project, {
     busy: narrationBusy,
-    offerWordsFile: offerNarrationWordsFile,
+    offerWordsFile: offerNarrationWordsFile || (project?.narration?.status === 'present' && !project.narration.words?.length),
+    onRemove: () => { void onRemoveNarration(); },
     onPickWav: () => {
       if (narrationBusy || !animateNarrationWavInput) return;
       animateNarrationWavInput.value = '';
@@ -891,6 +895,34 @@ function applyNarrationProject(project, options = {}) {
  */
 function withKnownHand(summary) {
   return { ...summary, hand: summary.hand ?? currentHand };
+}
+
+async function onRemoveNarration() {
+  if (currentProjectId === null || narrationBusy) return;
+  const projectId = currentProjectId;
+  const generation = timingGeneration;
+  narrationBusy = true;
+  renderNarrationControls(currentProjectSummary);
+  try {
+    const response = await projectFetch('/api/projects/' + encodeURIComponent(projectId) + '/narration', { method: 'DELETE' });
+    const result = await response.json();
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!response.ok || !result.ok) {
+      setAnimateNarrationStatus(animateNarrationStatus, result.errors?.[0]?.message ?? 'Narration could not be removed.');
+      return;
+    }
+    offerNarrationWordsFile = false;
+    setAnimateNarrationStatus(animateNarrationStatus, 'Narration removed.');
+    applyNarrationProject(result.project, { preservePanel: true });
+  } catch {
+    if (generation === timingGeneration && currentProjectId === projectId)
+      setAnimateNarrationStatus(animateNarrationStatus, 'Narration could not be removed. Reload to check the project.');
+  } finally {
+    if (generation === timingGeneration && currentProjectId === projectId) {
+      narrationBusy = false;
+      renderNarrationControls(currentProjectSummary);
+    }
+  }
 }
 
 /**
@@ -1082,6 +1114,14 @@ function renderTimelinePanel(view) {
   if (!timelineRoot) return;
   renderTimeline(document, timelineRoot, view, selectedObjectSceneId, currentFrame, {
     selectedLayerId: selectedAnimateLayerId,
+    audio: {
+      projectId: currentProjectId, loader: waveformLoader, open: audioRowsOpen,
+      voiceControls: animateNarrationControls, voiceStatus: animateNarrationStatus, voiceProgress: animateNarrationProgress,
+      musicControls: animateMusicControls, musicStatus: animateMusicStatus,
+      onAddVoice: () => { if (!narrationBusy && animateNarrationWavInput) { animateNarrationWavInput.value = ''; animateNarrationWavInput.click(); } },
+      onAddMusic: () => { if (!musicBusy && animateMusicInput) { animateMusicInput.value = ''; animateMusicInput.click(); } },
+      onLoadWords: () => { if (!narrationBusy && animateNarrationWordsInput) { animateNarrationWordsInput.value = ''; animateNarrationWordsInput.click(); } },
+    },
     onSeek: (frame) => { stopPlayback(); void showFrame(frame); },
     onDrag: (target, ticks) => { void onTimelineDrag(target, ticks); },
     onSelectScene: (sceneId) => {

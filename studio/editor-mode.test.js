@@ -314,7 +314,7 @@ test('Animate keeps its timing controls, picture and timeline in reading order',
     assert.ok(preview.includes('id="' + id + '"'), id + ' remains in the picture pane');
     assert.equal(controls.includes('id="' + id + '"'), false);
   }
-  for (const id of ['selected-item-panel', 'selected-item-heading', 'animate-narration', 'animate-music', 'animate-time-to-narration-block']) {
+  for (const id of ['selected-item-panel', 'selected-item-heading', 'audio-row-resources', 'animate-time-to-narration-block']) {
     assert.ok(controls.includes('id="' + id + '"'), id + ' remains in controls');
   }
   assert.ok(panel.includes('id="timeline-heading"'));

@@ -31,6 +31,7 @@ import {
   NARRATION_UPLOAD_BYTES,
   postStudioNarration,
   postStudioNarrationWords,
+  removeStudioNarration,
 } from './narration.js';
 import { postStudioTimeToNarration } from './time-to-narration.js';
 import { studioTimeMessage } from './time-messages.js';
@@ -39,6 +40,7 @@ import { PreviewPreparationCache } from './preview-preparation.js';
 import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 import { homeProjectExports } from './home.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
+import { createWaveformCache } from './audio-waveform.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
   decodePathSegment,
@@ -91,6 +93,42 @@ function sendJson(res, status, body) {
     'Cache-Control': 'no-store',
   });
   res.end(payload);
+}
+
+/** Serve a saved WAV with single-byte ranges so media elements can seek.
+ * @param {IncomingMessage} req @param {ServerResponse} res @param {Buffer} bytes
+ */
+function sendWav(req, res, bytes) {
+  const headers = { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+  const range = req.headers.range;
+  if (range === undefined) {
+    res.writeHead(200, { ...headers, 'Content-Length': bytes.length });
+    res.end(bytes);
+    return;
+  }
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
+  let start = 0, end = bytes.length - 1;
+  let valid = Boolean(match && (match[1] || match[2]) && bytes.length > 0);
+  if (match && valid) {
+    if (!match[1]) {
+      const suffix = Number(match[2]);
+      valid = Number.isSafeInteger(suffix) && suffix > 0;
+      start = Math.max(0, bytes.length - suffix);
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), bytes.length - 1) : bytes.length - 1;
+      valid = Number.isSafeInteger(start) && (!match[2] || Number.isSafeInteger(Number(match[2])))
+        && start < bytes.length && start <= end;
+    }
+  }
+  if (!valid) {
+    res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + bytes.length, 'Content-Length': 0 });
+    res.end();
+    return;
+  }
+  res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + bytes.length,
+    'Content-Length': end - start + 1 });
+  res.end(bytes.subarray(start, end + 1));
 }
 
 /**
@@ -302,6 +340,7 @@ function sceneWriteLabel(request, summary) {
  * }} [options]
  */
 export function createStudioServer(options = {}) {
+  const waveforms = createWaveformCache();
   const config = resolveStudioConfig(options);
   const readTicks = typeof options.nowTicks === 'function' ? options.nowTicks : () => 0;
   const studioTicks = () => {
@@ -1306,7 +1345,31 @@ export function createStudioServer(options = {}) {
         return;
       }
 
+      const waveformMatch = pathname.match(/^\/api\/projects\/([^/]+)\/audio-waveform\/(voice|music)$/);
+      if (method === 'GET' && waveformMatch) {
+        const decoded = decodePathSegment(waveformMatch[1]);
+        if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
+        const opened = openStudioProject(config.projectsDir, decoded.value);
+        if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
+        const voice = waveformMatch[2] === 'voice';
+        const ref = voice ? opened.project.narration : opened.project.music;
+        const bytes = voice ? opened.project.narrationBytes : opened.project.musicBytes;
+        if (!ref || !bytes) { sendErrors(res, 404, [studioError('audio.missing', '/audio', 'This track has no audio.')]); return; }
+        const waveform = waveforms.get(ref.sha256, bytes);
+        if (!waveform.ok) { sendErrors(res, 400, [studioError('audio.unsupported', '/audio', waveform.reason)]); return; }
+        sendJson(res, 200, { ok: true, sha256: ref.sha256, durationTicks: waveform.durationTicks, peaks: waveform.peaks });
+        return;
+      }
+
       const narrationMatch = pathname.match(/^\/api\/projects\/([^/]+)\/narration$/);
+      if (method === 'DELETE' && narrationMatch) {
+        const decoded = decodePathSegment(narrationMatch[1]);
+        if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
+        const removed = removeStudioNarration(config.projectsDir, decoded.value, { nowTicks: studioTicks() });
+        if (!removed.ok) sendErrors(res, 400, removed.errors);
+        else sendJson(res, 200, { ok: true, project: removed.summary });
+        return;
+      }
       if (method === 'POST' && narrationMatch) {
         const decoded = decodePathSegment(narrationMatch[1]);
         if (!decoded.ok) {
@@ -1360,8 +1423,7 @@ export function createStudioServer(options = {}) {
             return;
           }
           const bytes = opened.project.musicBytes;
-          res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
-          res.end(bytes);
+          sendWav(req, res, bytes);
           return;
         }
       }
@@ -1376,8 +1438,7 @@ export function createStudioServer(options = {}) {
           return;
         }
         const bytes = opened.project.narrationBytes;
-        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
-        res.end(bytes);
+        sendWav(req, res, bytes);
         return;
       }
 

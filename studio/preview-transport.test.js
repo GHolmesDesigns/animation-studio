@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isPlaybackShortcut, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback,
+  isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback,
 } from './preview-transport.js';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -184,4 +184,55 @@ test('Space leaves text fields and dialogs alone and ignores modified shortcuts'
   assert.equal(isPlaybackShortcut(event), true);
   assert.equal(isPlaybackShortcut({ ...event, target: { closest: () => ({}) } }), false);
   assert.equal(isPlaybackShortcut({ ...event, ctrlKey: true }), false);
+});
+
+test('a delayed voice seek holds the playhead at the requested word until media starts', async () => {
+  let ms = 0, start;
+  const voice = media();
+  voice.play = () => new Promise((resolve) => { start = () => { voice.paused = false; resolve(); }; });
+  const clock = new PreviewAudioClock({ now: () => ms, onStatus() {} });
+  clock.start(0.7, { voice: { element: voice, src: 'voice', duration: 60 } });
+  ms = 700;
+  assert.equal(clock.read(), 0.7, 'Loading audio must not advance the word clock');
+  start();
+  await flush();
+  voice.currentTime = 0.9;
+  ms = 900;
+  assert.equal(clock.read(), 0.9, 'The playhead follows the spoken audio without adding load time');
+  clock.stop();
+});
+
+test('a fresh audio source waits for metadata and its seek before playing a linked word', async () => {
+  const voice = media();
+  voice.readyState = 0;
+  voice.seeking = false;
+  let position = 0;
+  Object.defineProperty(voice, 'currentTime', {
+    get: () => position,
+    set(value) { if (voice.readyState >= 1) { position = value; voice.seeking = true; } },
+  });
+  const clock = new PreviewAudioClock({ now: () => 0, onStatus() {} });
+  clock.start(0.7, { voice: { element: voice, src: 'voice', duration: 60 } });
+  assert.equal(voice.plays, 0, 'Sound must not play from zero while metadata is loading');
+  voice.readyState = 1;
+  voice.listeners.get('loadedmetadata')?.();
+  assert.equal(voice.currentTime, 0.7, 'The requested word is sought after metadata');
+  assert.equal(voice.plays, 0, 'Sound must wait for the seek to finish');
+  voice.seeking = false;
+  voice.listeners.get('seeked')?.();
+  await flush();
+  assert.equal(voice.plays, 1);
+  assert.equal(clock.read(), 0.7);
+  clock.stop();
+});
+
+
+test('replacing either saved sound changes its preview source without changing the project path', () => {
+  for (const track of ['narration', 'music']) {
+    const source = (hash) => previewAudioUrl('/api/projects/cut', track, hash, 'http://localhost:3847/studio');
+    assert.equal(new URL(source('old')).pathname, '/api/projects/cut/' + track + '/audio');
+    assert.equal(new URL(source('new')).searchParams.get('sha256'), 'new');
+    assert.notEqual(source('old'), source('new'));
+    assert.equal(source('new'), source('new'));
+  }
 });

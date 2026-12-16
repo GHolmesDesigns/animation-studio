@@ -4,6 +4,7 @@ import { objectRowsForScene } from './object-timing.js';
 import { formatClock, formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from './time.js';
 import { scrubMaxFrame } from './scene-timing.js';
 import { bindTimelineDrag } from './timeline-drag.js';
+import { renderAudioTrack } from './timeline-audio.js';
 
 export const TIMELINE_LABEL_WIDTH = 112;
 export const TIMELINE_MAX_PX_PER_SECOND = 160;
@@ -13,7 +14,7 @@ const ZOOM_FACTOR = 2;
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, duration: number, overlap: boolean, selected: boolean }} SceneBlock */
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null }} LayerBar */
 /** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
-/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
+/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, audio?: import('./timeline-audio.js').AudioRows, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
 /** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
 /** @type {WeakMap<HTMLElement, TimelineState>} */
 const states = new WeakMap();
@@ -294,7 +295,7 @@ function paint(root, state) {
       state.handlers.onSeek(positionToFrame(event.clientX - rect.left, state.scale, state.model.duration));
     };
     track.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || (/** @type {Element} */ (event.target)).closest('button')) return;
+      if (event.button !== 0 || (/** @type {Element} */ (event.target)).closest('button, input, select, summary, label, details')) return;
       pointer = event.pointerId;
       track.setPointerCapture?.(pointer);
       seek(event);
@@ -419,6 +420,18 @@ function paint(root, state) {
       warning.className = 'timeline-word-warning';
       warning.textContent = layer.warning;
       content.append(warning);
+    }
+  }
+  if (state.handlers.audio) {
+    const scene = state.view.scenes.find((row) => row.id === state.model.selectedSceneId);
+    const cue = scene?.objectCues.find((row) => row.layerId === state.selectedLayer);
+    const selectedWord = Number.isInteger(cue?.anchor?.wordIndex) ? cue.anchor.wordIndex : null;
+    for (const kind of /** @type {const} */ (['voice', 'music'])) {
+      const lane = row(kind === 'voice' ? 'Voice' : 'Music', 'timeline-audio-row');
+      renderAudioTrack(doc, lane.track, kind, {
+        audio: state.handlers.audio, view: state.view, scale: state.scale, width, mode: state.mode,
+        selectedWord, onSeek: state.handlers.onSeek,
+      });
     }
   }
   const line = doc.createElement('div');

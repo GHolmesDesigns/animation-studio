@@ -101,6 +101,20 @@ export function importNarration(project, sourcePath) {
   };
 }
 
+/** Remove narration only when no layer depends on its word timings.
+ * @param {Project} project */
+export function removeNarration(project) {
+  if (project.narration === null) return { ok: false, errors: [{
+    code: 'narration.missing', path: '/narration', message: 'This project has no narration.',
+  }] };
+  const anchored = project.scenes.flatMap((entry) => entry.objectCues.filter((cue) => cue.anchor));
+  if (anchored.length) return { ok: false, errors: [{
+    code: 'narration.anchored', path: '/narration',
+    message: 'Remove the layer word links before removing narration.',
+  }] };
+  return { ok: true, project: deepFreeze({ ...project, narration: null, narrationBytes: null }) };
+}
+
 /**
  * @param {string} name
  */
