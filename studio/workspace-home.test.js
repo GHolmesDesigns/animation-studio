@@ -162,11 +162,12 @@ test('project cards sort by last change, link by keyboard, and keep errors and p
     { folderId: 'newer', name: 'Newer', sceneCount: 1, durationTicks: 1800,
       state: 'Ready to export', modifiedAt: '2026-02-01T00:00:00Z' },
     { folderId: 'silent', name: 'Silent', sceneCount: 1, state: 'Needs narration' },
+    { folderId: 'review', name: 'Review', sceneCount: 1, state: 'Needs approval' },
   ]);
-  assert.equal(list.children.length, 4);
+  assert.equal(list.children.length, 5);
   const links = list.children.flatMap((item) => item.children.filter((child) => child.tag === 'a'));
-  assert.deepEqual(links.map((link) => link.getAttribute('href')), ['/projects/newer', '/projects/older', '/projects/broken', '/projects/silent']);
-  assert.deepEqual(byClass(list, 'status-chip').map((chip) => chip.textContent), ['Ready to export', 'Needs matching', 'Needs narration']);
+  assert.deepEqual(links.map((link) => link.getAttribute('href')), ['/projects/newer', '/projects/older', '/projects/broken', '/projects/review', '/projects/silent']);
+  assert.deepEqual(byClass(list, 'status-chip').map((chip) => chip.textContent), ['Ready to export', 'Needs matching', 'Needs approval', 'Needs narration']);
   assert.equal(byClass(links[0], 'project-card-name')[0].textContent, 'Newer');
   assert.equal(byClass(links[0], 'project-card-scenes')[0].textContent, '1 scene');
   const image = byClass(links[0], 'project-card-image')[0];

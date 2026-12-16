@@ -27,7 +27,11 @@ export function homeProjectState(project) {
     const drawnLayers = new Set(entry.scene.paths.map((path) => path.layerId));
     return entry.objectCues.filter((cue) => drawnLayers.has(cue.layerId)).every((cue) => cue.anchor !== null);
   });
-  return matched && anchored ? 'Ready to export' : 'Needs matching';
+  if (!matched || !anchored) return 'Needs matching';
+  // The loaded project has already checked approved plans against their scenes.
+  // Export preflight refuses any scene whose approval is still pending.
+  if (project.scenes.some((entry) => entry.approval.status !== 'approved')) return 'Needs approval';
+  return 'Ready to export';
 }
 
 /** @param {string} directory @param {import('../project/io.js').Project} project */

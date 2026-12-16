@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ProjectSession } from '../project/index.js';
+import { ProjectSession, preflightFreeze } from '../project/index.js';
 import { objectsScene, sessionWithWords } from '../project/testing/pen-wait-scenes.js';
 import { homeProjectState, homeProjectExports } from './home.js';
 import { createStudioServer } from './http.js';
@@ -23,6 +23,15 @@ test('home distinguishes missing narration, unmatched phrases and a matched save
     assert.equal(session.setScenePhrase(scene.id, 'one two three').ok, true);
     assert.equal(homeProjectState(session.project), 'Needs matching');
     assert.equal(session.setObjectAnchor(scene.id, 'lyr_mark', 0, { picked: true }).ok, true);
+    const dir = join(root, 'projects', 'cut');
+    assert.equal(session.save(dir).ok, true);
+    const pending = new ProjectSession();
+    assert.equal(pending.open(dir).ok, true);
+    assert.equal(preflightFreeze(pending.project).some((error) => error.code === 'snapshot.unapproved'), true);
+    assert.equal(homeProjectState(pending.project), 'Needs approval');
+    const approval = { status: /** @type {const} */ ('approved'), sceneId: scene.id, sourceSha256: 'a'.repeat(64),
+      paths: scene.paths, drawOrder: [...scene.drawOrder], reviewedRegions: [], revision: 1 };
+    assert.equal(session.revise(scene.id, scene, approval).ok, true);
     assert.equal(homeProjectState(session.project), 'Ready to export');
     const partlyMatched = structuredClone(session.project);
     partlyMatched.scenes[0].objectCues[0].anchor = null;
@@ -32,8 +41,9 @@ test('home distinguishes missing narration, unmatched phrases and a matched save
     untimed.scenes[0].scene.paths = [];
     untimed.scenes[0].objectCues = [];
     assert.equal(homeProjectState(untimed), 'Needs matching');
-    const dir = join(root, 'projects', 'cut');
     assert.equal(session.save(dir).ok, true);
+    assert.deepEqual(preflightFreeze(session.project), []);
+    assert.equal(session.freeze('approved_cut').ok, true);
     const reopened = new ProjectSession();
     assert.equal(reopened.open(dir).ok, true);
     assert.equal(homeProjectState(reopened.project), 'Ready to export');
