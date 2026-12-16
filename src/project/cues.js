@@ -593,6 +593,25 @@ export function setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks
   return { ok: true, project: freezeProject({ ...project, scenes }) };
 }
 
+/** Minimum frame-aligned drawing time using the same rules as the duration editor.
+ * @param {Scene} scene @returns {Map<string, number>} */
+export function minimumLayerDrawTicks(scene) {
+  const base = resolveTimeline(scene);
+  const rasters = tryLoadLayerRasters(scene);
+  const groups = new Map();
+  for (const stroke of base.strokes) {
+    const group = groups.get(stroke.layerId) ?? [];
+    group.push(stroke);
+    groups.set(stroke.layerId, group);
+  }
+  const result = new Map();
+  for (const [id, group] of groups) {
+    const inputs = strokeShareInputs(group, base.canvas, rasters?.get(id) ?? null, rasters);
+    result.set(id, Math.ceil(minimumObjectTicks(inputs) / TICKS_PER_FRAME) * TICKS_PER_FRAME);
+  }
+  return result;
+}
+
 /**
  * Give one object a draw duration. Other objects keep their timing.
  * A duration that cannot give every stroke and lift one frame is refused.

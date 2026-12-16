@@ -299,6 +299,29 @@ function parseTimingTicks(value, field, kind) {
   return { ok: true, ticks: value };
 }
 
+/** Validate a timeline drag before passing it to the project editor.
+ * @param {unknown} body */
+export function parseTimelineDragBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: /** @type {const} */ (false), errors: [studioError('body.invalid', '/', 'Body must be a JSON object.')] };
+  }
+  const kind = /** @type {Record<string, unknown>} */ (body).kind;
+  if (kind !== 'scene-boundary' && kind !== 'scene-end' && kind !== 'layer-start' && kind !== 'layer-duration') {
+    return { ok: /** @type {const} */ (false), errors: [studioError('body.invalid', '/kind', 'Choose a timeline edit.')] };
+  }
+  const layer = kind === 'layer-start' || kind === 'layer-duration';
+  const parsed = parseTimingRecord(body, layer ? ['kind', 'sceneId', 'layerId', 'ticks'] : ['kind', 'sceneId', 'ticks']);
+  if (!parsed.ok) return parsed;
+  const scene = parseTimingId(parsed.record.sceneId, 'sceneId');
+  if (!scene.ok) return scene;
+  const layerId = layer ? parseTimingId(parsed.record.layerId, 'layerId') : null;
+  if (layerId && !layerId.ok) return layerId;
+  const ticks = parseTimingTicks(parsed.record.ticks, 'ticks', 'frame');
+  if (!ticks.ok) return ticks;
+  return { ok: /** @type {const} */ (true), request: { kind, sceneId: scene.id,
+    ...(layerId?.ok ? { layerId: layerId.id } : {}), ticks: ticks.ticks } };
+}
+
 /**
  * @param {string} action
  * @param {unknown} body

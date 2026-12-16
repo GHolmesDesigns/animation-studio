@@ -1118,11 +1118,43 @@ function renderTimelinePanel(view) {
   if (!timelineRoot) return;
   renderTimeline(document, timelineRoot, view, selectedObjectSceneId, currentFrame, {
     onSeek: (frame) => { stopPlayback(); void showFrame(frame); },
+    onDrag: (target, ticks) => { void onTimelineDrag(target, ticks); },
     onSelectScene: (sceneId) => {
       chooseAnimateScene(sceneId);
       document.getElementById('timeline-scene-' + sceneId)?.focus({ preventScroll: true });
     },
   });
+}
+
+/** @param {import('../src/project/timeline-drag.js').DragTarget} target @param {number} ticks */
+async function onTimelineDrag(target, ticks) {
+  if (currentProjectId === null || !currentTimingView || timingSaveInFlight) return;
+  const projectId = currentProjectId;
+  const generation = timingGeneration;
+  timingSaveInFlight = true;
+  stopPlayback();
+  try {
+    const response = await projectFetch('/api/projects/' + encodeURIComponent(projectId) + '/timing/timeline-drag', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: target.kind, sceneId: target.sceneId,
+        ...(target.layerId ? { layerId: target.layerId } : {}), ticks }),
+    });
+    const result = await response.json();
+    if (generation !== timingGeneration || currentProjectId !== projectId) return;
+    if (!response.ok || !result.ok) {
+      setTimelineStatus(result.errors?.[0]?.message ?? 'The timing change was refused.');
+      return;
+    }
+    currentProjectSummary = result.project;
+    applyTimingView(sceneTimingView(result.project), { selectedSceneId: target.sceneId });
+    setTimelineStatus('Timing saved.');
+    noteStudioHistory();
+    await showFrame(currentFrame);
+  } catch {
+    if (generation === timingGeneration && currentProjectId === projectId) setTimelineStatus('Could not save timing. Reload to check the saved project.');
+  } finally {
+    timingSaveInFlight = false;
+  }
 }
 
 /**

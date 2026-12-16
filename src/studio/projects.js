@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
 import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
+import { timelineDragTargets } from '../project/timeline-drag.js';
 import { EMPTY_SCENE_TICKS, sceneSequenceIssue } from '../project/scene-sequence.js';
 import {
   hasAffineTransform,
@@ -92,6 +93,7 @@ export function studioProjectSummary(project, folderId) {
     mixPlan: mixPlan({ narration: project.narration, music: project.music }),
     narrationOverrun: summary.narrationOverrun,
     sceneSequenceIssue: sceneSequenceIssue(project),
+    timelineDrag: timelineDragTargets(project),
     freeze: project.directory === null ? null : readFreezeState(project.directory),
     scenes: summary.scenes.map((scene) => {
       const entry = project.scenes.find((item) => item.scene.id === scene.id);
