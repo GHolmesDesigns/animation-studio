@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
 import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
+import { timelineDragTargets } from '../project/timeline-drag.js';
 import { EMPTY_SCENE_TICKS, sceneSequenceIssue } from '../project/scene-sequence.js';
 import {
   hasAffineTransform,
@@ -92,6 +93,7 @@ export function studioProjectSummary(project, folderId) {
     mixPlan: mixPlan({ narration: project.narration, music: project.music }),
     narrationOverrun: summary.narrationOverrun,
     sceneSequenceIssue: sceneSequenceIssue(project),
+    timelineDrag: timelineDragTargets(project),
     freeze: project.directory === null ? null : readFreezeState(project.directory),
     scenes: summary.scenes.map((scene) => {
       const entry = project.scenes.find((item) => item.scene.id === scene.id);
@@ -100,6 +102,7 @@ export function studioProjectSummary(project, folderId) {
       const layerNames = new Map(sceneLayers.map((layer) => [layer.id, layer.name]));
       const sceneCanvas = entry?.scene.canvas ?? { width: 0, height: 0 };
       const pathLayers = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
+      const layersWithPaths = new Set(pathLayers.values());
       const drawEnds = new Map();
       for (const stroke of entry?.timing.strokes ?? []) {
         const layer = pathLayers.get(stroke.pathId);
@@ -166,7 +169,7 @@ export function studioProjectSummary(project, folderId) {
           visibleFromTicks: cue.visibleFromTicks ?? null,
           drawEndTicks: cue.reveal?.mode === 'pop' ? cue.cueTicks : cue.reveal && cue.reveal.mode !== 'draw'
             ? cue.cueTicks + cue.reveal.durationTicks
-            : (drawEnds.get(cue.layerId) ?? cue.visibleFromTicks ?? cue.cueTicks),
+            : (drawEnds.get(cue.layerId) ?? cue.visibleFromTicks ?? (layersWithPaths.has(cue.layerId) ? cue.cueTicks : 0)),
           reveal: cue.reveal?.mode ?? 'draw',
           anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
           ...(cue.anchor != null && cue.anchorPicked === true ? { anchorPicked: true } : {}),

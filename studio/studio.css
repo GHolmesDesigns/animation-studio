@@ -2183,3 +2183,36 @@ textarea:focus-visible {
 
 .project-card-link .status-chip { margin-left: auto; }
 .workspace-main #proposal-list:empty { display: none; }
+
+/* Timing edges remain buttons for pointer and keyboard editing. */
+.timeline-drag-handle {
+  position: absolute;
+  width: 10px;
+  min-width: 0;
+  padding: 0;
+  z-index: 5;
+  border: 1px solid var(--brand);
+  border-radius: 3px;
+  background: var(--canvas);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.timeline-scene-edge { top: 3px; bottom: 3px; }
+.timeline-layer-edge { top: 7px; bottom: 7px; }
+.timeline-layer-bar { cursor: grab; touch-action: none; }
+.timeline-drag-handle:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.timeline-drag-label {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 5px 9px;
+  border: 1px solid var(--brand);
+  border-radius: 4px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px #0003;
+}
+.timeline-word-mismatch { border: 2px dashed var(--ink); }
+.timeline-word-warning { margin: 4px 8px; font-size: 0.85rem; color: var(--ink); }

@@ -27,6 +27,7 @@ import {
   revealTimelineFrame,
   resetTimeline,
 } from './timeline.js';
+import { createTimelineDragQueue } from './timeline-drag-queue.js';
 import {
   applyEditorMode,
   EDITOR_MODES,
@@ -186,6 +187,17 @@ let composeLayerSelectionCleared = false;
 let timingGeneration = 0;
 /** @type {boolean} */
 let timingSaveInFlight = false;
+let historyStepPending = false;
+const timelineDragQueue = createTimelineDragQueue({
+  current() {
+    if (currentProjectId === null || !currentTimingView) return null;
+    return { projectId: currentProjectId, generation: timingGeneration, targets: currentTimingView.timelineDrag ?? [] };
+  },
+  busy: () => timingSaveInFlight,
+  blocked: () => historyStepPending,
+  status: (message) => setTimelineStatus(message),
+  save: saveTimelineDrag,
+});
 /** @type {boolean} */
 let composeLayerSaveInFlight = false;
 /** @type {boolean} */
@@ -1118,11 +1130,51 @@ function renderTimelinePanel(view) {
   if (!timelineRoot) return;
   renderTimeline(document, timelineRoot, view, selectedObjectSceneId, currentFrame, {
     onSeek: (frame) => { stopPlayback(); void showFrame(frame); },
+    onDrag: (target, ticks) => { void onTimelineDrag(target, ticks); },
     onSelectScene: (sceneId) => {
       chooseAnimateScene(sceneId);
       document.getElementById('timeline-scene-' + sceneId)?.focus({ preventScroll: true });
     },
   });
+}
+
+/** @param {import('../src/project/timeline-drag.js').DragTarget} target @param {number} ticks */
+function onTimelineDrag(target, ticks) {
+  timelineDragQueue.enqueue(target, ticks);
+}
+
+/** @param {import('../src/project/timeline-drag.js').DragTarget} target @param {number} ticks
+ * @returns {Promise<boolean>} */
+async function saveTimelineDrag(target, ticks) {
+  if (currentProjectId === null || !currentTimingView || timingSaveInFlight) return false;
+  const projectId = currentProjectId;
+  const generation = timingGeneration;
+  timingSaveInFlight = true;
+  stopPlayback();
+  try {
+    const response = await projectFetch('/api/projects/' + encodeURIComponent(projectId) + '/timing/timeline-drag', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: target.kind, sceneId: target.sceneId,
+        ...(target.layerId ? { layerId: target.layerId } : {}), ticks }),
+    });
+    const result = await response.json();
+    if (generation !== timingGeneration || currentProjectId !== projectId) return false;
+    if (!response.ok || !result.ok) {
+      setTimelineStatus(result.errors?.[0]?.message ?? 'The timing change was refused.');
+      return false;
+    }
+    currentProjectSummary = result.project;
+    applyTimingView(sceneTimingView(result.project), { selectedSceneId: target.sceneId });
+    setTimelineStatus('Timing saved.');
+    noteStudioHistory();
+    void showFrame(currentFrame);
+    return true;
+  } catch {
+    if (generation === timingGeneration && currentProjectId === projectId) setTimelineStatus('Could not save timing. Reload to check the saved project.');
+    return false;
+  } finally {
+    timingSaveInFlight = false;
+  }
 }
 
 /**
@@ -2867,6 +2919,14 @@ if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 
 historyControls = bindHistoryControls(document, window, {
   fetchImpl: projectFetch,
+  async beforeStep() {
+    historyStepPending = true;
+    const hadPending = timelineDragQueue.pending();
+    await timelineDragQueue.settled();
+    if (hadPending && currentProjectId !== null) await historyControls?.load(currentProjectId);
+  },
+  afterStep() { historyStepPending = false; },
+  canRequest: (direction) => direction === 'undo' && timelineDragQueue.pending(),
   isActive() {
     return currentProjectId !== null && !!projectView && !projectView.hasAttribute('hidden');
   },

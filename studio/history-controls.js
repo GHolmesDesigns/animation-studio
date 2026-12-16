@@ -276,6 +276,9 @@ export async function postHistoryStep(fetchImpl, projectId, direction) {
  * @param {{
  *   fetchImpl: (path: string, init?: RequestInit) => Promise<any>,
  *   isActive?: () => boolean,
+ *   beforeStep?: () => void | Promise<void>,
+ *   afterStep?: () => void,
+ *   canRequest?: (direction: HistoryDirection) => boolean,
  *   onApplied?: (result: HistoryStepOk) => void | Promise<void>,
  *   onReload?: () => void,
  * }} options
@@ -289,6 +292,7 @@ export function bindHistoryControls(doc, host, options) {
   let labels = { undoLabel: null, redoLabel: null };
   /** @type {string | null} */
   let projectId = null;
+  let projectEpoch = 0;
   let labelEpoch = 0;
   let halted = false;
   let depth = 0;
@@ -395,11 +399,22 @@ export function bindHistoryControls(doc, host, options) {
    * @param {HistoryDirection} direction
    */
   function enqueue(direction) {
+    const requestedProject = projectId;
+    const epoch = projectEpoch;
+    const closed = () => projectId !== requestedProject || projectEpoch !== epoch;
+    const cancelled = () => ({ ok: /** @type {const} */ (false), stale: false, skipped: true,
+      code: 'history.closed', message: 'The open project changed before this history step.' });
     depth += 1;
     const run = chain.then(async () => {
+      let started = false;
       try {
+        if (closed()) return cancelled();
+        started = true;
+        if (options.beforeStep) await options.beforeStep();
+        if (closed()) return cancelled();
         return await perform(direction);
       } finally {
+        if (started) options.afterStep?.();
         depth -= 1;
       }
     });
@@ -441,7 +456,7 @@ export function bindHistoryControls(doc, host, options) {
       const direction = historyShortcutDirection(event);
       if (!direction) return;
       if (typeof event.preventDefault === 'function') event.preventDefault();
-      if (labelFor(direction) === null) return;
+      if (labelFor(direction) === null && !options.canRequest?.(direction)) return;
       void request(direction);
     });
   }
@@ -452,6 +467,7 @@ export function bindHistoryControls(doc, host, options) {
      * @param {string} id
      */
     async load(id) {
+      if (projectId !== id) projectEpoch += 1;
       projectId = id;
       halted = false;
       const token = ++labelEpoch;
@@ -467,6 +483,7 @@ export function bindHistoryControls(doc, host, options) {
       return result;
     },
     clear() {
+      projectEpoch += 1;
       projectId = null;
       halted = false;
       labelEpoch += 1;

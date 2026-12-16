@@ -1,8 +1,9 @@
 // @ts-check
-// A read-only view of project time. Timing edits remain in the number fields.
+// Timeline controls for viewing and editing project time.
 import { objectRowsForScene } from './object-timing.js';
 import { formatClock, formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from './time.js';
 import { scrubMaxFrame } from './scene-timing.js';
+import { bindTimelineDrag } from './timeline-drag.js';
 
 export const TIMELINE_LABEL_WIDTH = 112;
 export const TIMELINE_MAX_PX_PER_SECOND = 160;
@@ -10,10 +11,10 @@ const MARK_SPACE = 76;
 const ZOOM_FACTOR = 2;
 
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, duration: number, overlap: boolean, selected: boolean }} SceneBlock */
-/** @typedef {{ id: string, name: string, start: number, end: number, length: number }} LayerBar */
+/** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null }} LayerBar */
 /** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
-/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void }} TimelineHandlers */
-/** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, doc: Document, frame: number, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
+/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
+/** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
 /** @type {WeakMap<HTMLElement, TimelineState>} */
 const states = new WeakMap();
 
@@ -43,18 +44,22 @@ export function buildTimelineModel(view, selectedSceneId) {
   const rank = new Map(order.map((id, index) => [id, index]));
   const cueLayers = selected ? objectRowsForScene(selected).map((layer) => {
     const cue = selected.objectCues.find((entry) => entry.layerId === layer.layerId);
-    const startTicks = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : layer.cueTicks;
+    const pathlessDraw = cue?.reveal === 'draw' && selected.layers.find((entry) => entry.id === layer.layerId)?.hasPaths === false;
+    const startTicks = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : pathlessDraw ? 0 : layer.cueTicks;
     const endTicks = typeof cue?.drawEndTicks === 'number' ? cue.drawEndTicks
       : startTicks + (layer.drawDurationTicks ?? 0);
     const start = selected.cueFrames + startTicks / TICKS_PER_FRAME;
     const length = Math.max(0, (endTicks - startTicks) / TICKS_PER_FRAME);
-    return { id: layer.layerId, name: layer.name, start, end: start + length, length };
+    const word = cue?.anchor ? view.narration?.words?.[cue.anchor.wordIndex] : null;
+    const warning = word && Math.round((selected.cueTicks + startTicks) / TICKS_PER_FRAME) !== Math.round(word.startTicks / TICKS_PER_FRAME)
+      ? layer.name + ' no longer starts on “' + word.text + '”.' : null;
+    return { id: layer.layerId, name: layer.name, start, end: start + length, length, warning };
   }) : [];
   // Pathless raster layers have no cue until edited. They appear at scene start.
   const cueIds = new Set(cueLayers.map((layer) => layer.id));
   const staticLayers = selected ? selected.layers.filter((layer) => !cueIds.has(layer.id))
     .sort((a, b) => a.stackIndex - b.stackIndex)
-    .map((layer) => ({ id: layer.id, name: layer.name, start: selected.cueFrames, end: selected.cueFrames, length: 0 })) : [];
+    .map((layer) => ({ id: layer.id, name: layer.name, start: selected.cueFrames, end: selected.cueFrames, length: 0, warning: null })) : [];
   const layers = [...cueLayers, ...staticLayers].sort((a, b) =>
     (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
   return { duration, scenes, layers, selectedSceneId: selected?.id ?? null };
@@ -206,7 +211,7 @@ export function renderTimeline(doc, root, view, selectedSceneId, frame, handlers
   const model = buildTimelineModel(view, selectedSceneId);
   let state = states.get(root);
   if (!state) {
-    state = { mode: 'whole', scale: 1, width: availableWidth(root), selectedLayer: null, model, handlers, doc, frame, active: true };
+    state = { mode: 'whole', scale: 1, width: availableWidth(root), selectedLayer: null, model, handlers, view, doc, frame, active: true };
     states.set(root, state);
     const current = state;
     const Observer = doc.defaultView?.ResizeObserver;
@@ -233,6 +238,7 @@ export function renderTimeline(doc, root, view, selectedSceneId, frame, handlers
   state.active = true;
   state.model = model;
   state.handlers = handlers;
+  state.view = view;
   state.frame = frame;
   state.width = availableWidth(root);
   state.scale = scaleFor(root, state);
@@ -397,12 +403,21 @@ function paint(root, state) {
   else if (!state.model.layers.length) empty('Add artwork or text to this scene in Compose to see its layers.');
   for (const layer of state.model.layers) {
     const lane = row(layer.name, 'timeline-layer');
-    item(lane.track, 'timeline-layer-' + layer.id, layer.name, layer.start, layer.length,
+    const bar = item(lane.track, 'timeline-layer-' + layer.id, layer.name, layer.start, layer.length,
       state.selectedLayer === layer.id, 'timeline-layer-bar', () => {
         state.selectedLayer = layer.id;
         paint(root, state);
         doc.getElementById('timeline-layer-' + layer.id)?.focus();
       });
+    if (layer.warning) {
+      bar.className += ' timeline-word-mismatch';
+      bar.setAttribute('aria-label', itemLabel(layer.name, layer.start, layer.length) + '. ' + layer.warning);
+      bar.title = layer.warning;
+      const warning = doc.createElement('p');
+      warning.className = 'timeline-word-warning';
+      warning.textContent = layer.warning;
+      content.append(warning);
+    }
   }
   const line = doc.createElement('div');
   line.className = 'timeline-playhead-line';
@@ -419,6 +434,10 @@ function paint(root, state) {
     const next = clampScale(state.scale * Math.exp(-event.deltaY * 0.002), fitFor(root, state), maxScaleFor(root, state));
     changeZoom(root, state, 'custom', next, anchor);
   }, { passive: false });
+  if (state.handlers.onDrag) bindTimelineDrag(root, {
+    targets: state.view.timelineDrag ?? [], scenes: state.view.scenes,
+    words: state.view.narration?.words ?? [], frame: state.frame, selectedSceneId: state.model.selectedSceneId,
+  }, state.scale, state.handlers.onDrag);
   setTimelinePlayhead(doc, state.frame);
   if (focusedId && focusedId.startsWith('timeline-')) doc.getElementById(focusedId)?.focus?.({ preventScroll: true });
 }

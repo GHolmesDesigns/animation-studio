@@ -15,6 +15,7 @@ import { importMusic, removeMusic, setMusicGain } from './music.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
 import { placeScenesOneAfterAnother, sequenceAfterTrace } from './scene-sequence.js';
+import { applyTimelineDrag } from './timeline-drag.js';
 import { freezeRenderSnapshot, loadRenderSnapshot, preflightFreeze } from './snapshot.js';
 import {
   addBlankScene as addBlankSceneToProject,
@@ -188,6 +189,12 @@ export class ProjectSession {
    */
   setSceneCue(sceneId, cueTicks) {
     return this.#editProject((project) => setSceneCue(project, sceneId, cueTicks));
+  }
+
+  /** Apply one timeline drag as one project edit.
+   * @param {Parameters<typeof applyTimelineDrag>[1]} request */
+  applyTimelineDrag(request) {
+    return this.#editProject((project) => applyTimelineDrag(project, request));
   }
 
   /**

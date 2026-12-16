@@ -54,6 +54,7 @@ import {
   parseSceneTraceBody,
   parseTimeToNarrationBody,
   parseTimingBody,
+  parseTimelineDragBody,
 } from './validate.js';
 
 /**
@@ -758,6 +759,32 @@ export function createStudioServer(options = {}) {
         }
         sendJson(res, 200, { ok: true, project: result.summary, ...(placementNotice ? { notice: placementNotice } : {}) });
         return;
+      }
+
+      const dragMatch = pathname.match(/^\/api\/projects\/([^/]+)\/timing\/timeline-drag$/);
+      if (dragMatch) {
+        if (method !== 'POST') { sendErrors(res, 404, [studioError('route.not-found', pathname, 'Not found.')]); return; }
+        const decoded = decodePathSegment(dragMatch[1]);
+        if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
+        let body;
+        try { body = await readJsonBody(req); } catch (error) {
+          const err = /** @type {Error & { code?: string }} */ (error);
+          sendErrors(res, 400, [studioError(err.code ?? 'body.invalid', '/', err.message)]); return;
+        }
+        const parsed = parseTimelineDragBody(body);
+        if (!parsed.ok) { sendErrors(res, 400, parsed.errors); return; }
+        const now = studioTicks();
+        const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
+        const unchanged = named.ok && named.summary.timelineDrag?.some((t) => t.kind === parsed.request.kind
+          && t.sceneId === parsed.request.sceneId && t.layerId === parsed.request.layerId && t.value === parsed.request.ticks);
+        if (unchanged) { sendJson(res, 200, { ok: true, project: named.summary }); return; }
+        const label = parsed.request.layerId
+          ? 'Change timing for ' + namedLayer(named.ok ? named.summary : null, parsed.request.sceneId, parsed.request.layerId)
+          : 'Change timing for ' + namedScene(named.ok ? named.summary : null, parsed.request.sceneId);
+        const result = applyStudioProjectEdit(config.projectsDir, decoded.value,
+          (session) => session.applyTimelineDrag(parsed.request), { label, nowTicks: now });
+        if (!result.ok) { sendErrors(res, 400, result.errors); return; }
+        sendJson(res, 200, { ok: true, project: result.summary }); return;
       }
 
       const timingMatch = pathname.match(
