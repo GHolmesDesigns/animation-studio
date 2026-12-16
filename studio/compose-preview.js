@@ -47,6 +47,15 @@ export function composeSceneCueFrame(project, sceneId) {
   return cuePreviewFrame(Number.isInteger(cueFrames) ? cueFrames : 0);
 }
 
+/** A completed scene frame, scoped to that scene even if another overlaps it.
+ * @param {Record<string, any> | null | undefined} project @param {string} sceneId */
+export function composeSceneFinishedFrame(project, sceneId) {
+  const scene = Array.isArray(project?.scenes) ? project.scenes.find((row) => row?.id === sceneId) : null;
+  if (!scene || !Number.isInteger(scene.cueTicks) || !Number.isInteger(scene.durationTicks) || scene.durationTicks <= 0) return null;
+  const frame = Math.ceil((scene.cueTicks + scene.durationTicks) / TICKS_PER_FRAME) - 1;
+  return frame >= 0 && frame * TICKS_PER_FRAME >= scene.cueTicks ? frame : null;
+}
+
 /**
  * Existing studio preview path for one PNG frame. No second renderer.
  * @param {string} projectId
@@ -75,6 +84,7 @@ export function setComposePreviewStatus(status, text) {
  * @param {{
  *   projectId: string,
  *   frame: number,
+ *   sceneId?: string,
  *   signal?: AbortSignal,
  *   fetch?: typeof fetch,
  * }} options
@@ -86,7 +96,7 @@ export async function fetchComposePreviewPng(options) {
   if (projectId === '') {
     return { ok: false, message: 'No project is open for preview.' };
   }
-  const url = composePreviewPath(projectId, frame);
+  const url = composePreviewPath(projectId, frame) + (options.sceneId ? '&scene=' + encodeURIComponent(options.sceneId) : '');
   const fetchImpl = options.fetch ?? globalThis.fetch;
   if (typeof fetchImpl !== 'function') {
     return { ok: false, message: 'Preview is unavailable in this environment.' };

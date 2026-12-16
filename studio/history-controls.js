@@ -296,6 +296,7 @@ export function bindHistoryControls(doc, host, options) {
   let labelEpoch = 0;
   let halted = false;
   let depth = 0;
+  let editDuringStep = false;
   let chain = Promise.resolve();
 
   /**
@@ -416,6 +417,10 @@ export function bindHistoryControls(doc, host, options) {
       } finally {
         if (started) options.afterStep?.();
         depth -= 1;
+        if (depth === 0 && editDuringStep) {
+          editDuringStep = false;
+          await noteEdit();
+        }
       }
     });
     chain = run.then(() => undefined, () => undefined);
@@ -462,6 +467,23 @@ export function bindHistoryControls(doc, host, options) {
   }
   paint();
 
+  // A save may finish while a history step is applying its preview. Refresh
+  // after the entire step queue settles so the buttons reflect the saved edit.
+  async function noteEdit() {
+    const id = projectId;
+    if (!id) return;
+    if (depth > 0) {
+      editDuringStep = true;
+      return;
+    }
+    const token = ++labelEpoch;
+    const result = await readProjectHistory(options.fetchImpl, id);
+    if (token !== labelEpoch || projectId !== id || depth > 0 || !result.ok) return;
+    halted = false;
+    setLabels(result);
+    hideNotice();
+  }
+
   return {
     /**
      * @param {string} id
@@ -484,22 +506,14 @@ export function bindHistoryControls(doc, host, options) {
     },
     clear() {
       projectEpoch += 1;
+      editDuringStep = false;
       projectId = null;
       halted = false;
       labelEpoch += 1;
       setLabels({ undoLabel: null, redoLabel: null });
       hideNotice();
     },
-    async noteEdit() {
-      const id = projectId;
-      if (!id || depth > 0) return;
-      const token = ++labelEpoch;
-      const result = await readProjectHistory(options.fetchImpl, id);
-      if (token !== labelEpoch || projectId !== id || depth > 0 || !result.ok) return;
-      halted = false;
-      setLabels(result);
-      hideNotice();
-    },
+    noteEdit,
     /**
      * @param {HistoryDirection} direction
      */

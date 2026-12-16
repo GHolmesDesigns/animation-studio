@@ -1,4 +1,5 @@
 // @ts-check
+import { bindComposeReorder, composeLayerThumbnail, composeThumbnailImage, reorderComposeItem } from './compose-scene-strip.js';
 // Compose layer dock from the project summary on the page. Selecting a layer is
 // local UI state only. Reorder, hide, and lock use the studio layer write API.
 
@@ -235,14 +236,14 @@ export function bindComposeLaterTabs(document, location) {
  * @param {string} label
  * @param {string} className
  * @param {() => void} onClick
- * @param {{ pressed?: boolean, disabled?: boolean, describedBy?: string }} [options]
+ * @param {{ pressed?: boolean, disabled?: boolean, describedBy?: string, label?: string }} [options]
  */
 function dockControl(doc, label, className, onClick, options = {}) {
   const button = doc.createElement('button');
   button.type = 'button';
   button.className = className;
   button.textContent = label;
-  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-label', options.label ?? label);
   if (options.pressed === true) button.setAttribute('aria-pressed', 'true');
   else if (options.pressed === false) button.setAttribute('aria-pressed', 'false');
   if (options.disabled === true) button.disabled = true;
@@ -270,6 +271,7 @@ function dockControl(doc, label, className, onClick, options = {}) {
  *   onLocked?: (layerId: string, locked: boolean) => void,
  *   wipeLayerNames?: Iterable<string> | null,
  *   layerTraceMark?: (layer: ComposeLayer, wipeLayerNames: Iterable<string> | null | undefined) => string,
+ *   projectId?: string | null,
  *   allowEmptySelection?: boolean,
  * }} [handlers]
  * @returns {string | null} resolved selection
@@ -307,6 +309,16 @@ export function renderComposeLayerList(
   const items = layers.map((layer) => {
     const li = doc.createElement('li');
     li.className = 'compose-layer-item';
+    li.setAttribute('data-layer-id', layer.id);
+    if (handlers.projectId) {
+      li.dataset.reorderKind = 'layer';
+      if (!layer.locked) bindComposeReorder(doc, li, layer.id, () => layers.map((entry) => entry.id), (ids, source) => {
+        const from = layers.findIndex((entry) => entry.id === source);
+        const to = ids.indexOf(source);
+        if (from < 0 || to < 0 || layers.slice(Math.min(from, to), Math.max(from, to) + 1).some((entry) => entry.locked)) return;
+        handlers.onStackOrder?.(ids);
+      });
+    }
     const row = doc.createElement('div');
     row.className = 'compose-layer-row';
 
@@ -323,6 +335,11 @@ export function renderComposeLayerList(
     select.addEventListener('click', () => {
       handlers.onSelect?.(layer.id);
     });
+    if (handlers.projectId && project && sceneId) {
+      const image = composeThumbnailImage(doc, project, composeLayerThumbnail(handlers.projectId, sceneId, layer.id), 'compose-layer-thumbnail');
+      select.textContent = '';
+      select.append(image, doc.createTextNode(layer.name));
+    }
     identity.append(select);
 
     if (typeof handlers.layerTraceMark === 'function') {
@@ -341,7 +358,28 @@ export function renderComposeLayerList(
 
     const moveUpAllowed = composeLayerMoveAllowed(layers, layer.id, 'up');
     const moveDownAllowed = composeLayerMoveAllowed(layers, layer.id, 'down');
-    actions.append(
+    const orderActions = handlers.projectId ? doc.createElement('details') : null;
+    if (orderActions) {
+      orderActions.className = 'compose-layer-menu';
+      const summary = doc.createElement('summary');
+      summary.textContent = 'Order';
+      summary.setAttribute('aria-label', 'Order ' + layer.name);
+      orderActions.append(summary);
+      const moves = doc.createElement('div');
+      moves.className = 'compose-menu-actions';
+      moves.append(
+        dockControl(doc, 'Move earlier', 'compose-layer-action', () => {
+          const next = composeLayerIdsAfterMove(layers, layer.id, 'down');
+          if (next) handlers.onStackOrder?.(next);
+        }, { disabled: !moveDownAllowed }),
+        dockControl(doc, 'Move later', 'compose-layer-action', () => {
+          const next = composeLayerIdsAfterMove(layers, layer.id, 'up');
+          if (next) handlers.onStackOrder?.(next);
+        }, { disabled: !moveUpAllowed }),
+      );
+      orderActions.append(moves);
+      actions.append(orderActions);
+    } else actions.append(
       dockControl(
         doc,
         'Up',
@@ -362,19 +400,21 @@ export function renderComposeLayerList(
         },
         { disabled: !moveDownAllowed },
       ),
+    );
+    actions.append(
       dockControl(
         doc,
         layer.hidden === true ? 'Show' : 'Hide',
         'compose-layer-action',
         () => handlers.onHidden?.(layer.id, layer.hidden !== true),
-        { pressed: layer.hidden === true },
+        { pressed: layer.hidden === true, ...(handlers.projectId ? { label: (layer.hidden ? 'Show ' : 'Hide ') + layer.name } : {}) },
       ),
       dockControl(
         doc,
         layer.locked === true ? 'Unlock' : 'Lock',
         'compose-layer-action',
         () => handlers.onLocked?.(layer.id, layer.locked !== true),
-        { pressed: layer.locked === true },
+        { pressed: layer.locked === true, ...(handlers.projectId ? { label: (layer.locked ? 'Unlock ' : 'Lock ') + layer.name } : {}) },
       ),
     );
 

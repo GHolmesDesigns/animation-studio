@@ -1041,7 +1041,7 @@ export function createStudioServer(options = {}) {
         return;
       }
 
-      const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview(?:-status)?|thumbnail|export))?$/);
+      const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)(?:\/(preview(?:-status)?|thumbnail|layer-thumbnail|export))?$/);
       if (projectMatch) {
         const decoded = decodePathSegment(projectMatch[1]);
         if (!decoded.ok) {
@@ -1065,12 +1065,34 @@ export function createStudioServer(options = {}) {
           return;
         }
 
+        if (method === 'GET' && action === 'layer-thumbnail') {
+          const opened = openStudioProject(config.projectsDir, projectId);
+          if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
+          const scene = opened.project.scenes.find((entry) => entry.scene.id === searchParams.get('scene'));
+          const layer = scene?.scene.layers.find((entry) => entry.id === searchParams.get('layer'));
+          if (!scene || !layer) { sendErrors(res, 404, [studioError('layer.not-found', '/layer', 'Layer not found.')]); return; }
+          const frame = Math.ceil((scene.cueTicks + scene.timing.durationTicks) / 20) - 1;
+          if (frame < 0 || frame * 20 < scene.cueTicks) {
+            sendErrors(res, 404, [studioError('preview.empty', '/thumbnail', 'No picture is available yet.')]); return;
+          }
+          const result = await thumbnailWorker.render(opened.project, frame, scene.scene.id, layer.id);
+          if (!result.ok) { sendErrors(res, 400, result.errors); return; }
+          if (res.writableEnded || res.destroyed) return;
+          res.writeHead(200, { 'Content-Type': result.contentType, 'Content-Length': result.body.length, 'Cache-Control': 'no-store' });
+          res.end(result.body);
+          return;
+        }
+
         if (method === 'GET' && action === 'thumbnail') {
           const opened = openStudioProject(config.projectsDir, projectId);
           if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
           const scenes = opened.project.scenes;
-          let frame = null;
-          for (let i = 0; i < scenes.length; i++) {
+          const wantedScene = searchParams.get('scene');
+          const selected = wantedScene === null ? null : scenes.find((entry) => entry.scene.id === wantedScene);
+          if (wantedScene !== null && !selected) { sendErrors(res, 404, [studioError('scene.not-found', '/scene', 'Scene not found.')]); return; }
+          let frame = selected ? Math.ceil((selected.cueTicks + selected.timing.durationTicks) / 20) - 1 : null;
+          if (selected && (frame === null || frame < 0 || frame * 20 < selected.cueTicks)) frame = null;
+          for (let i = 0; wantedScene === null && i < scenes.length; i++) {
             const scene = scenes[i];
             if (!scene.scene.paths.length) continue;
             const end = Math.min(scene.cueTicks + scene.timing.durationTicks, scenes[i + 1]?.cueTicks ?? Infinity);
@@ -1078,7 +1100,7 @@ export function createStudioServer(options = {}) {
             if (candidate * 20 >= scene.cueTicks) { frame = candidate; break; }
           }
           if (frame === null) { sendErrors(res, 404, [studioError('preview.empty', '/thumbnail', 'No picture is available yet.')]); return; }
-          const result = await thumbnailWorker.render(opened.project, frame);
+          const result = await thumbnailWorker.render(opened.project, frame, wantedScene ?? undefined);
           if (!result.ok) { sendErrors(res, 400, result.errors); return; }
           if (res.writableEnded || res.destroyed) return;
           res.writeHead(200, { 'Content-Type': result.contentType, 'Content-Length': result.body.length, 'Cache-Control': 'no-store' });

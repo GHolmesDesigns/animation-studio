@@ -782,3 +782,34 @@ test('a queued history step cannot run on a newly opened project', async () => {
   assert.equal(result.ok, false);
   assert.deepEqual(posts, []);
 });
+
+test('a saved edit during an undo refreshes the history buttons after the step', async () => {
+  const doc = fakeDocument();
+  const buttons = historyButtons(doc);
+  const { host } = fakeHost();
+  let release = () => {};
+  let entered = () => {};
+  const applying = new Promise((resolve) => { entered = () => resolve(undefined); });
+  const gate = new Promise((resolve) => { release = () => resolve(undefined); });
+  let labels = { undoLabel: 'Reorder scenes', redoLabel: null };
+  const controls = bindHistoryControls(doc, host, {
+    async fetchImpl(path, init) {
+      if (init?.method === 'POST') {
+        labels = { undoLabel: null, redoLabel: 'Reorder scenes' };
+        return jsonResponse({ ok: true, ...labels, project: project([]) });
+      }
+      return jsonResponse({ ok: true, ...labels });
+    },
+    async onApplied() { entered(); await gate; },
+  });
+  await controls.load('lesson');
+  const undo = controls.request('undo');
+  await applying;
+  labels = { undoLabel: 'Hide layer Play symbol', redoLabel: null };
+  await controls.noteEdit();
+  release();
+  await undo;
+  assert.equal(buttons.undo.disabled, false);
+  assert.equal(buttons.undo.textContent, 'Undo Hide layer Play symbol');
+  assert.equal(buttons.redo.disabled, true);
+});

@@ -4,7 +4,7 @@
 // This file does not fetch and does not write the project.
 
 import { composeLayersFromScene, composeSceneRow } from './compose-layers.js';
-import { formatLength } from './time.js';
+import { composeSeconds } from './compose-scene-strip.js';
 
 /**
  * @typedef {{
@@ -28,7 +28,7 @@ export function formatComposeSceneLength(durationTicks) {
   if (!Number.isInteger(durationTicks) || /** @type {number} */ (durationTicks) < 0) {
     return null;
   }
-  return formatLength(/** @type {number} */ (durationTicks));
+  return composeSeconds(durationTicks);
 }
 
 /**
@@ -102,7 +102,7 @@ export function renderComposeFacts(doc, root, project, sceneId, layerId) {
   const heading = doc.createElement('h2');
   heading.id = 'compose-facts-heading';
   heading.className = 'type-heading';
-  heading.textContent = 'Selection';
+  heading.textContent = 'Inspector';
 
   const sceneBlock = doc.createElement('section');
   sceneBlock.setAttribute('aria-label', 'Scene facts');
@@ -110,7 +110,7 @@ export function renderComposeFacts(doc, root, project, sceneId, layerId) {
     factRow(doc, 'Name', facts.sceneName, 'compose-fact-scene-name'),
     factRow(
       doc,
-      'Length',
+      'Scene length',
       facts.length ?? '',
       'compose-fact-scene-length',
     ),
