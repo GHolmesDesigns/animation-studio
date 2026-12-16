@@ -612,7 +612,8 @@ export function parseLayerBody(action, body) {
  * @typedef {{ action: 'scene-duplicate', body: { sceneId: string, name?: string, newSceneId?: string } }} SceneDuplicateRequest
  * @typedef {{ action: 'scene-delete', body: { sceneId: string } }} SceneDeleteRequest
  * @typedef {{ action: 'scene-reorder', body: { sceneIds: ReadonlyArray<string> } }} SceneReorderRequest
- * @typedef {SceneAddRequest | SceneDuplicateRequest | SceneDeleteRequest | SceneReorderRequest} SceneRequest
+ * @typedef {{ action: 'scene-place', body: Record<string, never> }} ScenePlaceRequest
+ * @typedef {SceneAddRequest | SceneDuplicateRequest | SceneDeleteRequest | SceneReorderRequest | ScenePlaceRequest} SceneRequest
  */
 
 /**
@@ -621,6 +622,11 @@ export function parseLayerBody(action, body) {
  * @returns {{ ok: true, request: SceneRequest } | { ok: false, errors: StudioError[] }}
  */
 export function parseSceneBody(action, body) {
+  if (action === 'scene-place') {
+    const parsed = parseTimingRecord(body, []);
+    if (!parsed.ok) return parsed;
+    return { ok: true, request: { action, body: {} } };
+  }
   if (action === 'scene-add') {
     if (body === undefined || body === null) {
       return { ok: true, request: { action, body: {} } };

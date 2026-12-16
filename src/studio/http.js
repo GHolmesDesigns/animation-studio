@@ -262,6 +262,7 @@ function layerWriteLabel(request, summary) {
  * @param {Parameters<typeof namedScene>[0] & { sceneCount?: number } | null} summary
  */
 function sceneWriteLabel(request, summary) {
+  if (request.action === 'scene-place') return 'Place scenes one after another';
   if (request.action === 'scene-add') {
     const requested = request.body.name;
     const name = typeof requested === 'string' && requested.trim() !== ''
@@ -654,6 +655,7 @@ export function createStudioServer(options = {}) {
             skippedLayers: result.skippedLayers,
             sceneWipeLayers: result.sceneWipeLayers,
             unchanged: result.unchanged,
+            ...('notice' in result ? { notice: result.notice } : {}),
             project: result.summary,
           });
           res.end();
@@ -675,7 +677,7 @@ export function createStudioServer(options = {}) {
       }
 
       const sceneMatch = pathname.match(
-        /^\/api\/projects\/([^/]+)\/scenes\/(scene-add|scene-duplicate|scene-delete|scene-reorder)$/,
+        /^\/api\/projects\/([^/]+)\/scenes\/(scene-add|scene-duplicate|scene-delete|scene-reorder|scene-place)$/,
       );
       if (sceneMatch) {
         if (method !== 'POST') {
@@ -703,7 +705,17 @@ export function createStudioServer(options = {}) {
         const request = parsed.request;
         const now = studioTicks();
         const named = openStudioProject(config.projectsDir, decoded.value, { nowTicks: now });
+        let placementNotice = '';
+        if (request.action === 'scene-place' && named.ok && !named.summary.sceneSequenceIssue) {
+          sendJson(res, 200, { ok: true, project: named.summary });
+          return;
+        }
         const result = applyStudioProjectEdit(config.projectsDir, decoded.value, (session) => {
+          if (request.action === 'scene-place') {
+            const placed = session.placeScenesOneAfterAnother();
+            if (placed.ok && 'warnings' in placed && Array.isArray(placed.warnings)) placementNotice = placed.warnings.join(' ');
+            return placed;
+          }
           if (request.action === 'scene-add') {
             return session.addBlankScene(request.body.name === undefined ? {} : { name: request.body.name });
           }
@@ -727,7 +739,7 @@ export function createStudioServer(options = {}) {
           sendErrors(res, notFound ? 404 : 400, result.errors);
           return;
         }
-        sendJson(res, 200, { ok: true, project: result.summary });
+        sendJson(res, 200, { ok: true, project: result.summary, ...(placementNotice ? { notice: placementNotice } : {}) });
         return;
       }
 

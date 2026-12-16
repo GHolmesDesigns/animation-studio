@@ -1,5 +1,6 @@
 // Local studio page client. No CDN, no remote assets.
 import { bindEditorLayout, createProjectFetch, saveStateText } from './editor-layout.js';
+import { renderSceneSequenceNotice, postScenePlacement } from './scene-sequence.js';
 import {
   clearSceneTimingError,
   cuePreviewFrame,
@@ -609,6 +610,28 @@ function setSceneTimingStatus(text) {
   sceneTimingStatus.textContent = text;
 }
 
+let scenePlacementPending = false;
+
+async function onPlaceScenes() {
+  if (currentProjectId === null || scenePlacementPending) return;
+  scenePlacementPending = true;
+  const id = currentProjectId;
+  const generation = timingGeneration;
+  const result = await postScenePlacement(projectFetch, id);
+  scenePlacementPending = false;
+  if (generation !== timingGeneration || currentProjectId !== id) return;
+  if (!result.ok) {
+    setSceneTimingStatus(result.message);
+    return;
+  }
+  currentProjectSummary = result.project;
+  applyTimingView(sceneTimingView(result.project));
+  setSceneTimingStatus(result.notice ?? 'Scenes placed one after another.');
+  sceneTimingStatus?.focus();
+  void showFrame(currentFrame);
+  noteStudioHistory();
+}
+
 function setObjectTimingStatus(text) {
   if (!objectTimingStatus) return;
   objectTimingStatus.textContent = text;
@@ -681,6 +704,8 @@ function applyTimingView(view, options = {}) {
     scrub.setAttribute('aria-valuetext', formatMoment(currentFrame * TICKS_PER_FRAME));
     if (frameReadout) frameReadout.textContent = formatPlayhead(currentFrame, view.durationTicks);
   }
+  const sequenceNotice = document.getElementById('scene-sequence-notice');
+  if (sequenceNotice) renderSceneSequenceNotice(document, sequenceNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(); });
   if (sceneList) {
     renderSceneTimingList(document, sceneList, view, {
       onSave: (detail) => {
@@ -1448,7 +1473,7 @@ async function onComposeSceneTrace() {
     const view = sceneTimingView(result.project);
     applyTimingView(view);
     selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
-    setComposeSceneStatus(composeSceneStatus, '');
+    setComposeSceneStatus(composeSceneStatus, result.notice ?? '');
     noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
   } finally {
@@ -1508,7 +1533,8 @@ async function onComposeSceneWrite(action, body) {
     if (urlScene !== selectedComposeSceneId) {
       syncComposeSceneInUrl(selectedComposeSceneId, action === 'scene-delete');
     }
-    setComposeSceneStatus(composeSceneStatus, '');
+    setComposeSceneStatus(composeSceneStatus, (action === 'scene-add' || action === 'scene-duplicate')
+      && before?.narration?.status === 'present' ? 'Match to narration again after adding or duplicating a scene.' : '');
     noteStudioHistory();
     void showComposeCuePreview(selectedComposeSceneId);
     if (action === 'scene-delete') {

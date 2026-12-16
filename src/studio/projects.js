@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { writeBlankSceneHandoff } from '../scene/blank-scene.js';
 import { DEFAULT_FRAME_SIZE, frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
+import { EMPTY_SCENE_TICKS, sceneSequenceIssue } from '../project/scene-sequence.js';
 import {
   hasAffineTransform,
   normalizeLayerTransform,
@@ -89,6 +90,7 @@ export function studioProjectSummary(project, folderId) {
       : { status: /** @type {const} */ ('present'), ...summary.music },
     mixPlan: mixPlan({ narration: project.narration, music: project.music }),
     narrationOverrun: summary.narrationOverrun,
+    sceneSequenceIssue: sceneSequenceIssue(project),
     freeze: project.directory === null ? null : readFreezeState(project.directory),
     scenes: summary.scenes.map((scene) => {
       const entry = project.scenes.find((item) => item.scene.id === scene.id);
@@ -471,7 +473,7 @@ export function createStudioProject(projectsDir, folderId, projectId, name, size
       return { ok: false, errors: asStudioErrors(built.errors) };
     }
     const session = new ProjectSession();
-    const created = session.create(projectId, name, [{ scene: built.scene }], { size });
+    const created = session.create(projectId, name, [{ scene: built.scene, holdTicks: EMPTY_SCENE_TICKS }], { size });
     if (!created.ok) {
       return { ok: false, errors: asStudioErrors(created.errors) };
     }
