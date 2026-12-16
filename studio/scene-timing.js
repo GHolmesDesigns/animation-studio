@@ -19,6 +19,8 @@ export { TICKS_PER_FRAME };
  *   holdFrames: number,
  *   durationTicks: number | null,
  *   phrase: string | null,
+ *   drawingOrder: string[],
+ *   layers: Array<{ id: string, name: string, stackIndex: number }>,
  *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
@@ -27,7 +29,6 @@ export { TICKS_PER_FRAME };
  *   sceneId: string,
  *   raw: string,
  *   input: { focus: () => void, value: string },
- *   fromTimeline?: boolean,
  * }} SceneTimingSaveDetail
  * @typedef {{ sceneId: string, cueFrames: number }} SceneTimingJumpDetail
  * @typedef {{ sceneId: string, phrase: string | null }} ScenePhraseChangeDetail
@@ -48,6 +49,14 @@ export function scrubMaxFrame(durationFrames) {
 export function cuePreviewFrame(cueFrames) {
   if (!Number.isInteger(cueFrames) || cueFrames < 0) return 0;
   return cueFrames;
+}
+
+/** Whether a later scene covers the selected scene at this video frame.
+ * @param {SceneTimingView} view @param {string} sceneId @param {number} frame */
+export function sceneIsCovered(view, sceneId, frame) {
+  const index = view.scenes.findIndex((scene) => scene.id === sceneId);
+  return index >= 0 && view.scenes.slice(index + 1).some((scene) =>
+    scene.cueFrames <= frame && frame < scene.cueFrames + (scene.durationTicks ?? 0) / TICKS_PER_FRAME);
 }
 
 /**
@@ -90,6 +99,12 @@ function sceneRow(scene) {
     holdFrames: holdTicks / TICKS_PER_FRAME,
     durationTicks: typeof scene.durationTicks === 'number' ? scene.durationTicks : null,
     phrase,
+    drawingOrder: Array.isArray(scene.drawingOrder) ? [...scene.drawingOrder] : [],
+    layers: Array.isArray(scene.layers) ? scene.layers.flatMap((layer) => {
+      if (typeof layer?.id !== 'string') return [];
+      return [{ id: layer.id, name: typeof layer.name === 'string' ? layer.name : layer.id,
+        stackIndex: typeof layer.stackIndex === 'number' ? layer.stackIndex : 0 }];
+    }) : [],
     objectCues: Array.isArray(scene.objectCues)
       ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))
       : [],
@@ -317,6 +332,7 @@ export function renderSceneTimingList(document, list, view, handlers) {
     const scene = view.scenes[index];
     const isLast = index === lastIndex;
     const item = document.createElement('li');
+    item.id = 'scene-timing-item-' + scene.id;
     const fields = document.createElement('fieldset');
     fields.className = 'scene-timing-fields';
     const legend = document.createElement('legend');

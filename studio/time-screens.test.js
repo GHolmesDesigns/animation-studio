@@ -56,6 +56,6 @@ test('Home, Compose, Animate and Deliver render time without frame or tick count
   assert.doesNotMatch(visible, /private-snapshot/);
   assert.match(meta, /Length 0:57/);
   assert.match(rendered, /0:00\.07/);
-  assert.match(rendered, /Drawing time for Blue line/);
+  assert.match(rendered, /Blue line, starts .*length/);
   assert.match(rendered, /Pause at the end/);
 });
