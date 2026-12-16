@@ -253,7 +253,7 @@ test('the project page mounts the scene list and only applies a successful timin
   assert.match(html, /aria-labelledby="scene-timing-heading"/);
   assert.match(js, /from '\.\/scene-timing\.js'/);
   assert.match(js, /saveSceneTiming\(/);
-  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*showSceneTimingError\(/);
+  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*setProjectSaveState\('error', result\.message\);\s*showSceneTimingError\(/);
   assert.match(js, /scrubMaxFrame\(/);
   assert.match(js, /cuePreviewFrame\(/);
   const rows = projectMetaRows(sampleView());

@@ -1796,7 +1796,7 @@ test('the project page mounts the object table and refreshes preview after a suc
   assert.match(html, /aria-labelledby="object-timing-heading"/);
   assert.match(js, /from '\.\/object-timing\.js'/);
   assert.match(js, /saveObjectTiming\(/);
-  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*showObjectTimingError\(/);
+  assert.match(js, /if \(!result\.ok \|\| !result\.view\) \{\s*setProjectSaveState\('error', result\.message\);\s*showObjectTimingError\(/);
   assert.match(js, /setObjectTimingStatus\([\s\S]*?\);\s*await showFrame\(currentFrame\)/);
 });
 
