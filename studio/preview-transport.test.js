@@ -236,3 +236,12 @@ test('replacing either saved sound changes its preview source without changing t
     assert.equal(source('new'), source('new'));
   }
 });
+
+
+test('Space activates focused controls instead of toggling playback', () => {
+  for (const control of ['button', 'summary', '[role="button"]', 'a[href]']) {
+    const target = { closest: (selector) => selector.split(',').some((part) => part.trim() === control) ? {} : null };
+    assert.equal(isPlaybackShortcut({ code: 'Space', target }), false, control + ' must keep Space');
+  }
+  assert.equal(isPlaybackShortcut({ code: 'Space', target: { closest: () => null } }), true, 'Space on the page still plays');
+});

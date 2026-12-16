@@ -225,11 +225,11 @@ export class PreviewFrameQueue {
   }
 }
 
-/** Space belongs to text editing and dialogs while they have focus. */
+/** Space belongs to the focused control while it has focus. */
 export function isPlaybackShortcut(event) {
   if (event.code !== 'Space' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
   const target = event.target;
-  return !target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role="dialog"]');
+  return !target?.closest?.('input, textarea, select, button, summary, a[href], [role="button"], [role="checkbox"], [role="switch"], [role="slider"], [contenteditable]:not([contenteditable="false"]), dialog, [role="dialog"]');
 }
 
 export class PreviewPlayback {

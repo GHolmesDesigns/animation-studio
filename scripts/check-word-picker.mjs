@@ -60,7 +60,8 @@ try {
     assert.equal(session.importNarration(wav).ok, true);
     const words = join(temp, 'words.json');
     writeFileSync(words, JSON.stringify({ narrationSha256: session.project.narration.sha256, engine: 'fixture', model: 'hand-timed',
-      words: lines.flatMap((line, scene) => line.map((text, word) => ({ text, startSeconds: scene * 6 + 0.5 + word * 0.5, endSeconds: scene * 6 + 0.8 + word * 0.5 }))) }));
+      words: [...lines.flatMap((line, scene) => line.map((text, word) => ({ text, startSeconds: scene * 6 + 0.5 + word * 0.5, endSeconds: scene * 6 + 0.8 + word * 0.5 }))),
+        { text: '[MUSIC]', startSeconds: 45.4, endSeconds: 45.7 }] }));
     assert.equal(session.importNarrationWords(words).ok, true);
     assert.equal(session.save(join(projects, name)).ok, true);
   }
@@ -124,7 +125,7 @@ try {
   const projectFile = (name) => join(projects, name, 'project.json');
   const disk = (name) => readFileSync(projectFile(name));
   const key = async (key, code, n) => {
-    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: n, ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
+    await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: n, ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : key === ' ' ? { text: ' ', unmodifiedText: ' ' } : {}) });
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: n });
   };
   const sceneName = () => evaluate("document.querySelector('.selected-scene-title')?.textContent");
@@ -132,7 +133,9 @@ try {
     const selector = '[data-word-index="' + index + '"]';
     if (keyboard) {
       await evaluate('document.querySelector(' + JSON.stringify(selector) + ').focus()');
-      await key('Enter', 'Enter', 13);
+      await key(' ', 'Space', 32);
+      assert.equal(await evaluate("document.activeElement.getAttribute('aria-pressed')"), 'true', 'Space selects the focused word');
+      assert.equal(await evaluate("document.querySelector('#btn-play').textContent"), 'Play', 'Space on a word must not start playback');
       await key('ArrowRight', 'ArrowRight', 39);
       await key('ArrowLeft', 'ArrowLeft', 37);
       assert.equal(await evaluate("document.activeElement.dataset.wordIndex"), String(index));
@@ -141,7 +144,8 @@ try {
     if (keyboard) {
       await key('Tab', 'Tab', 9);
       assert.equal(await evaluate("document.activeElement.classList.contains('word-picker-action')"), true);
-      await key('Enter', 'Enter', 13);
+      await key(' ', 'Space', 32);
+      assert.equal(await evaluate("document.querySelector('#btn-play').textContent"), 'Play', 'Space on the action must not start playback');
     } else await evaluate("document.querySelector('.word-picker-action').click()");
   };
   const before = disk('clicked');
@@ -195,6 +199,13 @@ try {
   await until(() => evaluate("document.querySelector('.animate-time-to-narration-summary')?.textContent.includes('8 scenes matched')"), 'rematch with a layer pick');
   assert.equal(layerCue().anchor.wordIndex, 1, 'Rematching must preserve the picked word');
   assert.equal(layerCue().anchorPicked, true);
+  await evaluate("document.querySelector('#timeline-scene-scn_7').click()");
+  await evaluate("document.querySelector('#selected-layer-lyr_cards').click(); document.querySelector('#timeline-scene-zoom').click()");
+  await until(() => evaluate("!!document.querySelector('.timeline-voice-word')"), 'scene word labels');
+  const beforeMarker = disk('clicked');
+  assert.equal(await evaluate("[...document.querySelectorAll('.timeline-voice-word')].some(b => b.textContent === '[MUSIC]')"), false, 'Markers must not be clickable timeline words');
+  assert.equal(await evaluate("[...document.querySelectorAll('[data-word-index]')].some(b => b.textContent === '[MUSIC]')"), false, 'Markers must not be in the transcript');
+  assert.deepEqual(disk('clicked'), beforeMarker, 'Viewing markers must not save');
   await evaluate("document.querySelector('#timeline-scene-scn_7').click()");
   await until(() => evaluate("!document.querySelector('.word-picker-closing').hidden"), 'closing scene option');
   await evaluate("document.querySelector('.word-picker-closing').click()");

@@ -1,5 +1,5 @@
 // @ts-check
-import { narrationWordRows } from './object-timing.js';
+import { isSpokenNarrationWord, narrationWordRows } from './object-timing.js';
 import { formatMoment, TICKS_PER_FRAME } from './time.js';
 
 /** @typedef {{ ok: boolean, phrase?: string, message?: string }} Choice */
@@ -72,7 +72,7 @@ export function createWordPicker(doc, root, handlers) {
     const summary = doc.createElement('summary'); summary.textContent = 'Choose a narration word';
     const list = doc.createElement('div'); list.className = 'word-picker-words';
     list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Narration words');
-    buttons = words.filter((word) => !/^\[[^\]]+\]$/.test(word.text.trim()) && /[\p{L}\p{N}]/u.test(word.text)).map((word) => {
+    buttons = words.map((word) => {
       const button = doc.createElement('button'); button.type = 'button';
       button.dataset.wordIndex = String(word.index); button.textContent = word.text;
       button.setAttribute('aria-label', word.text + ', ' + formatMoment(word.startTicks));
@@ -124,7 +124,7 @@ export function createWordPicker(doc, root, handlers) {
 
   /** @param {Record<string, any>} view @param {{ sceneId: string | null, layerId: string | null }} selection */
   function render(view, selection) {
-    const nextWords = narrationWordRows(view);
+    const nextWords = narrationWordRows(view).filter((word) => isSpokenNarrationWord(word.text));
     const key = (view.narration?.sha256 ?? '') + ':' + nextWords.length;
     if (!nextWords.length) { reset(); return; }
     const changed = signature !== key;

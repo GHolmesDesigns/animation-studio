@@ -10,7 +10,7 @@ import {
   scrubMaxFrame,
   timingErrorMessage,
 } from './scene-timing.js';
-import { saveObjectTiming } from './object-timing.js';
+import { isSpokenNarrationWord, narrationWordRows, saveObjectTiming } from './object-timing.js';
 import { createSelectedItemPanel, isPathlessDrawLayer, layerCueToSceneTime, MAX_SCENE_PHRASE_LENGTH, panelFieldValue, panelLayerStart, shouldSelectDraggedScene } from './selected-item-panel.js';
 import {
   renderTimeline,
@@ -745,6 +745,9 @@ async function choosePickedWord(sceneId, layerId, index, phrase) {
   await panelSaveQueue.settled();
   if (sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
     return { ok: false, message: 'The selected item changed. Choose the word again.' };
+  if (!narrationWordRows(currentTimingView).some((word) => word.index === index && isSpokenNarrationWord(word.text))) {
+    return { ok: false, message: 'Choose a spoken narration word.' };
+  }
   const selectionAtStart = animateSelectionRevision;
   const result = await selectedPanel.pick(layerId
     ? { field: 'layer-anchor', sceneId, layerId, raw: String(index) }

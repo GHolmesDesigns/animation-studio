@@ -1,6 +1,7 @@
 // @ts-check
 // Voice words and saved-audio envelopes share the timeline's project clock.
 import { formatMoment, TICKS_PER_SECOND } from './time.js';
+import { isSpokenNarrationWord } from './object-timing.js';
 
 /** @typedef {{ index: number, text: string, startTicks: number }} Word */
 /** @typedef {{ text: string, ticks: number, index: number | null, x: number, width: number }} WordLabel */
@@ -13,14 +14,16 @@ import { formatMoment, TICKS_PER_SECOND } from './time.js';
  * @param {(text: string) => number} measure @returns {WordLabel[]} */
 export function layoutVoiceWords(words, scenes, mode, scale, width, measure) {
   if (!Number.isFinite(scale) || scale <= 0 || width <= 0) return [];
+  const spoken = words.filter((word) => isSpokenNarrationWord(word.text));
   const labels = mode === 'whole'
     ? scenes.flatMap((scene) => {
-      const near = words.find((word) => Math.abs(word.startTicks - scene.cueTicks) <= 60);
-      const first = near ?? words.find((word) => word.startTicks >= scene.cueTicks);
-      const text = scene.phrase?.trim() || (first ? words.slice(first.index, first.index + 3).map((word) => word.text).join(' ') : '');
+      const near = spoken.find((word) => Math.abs(word.startTicks - scene.cueTicks) <= 60);
+      const first = near ?? spoken.find((word) => word.startTicks >= scene.cueTicks);
+      const at = first ? spoken.indexOf(first) : -1;
+      const text = scene.phrase?.trim() || (first ? spoken.slice(at, at + 3).map((word) => word.text).join(' ') : '');
       return text ? [{ text, ticks: first?.startTicks ?? scene.cueTicks, index: first?.index ?? null }] : [];
     })
-    : words.map((word) => ({ text: word.text, ticks: word.startTicks, index: word.index }));
+    : spoken.map((word) => ({ text: word.text, ticks: word.startTicks, index: word.index }));
   /** @type {WordLabel[]} */
   const result = [];
   let right = -4;
