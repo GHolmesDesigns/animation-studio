@@ -117,3 +117,22 @@ test('matched scenes keep their timing and preview frames and have no placement 
   assert.deepEqual(repaired.project.scenes.map(s => s.timing), overlapping.scenes.map(s => s.timing));
   assert.equal(repaired.project.scenes[1].cueTicks, overlapping.scenes[0].timing.durationTicks);
 }));
+
+test('placing overlapping scenes preserves hand-set layer starts and the timed scene duration', () => fixture((session) => {
+  assert.equal(session.revise('scn_001', artwork()).ok, true);
+  assert.equal(session.setSceneHold('scn_001', 0).ok, true);
+  const layerId = session.project.scenes[0].objectCues[0].layerId;
+  assert.equal(session.setObjectCue('scn_001', layerId, 1200).ok, true);
+  assert.equal(session.addBlankScene().ok, true);
+  assert.equal(session.setSceneCue('scn_002', 0).ok, true);
+  const before = session.project;
+  const original = before.scenes[0];
+  assert.equal(original.holdTicks, 0);
+  assert.equal(original.phrase, null);
+  assert.ok(sceneSequenceIssue(before));
+  const placed = placeScenesOneAfterAnother(before);
+  assert.equal(placed.ok, true);
+  assert.deepEqual(placed.project.scenes[0].objectCues, original.objectCues);
+  assert.deepEqual(placed.project.scenes[0].timing, original.timing);
+  assert.equal(placed.project.scenes[1].cueTicks, original.timing.durationTicks);
+}));

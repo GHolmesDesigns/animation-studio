@@ -1,7 +1,7 @@
 // @ts-check
 // Scene placement uses the same paced drawing rules as narration matching.
-import { TICKS_PER_SECOND } from '../scene/timeline.js';
-import { fitSceneDrawWindow, setSceneHold } from './cues.js';
+import { resolveTimeline, TICKS_PER_SECOND } from '../scene/timeline.js';
+import { deriveObjectCues, fitSceneDrawWindow, setSceneHold } from './cues.js';
 
 export const EMPTY_SCENE_TICKS = 6 * TICKS_PER_SECOND;
 export const MAX_WATCHABLE_SCENE_TICKS = 30 * TICKS_PER_SECOND;
@@ -25,14 +25,19 @@ export function sceneSequenceIssue(project) {
   return null;
 }
 
-/** A phrase or explicit layer timing indicates a scene with authored timing.
+/** Preserve phrases, pauses and layer edits when placing a scene.
  * @param {ProjectScene} entry
  */
 function hasAuthoredTiming(entry) {
-  return entry.phrase !== null || (entry.holdTicks !== 0 && entry.holdTicks !== EMPTY_SCENE_TICKS)
-    || entry.objectCues.some((cue) => (
-    cue.anchor != null || cue.drawDurationTicks != null
-  ));
+  if (entry.phrase !== null || (entry.holdTicks !== 0 && entry.holdTicks !== EMPTY_SCENE_TICKS)) return true;
+  if (entry.objectCues.some((cue) => (
+    cue.anchor != null || cue.drawDurationTicks != null || cue.visibleFromTicks != null
+    || (cue.reveal != null && cue.reveal.mode !== 'draw')
+  ))) return true;
+  if (entry.objectCues.length === 0) return false;
+  const natural = new Map(deriveObjectCues(entry.scene, resolveTimeline(entry.scene))
+    .map((cue) => [cue.layerId, cue.cueTicks]));
+  return entry.objectCues.some((cue) => cue.cueTicks !== (natural.get(cue.layerId) ?? 0));
 }
 
 /** Try whole-second windows using the existing drawing rules.
