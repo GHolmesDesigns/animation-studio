@@ -12,6 +12,7 @@ export class PreviewAudioClock {
   #tracks = [];
   #master = null;
   #ready = false;
+  #starting = false;
   #anchorMs = 0;
   #anchorSeconds = 0;
   #lastSeconds = 0;
@@ -35,15 +36,22 @@ export class PreviewAudioClock {
     this.#status('');
     const candidates = [tracks.voice, tracks.music].filter((track) => track && (track.loop || seconds < track.duration));
     this.#master = candidates[0]?.element ?? null;
+    this.#starting = this.#master !== null;
     for (const track of candidates) {
       if (!track) continue;
       const { element, src, duration, loop } = track;
       const position = loop && duration > 0 ? seconds % duration : seconds;
+      const clearPending = () => {
+        element.removeEventListener('loadedmetadata', prepare);
+        element.removeEventListener('seeked', play);
+      };
       const failed = () => {
         if (generation !== this.#generation) return;
+        clearPending();
         if (element === this.#master) {
           const time = this.read();
           this.#ready = false;
+          this.#starting = false;
           this.#master = null;
           this.#anchorSeconds = time;
           this.#lastSeconds = time;
@@ -51,32 +59,46 @@ export class PreviewAudioClock {
         }
         this.#status('Sound is unavailable. Playback continues without the missing sound.');
       };
+      const play = () => {
+        clearPending();
+        if (generation !== this.#generation) return;
+        try {
+          Promise.resolve(element.play()).then(() => {
+            if (generation !== this.#generation || element !== this.#master) return;
+            this.#lastMediaTime = element.currentTime;
+            this.#starting = false;
+            this.#ready = true;
+          }).catch(failed);
+        } catch { failed(); }
+      };
+      const prepare = () => {
+        clearPending();
+        if (generation !== this.#generation) return;
+        try {
+          // A fresh source can discard a seek made before its metadata loads.
+          element.currentTime = position;
+          if (element.seeking) element.addEventListener('seeked', play);
+          else play();
+        } catch { failed(); }
+      };
       element.addEventListener('error', failed);
-      this.#tracks.push({ element, failed });
+      this.#tracks.push({ element, failed, clearPending });
       try {
         if (element.src !== src) element.src = src;
         element.loop = Boolean(loop);
-        element.currentTime = position;
         if (element === this.#master) {
           this.#offset = seconds - position;
           this.#lastMediaTime = position;
           this.#loopDuration = loop ? duration : 0;
         }
-        Promise.resolve(element.play()).then(() => {
-          if (generation !== this.#generation || element !== this.#master) return;
-          // Keep the playhead continuous while the browser opens the audio device.
-          const elapsed = this.#anchorSeconds + (this.#now() - this.#anchorMs) / 1000;
-          this.#offset = Math.max(this.#offset, elapsed - element.currentTime);
-          this.#lastMediaTime = element.currentTime;
-          this.#ready = true;
-        }).catch(failed);
-      } catch {
-        failed();
-      }
+        if (element.readyState === 0) element.addEventListener('loadedmetadata', prepare);
+        else prepare();
+      } catch { failed(); }
     }
   }
 
   read() {
+    if (this.#starting) return this.#lastSeconds;
     let seconds;
     const media = this.#master;
     if (this.#ready && media && !media.paused && !media.ended) {
@@ -108,13 +130,15 @@ export class PreviewAudioClock {
 
   stop() {
     this.#generation++;
-    for (const { element, failed } of this.#tracks) {
+    for (const { element, failed, clearPending } of this.#tracks) {
+      clearPending();
       element.removeEventListener('error', failed);
       element.pause();
     }
     this.#tracks = [];
     this.#master = null;
     this.#ready = false;
+    this.#starting = false;
   }
 }
 

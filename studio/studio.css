@@ -2251,3 +2251,66 @@ textarea:focus-visible {
 .selected-item-field p { margin: 0; }
 .selected-item-error:empty { margin: 0; }
 .selected-item-field [aria-invalid="true"] { border-color: var(--ink); border-width: 2px; }
+
+/* Voice and music follow the same ruler as the scene and layer tracks. */
+.timeline-audio-row .timeline-track { overflow: visible; cursor: default; }
+.timeline-audio-visual {
+  position: relative;
+  height: 58px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--brand) 5%, var(--canvas));
+}
+.timeline-audio-wave {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 28px;
+  color: var(--ink);
+  font-size: 0.75rem;
+}
+.timeline-waveform { display: block; pointer-events: none; }
+.timeline-waveform-path { stroke: var(--brand); stroke-width: 1; fill: none; }
+.timeline-repeat-edge { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+.timeline-voice-word {
+  position: absolute;
+  top: 2px;
+  height: 23px;
+  overflow: hidden;
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 12px Arial, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.timeline-voice-linked { border: 2px solid var(--ink); font-weight: 700; }
+.timeline-audio-note, .timeline-video-end {
+  position: absolute;
+  top: 3px;
+  padding: 2px 5px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 12px Arial, sans-serif;
+  white-space: nowrap;
+}
+.timeline-audio-note { left: 0; }
+.timeline-video-end { border-right: 2px solid var(--ink); }
+.timeline-audio-add { margin: 8px; }
+.timeline-audio-tools {
+  position: sticky;
+  left: var(--timeline-label-width);
+  width: max-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+.timeline-audio-tools summary { cursor: pointer; }
+.timeline-audio-tools .animate-narration-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.timeline-audio-tools .type-body:empty, .timeline-audio-tools .type-caption:empty { display: none; }
+.timeline-voice-word:focus-visible, .timeline-audio-tools summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.timeline-words-load { position: absolute; top: 2px; left: 160px; }

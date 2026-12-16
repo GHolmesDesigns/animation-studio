@@ -391,6 +391,7 @@ function actionButton(doc, label, className, onClick, options = {}) {
  *   offerWordsFile?: boolean,
  *   onPickWav?: () => void,
  *   onPickWords?: () => void,
+ *   onRemove?: () => void,
  * }} [handlers]
  */
 export function renderAnimateNarration(doc, root, project, handlers = {}) {
@@ -431,6 +432,12 @@ export function renderAnimateNarration(doc, root, project, handlers = {}) {
       ),
     );
   }
+  if (hasNarration && handlers.onRemove) {
+    actions.append(actionButton(doc, 'Remove narration', 'animate-narration-action', handlers.onRemove, {
+      disabled: busy || replaceDisabled, describedBy: replaceDisabled ? 'animate-narration-remove-reason' : undefined,
+      id: 'animate-narration-remove',
+    }));
+  }
   nodes.push(actions);
 
   if (replaceDisabled) {
@@ -438,6 +445,14 @@ export function renderAnimateNarration(doc, root, project, handlers = {}) {
     reason.id = reasonId;
     reason.className = 'type-caption animate-narration-reason';
     reason.textContent = replaceNarrationDisabledReason(anchors);
+    nodes.push(reason);
+  }
+
+  if (hasNarration && handlers.onRemove && replaceDisabled) {
+    const reason = doc.createElement('p');
+    reason.id = 'animate-narration-remove-reason';
+    reason.className = 'type-caption animate-narration-reason';
+    reason.textContent = 'Remove the layer word links before removing narration.';
     nodes.push(reason);
   }
 

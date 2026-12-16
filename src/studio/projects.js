@@ -83,6 +83,7 @@ export function studioProjectSummary(project, folderId) {
       : {
         status: /** @type {const} */ ('present'),
         file: summary.narration.file,
+        sha256: project.narration?.sha256,
         durationTicks: summary.narration.durationTicks,
         sampleRate: summary.narration.sampleRate,
         words: narrationWords(project),

@@ -234,21 +234,21 @@ function sampleProjectWithAnchor() {
   return project;
 }
 
-test('Animate narration shell is labelled inside the controls', () => {
+test('Animate keeps audio input resources available for the timeline rows', () => {
   const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
   const surfaceStart = html.indexOf('id="animate-controls-content"');
   const surfaceEnd = html.indexOf('id="animate-preview"');
   assert.ok(surfaceStart > 0);
   assert.ok(surfaceEnd > surfaceStart);
   const surface = html.slice(surfaceStart, surfaceEnd);
-  assert.match(surface, /id="animate-narration"/);
-  assert.match(surface, /id="animate-narration-heading"/);
+  assert.match(surface, /id="audio-row-resources"/);
+  assert.doesNotMatch(surface, /id="animate-narration-heading"/);
   assert.match(surface, /id="animate-narration-status"[^>]*aria-live="polite"/);
   assert.match(surface, /id="animate-narration-controls"/);
   assert.match(surface, /id="animate-narration-wav-input"[^>]*type="file"/);
   assert.match(surface, /id="animate-narration-words-input"[^>]*type="file"/);
   assert.match(surface, /accept="[^"]*\.wav[^"]*\.mp3[^"]*audio\/mpeg[^"]*"/);
-  assert.match(surface, /aria-labelledby="animate-narration-heading"/);
+  assert.match(html, /id="timeline"/);
 
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /from '\.\/animate-narration\.js'/);

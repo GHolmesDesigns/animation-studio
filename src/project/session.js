@@ -10,7 +10,7 @@ import {
   setLayerFlip, setLayerHidden, setLayerLocked, setLayerOpacity, setLayerScaleRotate,
   setLayerTranslate, setSceneLayerStack,
 } from './layers.js';
-import { importNarration, narrationOverrun } from './narration.js';
+import { importNarration, narrationOverrun, removeNarration } from './narration.js';
 import { importMusic, removeMusic, setMusicGain } from './music.js';
 import { importNarrationWords } from './narration-words.js';
 import { RENDERS_DIR } from './project-schema.js';
@@ -143,6 +143,10 @@ export class ProjectSession {
       this.#lastFailure = { errors: result.errors };
     }
     return result;
+  }
+
+  removeNarration() {
+    return this.#editProject(removeNarration);
   }
 
   /** @param {string} sourcePath */

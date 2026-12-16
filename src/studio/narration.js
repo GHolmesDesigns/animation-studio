@@ -32,7 +32,7 @@ import { runBinary, resolveBinary } from '../project/export-ffmpeg.js';
 import { readWavHeader } from '../scene/wav.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { snapshotStudioTree } from './history.js';
-import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
+import { applyStudioProjectEdit, clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
 
 /** HTTP WAV upload cap. 64 MiB, same ceiling as importNarration. */
 export const NARRATION_UPLOAD_BYTES = PROJECT_LIMITS.narrationBytes;
@@ -280,6 +280,15 @@ export function receiveBoundedUpload(req, dest, maxBytes, errorPath, limitMessag
       }, true);
     });
   });
+}
+
+/** @param {string} projectsDir @param {string} projectId @param {{ nowTicks?: number }} [options] */
+export function removeStudioNarration(projectsDir, projectId, options = {}) {
+  const result = applyStudioProjectEdit(projectsDir, projectId, (session) => session.removeNarration(), {
+    label: 'Remove narration', nowTicks: options.nowTicks,
+  });
+  if (result.ok) clearStudioProjectCache();
+  return result;
 }
 
 /**
