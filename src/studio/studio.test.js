@@ -385,6 +385,20 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
       const preparation = await fetchJson(port, '/api/projects/preview_cut/preview-status');
       assert.equal(preparation.response.status, 200);
       assert.ok(preparation.body.total > 0, 'the transport can read its preparation progress');
+      let ready = preparation.body.ready;
+      for (let attempt = 0; attempt < 200 && ready < preparation.body.total; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        ready = (await fetchJson(port, '/api/projects/preview_cut/preview-status')).body.ready;
+      }
+      assert.equal(ready, preparation.body.total, 'the worker prepares every frame in this short fixture');
+      const preparedResponse = await fetch(
+        `http://127.0.0.1:${port}/api/projects/preview_cut/preview?frame=5&format=png&priority=playback`,
+      );
+      assert.equal(preparedResponse.status, 200, 'playback serves the prepared picture');
+      const preparedPng = Buffer.from(await preparedResponse.arrayBuffer());
+      const directPng = encodeStudioPreviewFrame(project, 5, 'png');
+      assert.ok(directPng.ok);
+      assert.equal(createHash('sha256').update(preparedPng).digest('hex'), createHash('sha256').update(directPng.body).digest('hex'));
       const response = await fetch(
         `http://127.0.0.1:${port}/api/projects/preview_cut/preview?frame=5&format=rgba`,
       );

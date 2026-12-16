@@ -29,17 +29,19 @@ export class PreviewPreparationCache {
   #running = false;
   /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
   #latest = null;
+  #cancelRender;
 
-  /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame>, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
+  /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>, cancelRender?: () => void, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
   constructor(options = {}) {
     this.#limit = options.limitBytes ?? DEFAULT_PREVIEW_CACHE_LIMIT;
     if (!Number.isInteger(this.#limit) || this.#limit < 1) throw new RangeError('Preview cache limit must be positive bytes.');
     this.#directory = options.directory ?? mkdtempSync(join(tmpdir(), 'animation-studio-preview-'));
     this.renderFrame = options.render ?? ((project, frame) => encodeStudioPreviewFrame(project, frame, 'png'));
     this.identitySalt = options.identitySalt ?? (() => '');
+    this.#cancelRender = options.cancelRender;
   }
 
-  /** @type {(project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame>} */
+  /** @type {(project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>} */
   renderFrame;
   /** @type {(project: import('../project/io.js').Project) => string} */
   identitySalt;
@@ -52,6 +54,7 @@ export class PreviewPreparationCache {
     const total = ticksToFrame(videoDurationTicks(project));
     this.#status = { ready: this.#countReady(projectId, project, total), total };
     if (jobKey !== this.#jobKey) {
+      this.#cancelRender?.();
       this.#jobKey = jobKey;
       this.#cursor = Math.max(0, Math.min(total, startFrame));
       this.#generation++;
@@ -70,6 +73,7 @@ export class PreviewPreparationCache {
   pause() {
     this.#paused = true;
     this.#generation++;
+    this.#cancelRender?.();
   }
 
   /** @param {string} projectId */
@@ -106,6 +110,7 @@ export class PreviewPreparationCache {
     if (this.#closed) return;
     this.#closed = true;
     this.#generation++;
+    this.#cancelRender?.();
     this.#entries.clear();
     this.#bytes = 0;
     rmSync(this.#directory, { recursive: true, force: true });
@@ -125,7 +130,8 @@ export class PreviewPreparationCache {
         if (!identity) continue;
         const existing = this.#entries.get(key);
         if (existing && existing.sceneId === identity.sceneId && existing.signature === identity.signature) continue;
-        const encoded = this.renderFrame(project, frame);
+        const encoded = await this.renderFrame(project, frame);
+        if (this.#closed || this.#paused || generation !== this.#generation) return;
         if (!encoded.ok) continue;
         this.#store(key, identity, encoded.body);
         this.#status = { ready: this.#countReady(projectId, project, total), total };

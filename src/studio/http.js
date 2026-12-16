@@ -36,6 +36,7 @@ import { postStudioTimeToNarration } from './time-to-narration.js';
 import { studioTimeMessage } from './time-messages.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { PreviewPreparationCache } from './preview-preparation.js';
+import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
@@ -310,8 +311,10 @@ export function createStudioServer(options = {}) {
   };
   const proposalSession = new ProposalSession();
   const handStore = createHandStore({ handPath: config.handPath, handDir: config.handDir });
+  const previewWorker = createPreviewWorkerRenderer(handStore);
   const previewPreparation = new PreviewPreparationCache({
-    render: (project, frame) => encodeStudioPreviewFrame(project, frame, 'png', { hand: handStore }),
+    render: (project, frame) => previewWorker.render(project, frame),
+    cancelRender: () => previewWorker.cancel(),
     identitySalt: (project) => JSON.stringify(handStore.describe(project.size)),
   });
 
