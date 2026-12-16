@@ -20,6 +20,7 @@ export { TICKS_PER_FRAME };
  *   durationTicks: number | null,
  *   phrase: string | null,
  *   drawingOrder: string[],
+ *   layers: Array<{ id: string, name: string, stackIndex: number }>,
  *   objectCues: Array<Record<string, any>>,
  * }} SceneTimingRow
  * @typedef {Record<string, any> & { scenes: SceneTimingRow[] }} SceneTimingView
@@ -48,6 +49,14 @@ export function scrubMaxFrame(durationFrames) {
 export function cuePreviewFrame(cueFrames) {
   if (!Number.isInteger(cueFrames) || cueFrames < 0) return 0;
   return cueFrames;
+}
+
+/** Whether a later scene covers the selected scene at this video frame.
+ * @param {SceneTimingView} view @param {string} sceneId @param {number} frame */
+export function sceneIsCovered(view, sceneId, frame) {
+  const index = view.scenes.findIndex((scene) => scene.id === sceneId);
+  return index >= 0 && view.scenes.slice(index + 1).some((scene) =>
+    scene.cueFrames <= frame && frame < scene.cueFrames + (scene.durationTicks ?? 0) / TICKS_PER_FRAME);
 }
 
 /**
@@ -91,6 +100,11 @@ function sceneRow(scene) {
     durationTicks: typeof scene.durationTicks === 'number' ? scene.durationTicks : null,
     phrase,
     drawingOrder: Array.isArray(scene.drawingOrder) ? [...scene.drawingOrder] : [],
+    layers: Array.isArray(scene.layers) ? scene.layers.flatMap((layer) => {
+      if (typeof layer?.id !== 'string') return [];
+      return [{ id: layer.id, name: typeof layer.name === 'string' ? layer.name : layer.id,
+        stackIndex: typeof layer.stackIndex === 'number' ? layer.stackIndex : 0 }];
+    }) : [],
     objectCues: Array.isArray(scene.objectCues)
       ? scene.objectCues.map((cue) => ({ .../** @type {Record<string, any>} */ (cue) }))
       : [],

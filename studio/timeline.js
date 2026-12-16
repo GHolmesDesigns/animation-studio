@@ -30,7 +30,10 @@ export function buildTimelineModel(view, selectedSceneId) {
     const actualEnd = start + Math.max(0, (scene.durationTicks ?? 0) / TICKS_PER_FRAME);
     const next = view.scenes[index + 1];
     const end = Math.max(start, next ? next.cueFrames : duration);
-    const overlap = view.scenes.some((other) => other.id !== scene.id
+    // C181 treats consecutive equal cues as overlapping, including empty scenes.
+    const sameCue = view.scenes[index - 1]?.cueTicks === scene.cueTicks
+      || view.scenes[index + 1]?.cueTicks === scene.cueTicks;
+    const overlap = sameCue || view.scenes.some((other) => other.id !== scene.id
       && start < other.cueFrames + Math.max(0, (other.durationTicks ?? 0) / TICKS_PER_FRAME)
       && other.cueFrames < actualEnd);
     return { id: scene.id, name: scene.name, start, end, length: end - start, duration: actualEnd - start,
@@ -38,7 +41,7 @@ export function buildTimelineModel(view, selectedSceneId) {
   });
   const order = Array.isArray(selected?.drawingOrder) ? selected.drawingOrder : [];
   const rank = new Map(order.map((id, index) => [id, index]));
-  const layers = selected ? objectRowsForScene(selected).map((layer) => {
+  const cueLayers = selected ? objectRowsForScene(selected).map((layer) => {
     const cue = selected.objectCues.find((entry) => entry.layerId === layer.layerId);
     const startTicks = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : layer.cueTicks;
     const endTicks = typeof cue?.drawEndTicks === 'number' ? cue.drawEndTicks
@@ -46,7 +49,14 @@ export function buildTimelineModel(view, selectedSceneId) {
     const start = selected.cueFrames + startTicks / TICKS_PER_FRAME;
     const length = Math.max(0, (endTicks - startTicks) / TICKS_PER_FRAME);
     return { id: layer.layerId, name: layer.name, start, end: start + length, length };
-  }).sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER)) : [];
+  }) : [];
+  // Pathless raster layers have no cue until edited. They appear at scene start.
+  const cueIds = new Set(cueLayers.map((layer) => layer.id));
+  const staticLayers = selected ? selected.layers.filter((layer) => !cueIds.has(layer.id))
+    .sort((a, b) => a.stackIndex - b.stackIndex)
+    .map((layer) => ({ id: layer.id, name: layer.name, start: selected.cueFrames, end: selected.cueFrames, length: 0 })) : [];
+  const layers = [...cueLayers, ...staticLayers].sort((a, b) =>
+    (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
   return { duration, scenes, layers, selectedSceneId: selected?.id ?? null };
 }
 
@@ -126,8 +136,8 @@ function scaleFor(root, state) {
 /** @param {HTMLElement} root @param {TimelineState} state */
 function maxScaleFor(root, state) {
   const scene = state.model.scenes.find((row) => row.selected);
-  return Math.max(TIMELINE_MAX_PX_PER_SECOND, fitFor(root, state),
-    scene ? fitScale(Math.max(1, scene.duration), availableWidth(root)) : 0);
+  return Math.max(TIMELINE_MAX_PX_PER_SECOND, fitFor(root, state) * 16,
+    scene ? fitScale(Math.max(1, scene.duration), availableWidth(root)) * 2 : 0);
 }
 
 /** @param {HTMLElement} root @param {TimelineState} state @param {'whole' | 'scene' | 'custom'} mode
@@ -348,14 +358,30 @@ function paint(root, state) {
     track.append(bar);
     return bar;
   }
+  // Coincident blocks retain their time positions. Stack only intersecting
+  // hit areas within the Scenes track so every block remains pointer-selectable.
+  const lanes = [];
   for (const scene of state.model.scenes) {
+    const geometry = barGeometry(scene.start, scene.length, state.scale, width);
+    geometry.width = Math.min(width, Math.max(12, geometry.width));
+    geometry.x = Math.min(geometry.x, Math.max(0, width - geometry.width));
+    let lane = lanes.findIndex((ranges) => ranges.every((range) =>
+      geometry.x >= range.end - 0.01 || geometry.x + geometry.width <= range.start + 0.01));
+    if (lane < 0) { lane = lanes.length; lanes.push([]); }
+    lanes[lane].push({ start: geometry.x, end: geometry.x + geometry.width });
     const bar = item(scenes.track, 'timeline-scene-' + scene.id, scene.name, scene.start, scene.length,
       scene.selected, 'timeline-scene-block', () => state.handlers.onSelectScene(scene.id));
+    bar.style.left = geometry.x + 'px';
+    bar.style.width = geometry.width + 'px';
+    bar.style.top = (4 + lane * 29) + 'px';
+    bar.style.bottom = 'auto';
+    bar.style.height = '25px';
     if (scene.overlap) {
       bar.className += ' timeline-overlap';
       bar.setAttribute('aria-label', itemLabel(scene.name, scene.start, scene.length) + ', overlaps another scene');
     }
   }
+  if (lanes.length > 1) scenes.track.style.minHeight = (lanes.length * 29 + 4) + 'px';
   const heading = doc.createElement('p');
   heading.className = 'timeline-object-heading';
   const selected = state.model.scenes.find((scene) => scene.selected);

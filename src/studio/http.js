@@ -1040,9 +1040,10 @@ export function createStudioServer(options = {}) {
             sendErrors(res, notFound ? 404 : 400, opened.errors);
             return;
           }
-          const preparingForPlayback = searchParams.get('priority') === 'playback';
+          const sceneId = searchParams.get('scene');
+          const preparingForPlayback = sceneId === null && searchParams.get('priority') === 'playback';
           if (!preparingForPlayback) previewPreparation.pause();
-          const prepared = formatParsed.format === 'png'
+          const prepared = sceneId === null && formatParsed.format === 'png'
             ? previewPreparation.read(projectId, opened.project, frameParsed.frame)
             : null;
           if (preparingForPlayback && prepared === null) {
@@ -1076,7 +1077,7 @@ export function createStudioServer(options = {}) {
             opened.project,
             frameParsed.frame,
             formatParsed.format,
-            { hand: handStore },
+            sceneId === null ? { hand: handStore } : { hand: handStore, sceneId },
           );
           if (!encoded.ok) {
             sendErrors(res, 400, encoded.errors);
@@ -1084,7 +1085,7 @@ export function createStudioServer(options = {}) {
           }
           // Client moved on (scrub/play); skip the body so sockets do not linger in CLOSE_WAIT.
           if (req.destroyed || res.writableEnded) return;
-          if (formatParsed.format === 'png') {
+          if (sceneId === null && formatParsed.format === 'png') {
             previewPreparation.store(projectId, opened.project, frameParsed.frame, encoded.body);
           }
           const preparationStatus = previewPreparation.status(projectId, opened.project);
@@ -1104,6 +1105,7 @@ export function createStudioServer(options = {}) {
             'X-Preview-Total': String(preparationStatus.total),
           });
           res.end(encoded.body);
+          if (sceneId !== null) return;
           if (!preparingForPlayback) {
             res.once('finish', () => previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1));
           } else {

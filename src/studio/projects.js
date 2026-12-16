@@ -164,7 +164,7 @@ export function studioProjectSummary(project, folderId) {
           cueTicks: cue.cueTicks,
           drawDurationTicks: cue.drawDurationTicks ?? null,
           visibleFromTicks: cue.visibleFromTicks ?? null,
-          drawEndTicks: cue.reveal && cue.reveal.mode !== 'draw'
+          drawEndTicks: cue.reveal?.mode === 'pop' ? cue.cueTicks : cue.reveal && cue.reveal.mode !== 'draw'
             ? cue.cueTicks + cue.reveal.durationTicks
             : (drawEnds.get(cue.layerId) ?? cue.visibleFromTicks ?? cue.cueTicks),
           reveal: cue.reveal?.mode ?? 'draw',

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { sceneTimingView } from './scene-timing.js';
+import { sceneIsCovered, sceneTimingView } from './scene-timing.js';
 import {
   barGeometry, buildTimelineModel, clampScale, fitScale, frameToPosition, positionToFrame,
   renderTimeline, resetTimeline, rulerMarks, setTimelinePlayhead, revealTimelineFrame, TIMELINE_LABEL_WIDTH,
@@ -173,7 +173,7 @@ test('empty projects and scenes explain the next action', () => {
 test('Animate routes scene choice to the picture and leaves edits in number fields', () => {
   const js = readFileSync(new URL('./studio.js', import.meta.url), 'utf8');
   const timeline = readFileSync(new URL('./timeline.js', import.meta.url), 'utf8');
-  assert.match(js, /function chooseAnimateScene[\s\S]*?void showFrame\(frame\)/);
+  assert.match(js, /function chooseAnimateScene[\s\S]*?void showFrame\(frame, covered \? sceneId : null\)/);
   assert.match(js, /setTimelinePlayhead\(document, frame, playing\)/);
   assert.doesNotMatch(timeline, /\bfetch\s*\(/);
 });
@@ -188,4 +188,71 @@ test('opening another project starts at whole-video zoom and clears layer select
   renderTimeline(doc, root, view, 'scn_1', 0, { onSeek() {}, onSelectScene() {} });
   assert.equal(walk(root).find((el) => el.className === 'timeline-content').style.width, '912px');
   assert.equal(doc.getElementById('timeline-layer-lyr_a').getAttribute('aria-pressed'), 'false');
+});
+
+test('a short video can zoom in from its fitted width on a wide screen', () => {
+  const { doc, root } = fakeDocument();
+  root.clientWidth = 1512;
+  renderTimeline(doc, root, project(6, 1), 'scn_1', 0, { onSeek() {}, onSelectScene() {} });
+  const zoom = doc.getElementById('timeline-zoom-in');
+  assert.equal(zoom.disabled, false);
+  zoom.fire('click');
+  const content = walk(root).find((el) => el.className === 'timeline-content');
+  assert.ok(parseFloat(content.style.width) > root.clientWidth);
+});
+
+test('same-start scenes have distinct pointer targets within the Scenes track', () => {
+  const view = project(6, 3);
+  for (const scene of view.scenes) { scene.cueFrames = 0; scene.cueTicks = 0; }
+  const { doc, root } = mount(view);
+  const bars = view.scenes.map((scene) => doc.getElementById('timeline-scene-' + scene.id));
+  const targets = bars.map((bar) => [parseFloat(bar.style.left), parseFloat(bar.style.top) || 4]);
+  assert.equal(new Set(targets.map(String)).size, bars.length);
+  assert.ok(walk(root).some((element) => element.className === 'timeline-row timeline-scenes'));
+});
+
+test('only scenes covered by a later scene need isolated inspection', () => {
+  const view = project(6, 3);
+  view.scenes[1].cueFrames = 0;
+  assert.equal(sceneIsCovered(view, 'scn_1', 0), true);
+  assert.equal(sceneIsCovered(view, 'scn_2', 0), false);
+  assert.equal(sceneIsCovered(view, 'scn_1', 60), false);
+  assert.equal(sceneIsCovered(view, 'missing', 0), false);
+});
+
+test('a short scene remains zoomable after choosing This scene in a long video', () => {
+  const view = project(1440, 2);
+  view.scenes[0].durationTicks = 6 * SECOND;
+  const { doc, root } = fakeDocument();
+  root.clientWidth = 1512;
+  renderTimeline(doc, root, view, 'scn_1', 0, { onSeek() {}, onSelectScene() {} });
+  doc.getElementById('timeline-scene-zoom').fire('click');
+  assert.equal(doc.getElementById('timeline-zoom-in').disabled, false);
+});
+
+test('adjacent scene blocks stay in one row despite fractional pixel positions', () => {
+  for (let width = 800; width <= 1600; width += 1) {
+    const { doc, root } = fakeDocument();
+    root.clientWidth = width;
+    const view = project(72, 8);
+    renderTimeline(doc, root, view, 'scn_1', 0, { onSeek() {}, onSelectScene() {} });
+    for (const scene of view.scenes) assert.equal(doc.getElementById('timeline-scene-' + scene.id).style.top, '4px', 'width ' + width);
+  }
+});
+
+test('equal cues mark both scenes even when either has no duration', () => {
+  for (const durations of [[0, 600], [600, 0], [0, 0], [600, 600]]) {
+    const view = project(6, 2);
+    view.scenes[0].cueTicks = view.scenes[1].cueTicks = 0;
+    view.scenes[0].cueFrames = view.scenes[1].cueFrames = 0;
+    view.scenes[0].durationTicks = durations[0];
+    view.scenes[1].durationTicks = durations[1];
+    const before = structuredClone(view);
+    assert.deepEqual(buildTimelineModel(view, 'scn_1').scenes.map((scene) => scene.overlap), [true, true]);
+    assert.deepEqual(view, before);
+  }
+  const touching = project(6, 2);
+  assert.deepEqual(buildTimelineModel(touching, 'scn_1').scenes.map((scene) => scene.overlap), [false, false]);
+  touching.scenes[1].cueFrames -= 1;
+  assert.deepEqual(buildTimelineModel(touching, 'scn_1').scenes.map((scene) => scene.overlap), [true, true]);
 });

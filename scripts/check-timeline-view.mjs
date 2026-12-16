@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { importPreparedScene } from '../src/scene/import-prepared-scene.js';
+import { writeBlankSceneHandoff } from '../src/scene/blank-scene.js';
 import { ProjectSession, remasterScene } from '../src/project/index.js';
 import { writeSyntheticHand } from '../src/scene/testing/hand-fixture.js';
 
@@ -73,6 +74,21 @@ try {
     }
     assert.equal(session.save(join(projects, 'synthetic' + count)).ok, true);
   }
+  const overlap = new ProjectSession();
+  assert.equal(overlap.create('overlap', 'Synthetic overlap', [
+    { scene: remasterScene(fixture.scene, 'scn_001', 'First covered scene'), cueTicks: 0 },
+    { scene: remasterScene(fixture.scene, 'scn_002', 'Second covering scene'), cueTicks: 0 },
+  ]).ok, true);
+  assert.equal(overlap.save(join(projects, 'overlap')).ok, true);
+  const blank = writeBlankSceneHandoff(join(temp, 'blank'), 'scn_001', 'Empty first scene', fixture.scene.canvas);
+  assert.equal(blank.ok, true);
+  const empty = new ProjectSession();
+  assert.equal(empty.create('emptyoverlap', 'Synthetic empty overlap', [
+    { scene: blank.scene, cueTicks: 0 },
+    { scene: remasterScene(fixture.scene, 'scn_002', 'Covering scene'), cueTicks: 0 },
+  ]).ok, true);
+  assert.equal(empty.setSceneHold('scn_001', 0).ok, true);
+  assert.equal(empty.save(join(projects, 'emptyoverlap')).ok, true);
   const handDir = join(temp, 'hand');
   mkdirSync(handDir);
   const hand = writeSyntheticHand(handDir);
@@ -97,8 +113,12 @@ try {
   let id = 0;
   const pending = new Map();
   const writes = [];
+  const previewRequests = [];
   socket.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
+    if (msg.method === 'Network.requestWillBeSent' && msg.params.request.url.includes('/preview?')) {
+      previewRequests.push(msg.params.request.url);
+    }
     if (msg.method === 'Network.requestWillBeSent' && !['GET', 'HEAD'].includes(msg.params.request.method)
       && !msg.params.request.url.endsWith('/preview/close')) writes.push(msg.params.request.url);
     if (!msg.id) return;
@@ -188,6 +208,42 @@ try {
     writeFileSync(join(screenshots, 'timeline-' + count + '-scenes-1440x900.png'), Buffer.from(shot.data, 'base64'));
     console.log(count + ' scenes: fit ' + fit.join('/') + ', selection, zoom, shortcut, scrub, step and play passed');
   }
+  await cdp('Page.navigate', { url: base + '/projects/overlap?mode=animate' });
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 2"), 'overlapping scenes');
+  await evaluate("document.querySelector('#timeline-scene-scn_001').scrollIntoView({block:'center'})");
+  const targets = await evaluate("Array.from(document.querySelectorAll('.timeline-scene-block')).map(b=>{const r=b.getBoundingClientRect();return {id:b.id,x:r.left+r.width/2,y:r.top+r.height/2,hit:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.id}})");
+  for (const target of targets) assert.equal(target.hit, target.id, 'Every overlapping scene must have a pointer target');
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: targets[0].x, y: targets[0].y, button: 'left', clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: targets[0].x, y: targets[0].y, button: 'left', clickCount: 1 });
+  await until(() => evaluate("!document.querySelector('#preview-scene-status').hidden && document.querySelector('#preview-scene-status').textContent.includes('First covered scene')"), 'labeled scene inspection');
+  await until(() => previewRequests.some((url) => url.includes('scene=scn_001')), 'scoped scene picture');
+  const beforeStep = previewRequests.length;
+  await evaluate("document.querySelector('#btn-step-forward').click()");
+  await until(() => evaluate("document.querySelector('#preview-scene-status').hidden"), 'step returns to video');
+  await until(() => previewRequests.slice(beforeStep).some((url) => !url.includes('scene=')), 'normal video picture');
+  await evaluate("document.querySelector('#timeline-scene-scn_001').click()");
+  await until(() => evaluate("!document.querySelector('#preview-scene-status').hidden"), 'second inspection');
+  const beforePlay = previewRequests.length;
+  await evaluate("document.querySelector('#btn-play').click()");
+  await until(() => evaluate("document.querySelector('#preview-scene-status').hidden"), 'play returns to video');
+  await until(() => previewRequests.slice(beforePlay).some((url) => !url.includes('scene=')), 'first normal playback picture');
+  const firstVideo = previewRequests.slice(beforePlay).find((url) => !url.includes('scene='));
+  assert.ok(!firstVideo.includes('priority=playback'), 'Returning from inspection must render a video picture even when uncached');
+  await evaluate("document.querySelector('#btn-play').click()");
+  console.log('Same-start scenes: pointer access, labeled inspection, step and play passed.');
+  await cdp('Page.navigate', { url: base + '/projects/emptyoverlap?mode=animate' });
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 2"), 'empty overlapping scene');
+  assert.equal(await evaluate("document.querySelectorAll('.timeline-scene-block.timeline-overlap').length"), 2);
+  assert.equal(await evaluate("(() => {const n=document.querySelector('#timeline-sequence-notice');return !n.hidden && n.textContent.includes('Place scenes one after another')})()"), true);
+  const beforeEmpty = previewRequests.length;
+  await evaluate("document.querySelector('#timeline-scene-scn_001').click()");
+  assert.equal(await evaluate("document.querySelector('#preview-frame').hidden"), true);
+  assert.match(await evaluate("document.querySelector('#preview-scene-status').textContent"), /Empty first scene.*Add artwork/);
+  await delay(300);
+  assert.equal(previewRequests.slice(beforeEmpty).some((url) => url.includes('scene=scn_001')), false);
+  await evaluate("document.querySelector('#timeline-scene-scn_002').click()");
+  await until(() => evaluate("!document.querySelector('#preview-frame').hidden && document.querySelector('#preview-frame').naturalWidth > 0"), 'video after empty scene');
+  console.log('Zero-duration scene: guidance, no invalid request and return to video passed.');
   assert.deepEqual(writes, [], 'Viewing must not submit project changes');
   assert.equal(fingerprint(projects), before, 'Synthetic project files must remain unchanged');
   console.log('Synthetic project fingerprints unchanged.');
