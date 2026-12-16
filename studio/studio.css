@@ -305,7 +305,15 @@ body {
 }
 
 .project-card-error {
+  padding: 0;
+}
+
+.project-card-error .project-card-link {
   padding: var(--space-4);
+}
+
+.project-card-error p {
+  margin: 0;
 }
 
 .project-topbar {

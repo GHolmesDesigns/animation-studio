@@ -165,7 +165,7 @@ test('project cards sort by last change, link by keyboard, and keep errors and p
   ]);
   assert.equal(list.children.length, 4);
   const links = list.children.flatMap((item) => item.children.filter((child) => child.tag === 'a'));
-  assert.deepEqual(links.map((link) => link.getAttribute('href')), ['/projects/newer', '/projects/older', '/projects/silent']);
+  assert.deepEqual(links.map((link) => link.getAttribute('href')), ['/projects/newer', '/projects/older', '/projects/broken', '/projects/silent']);
   assert.deepEqual(byClass(list, 'status-chip').map((chip) => chip.textContent), ['Ready to export', 'Needs matching', 'Needs narration']);
   assert.equal(byClass(links[0], 'project-card-name')[0].textContent, 'Newer');
   assert.equal(byClass(links[0], 'project-card-scenes')[0].textContent, '1 scene');
@@ -176,7 +176,9 @@ test('project cards sort by last change, link by keyboard, and keep errors and p
   image.dispatch('error');
   assert.equal(image.hidden, true);
   assert.equal(fallback.hidden, false);
-  assert.equal(list.children.find((item) => item.className.includes("project-card-error")).children[1].textContent, 'Missing project file.');
+  const broken = list.children.find((item) => item.className.includes("project-card-error"));
+  assert.equal(broken.children[0].getAttribute('href'), '/projects/broken');
+  assert.equal(broken.children[0].children[1].textContent, 'Missing project file.');
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   const loadHome = js.slice(js.indexOf('async function loadHome'), js.indexOf('async function loadProject'));
   assert.ok(loadHome.includes('renderProjectCards(document, projectList'));

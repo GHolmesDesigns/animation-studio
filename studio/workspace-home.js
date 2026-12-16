@@ -181,7 +181,12 @@ export function renderProjectCards(document, list, projects) {
       title.textContent = String(project.folderId);
       const reason = document.createElement('p');
       reason.textContent = project.error.message || 'Project could not be opened.';
-      item.append(title, reason);
+      const link = document.createElement('a');
+      link.className = 'project-card-link';
+      link.href = projectCardHref(String(project.folderId));
+      link.setAttribute('href', link.href);
+      link.append(title, reason);
+      item.append(link);
       list.append(item);
       continue;
     }
