@@ -1189,7 +1189,7 @@ test('studio timing edits persist across reopen and show on the project summary'
         anchor: null,
       });
       assert.deepEqual(before.body.project.narration.words, [
-        { index: 0, text: 'mark', startTicks: 0 },
+        { index: 0, text: 'mark', startTicks: 0, endTicks: 120 },
       ]);
 
       const sceneCue = await postTiming(port, 'timing_cut', 'scene-cue', {
@@ -1858,7 +1858,7 @@ test('object cue, duration and anchor persist across reopen, and a refusal write
       assert.equal(mark.anchor, null);
       assert.equal(mark.drawDurationTicks, null);
       assert.deepEqual(before.body.project.narration.words, [
-        { index: 0, text: 'mark', startTicks: 0 },
+        { index: 0, text: 'mark', startTicks: 0, endTicks: 120 },
       ]);
 
       const beforePreview = await fetch(

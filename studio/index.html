@@ -188,7 +188,7 @@
             <p id="scene-timing-status" class="type-body" aria-live="polite" tabindex="-1"></p>
             <div id="scene-sequence-notice" hidden></div>
             <div id="selected-item-panel"></div>
-            <div id="word-picker"></div>
+
           </section>
 
           <div hidden id="audio-row-resources">
@@ -202,16 +202,24 @@
             <input id="animate-music-input" type="file" accept=".wav,.mp3,audio/wav,audio/x-wav,audio/mpeg,audio/mp3" hidden aria-hidden="true" tabindex="-1">
           </div>
 
+          </div>
+        </aside>
+        <aside class="animate-opening-controls" aria-label="Opening words and narration">
+          <section class="opening-word-section" aria-labelledby="opening-word-heading">
+            <h2 id="opening-word-heading" class="type-heading">Scene opening words</h2>
+            <div id="opening-word-list"></div>
+          </section>
           <section id="animate-time-to-narration-block" class="animate-time-to-narration-block" aria-labelledby="animate-time-to-narration-heading">
             <h2 id="animate-time-to-narration-heading" class="type-heading">Match to narration</h2>
-            <p id="animate-time-to-narration-status" class="type-body" aria-live="polite"></p>
+
             <p id="animate-time-to-narration-progress" class="type-caption" aria-live="polite" hidden></p>
-            <div id="animate-time-to-narration-controls"></div>
+            <div class="narration-match-line">
+              <div id="animate-time-to-narration-controls"></div>
+              <p id="animate-time-to-narration-status" class="type-caption" aria-live="polite"></p>
+            </div>
             <div id="animate-time-to-narration-result" aria-live="polite"></div>
           </section>
 
-
-          </div>
         </aside>
         <section id="animate-preview" class="animate-preview" aria-labelledby="preview-heading">
           <h2 id="preview-heading" class="type-heading">Scrub preview</h2>
@@ -231,6 +239,7 @@
               <p id="preview-sound-status" class="type-caption" role="status"></p>
               <p id="preview-image-status" class="type-caption" role="status"></p>
           </div>
+          <div id="word-picker"></div>
         </section>
 
         <div id="timeline-divider" class="timeline-divider" role="separator" tabindex="0" aria-label="Resize picture and timeline" aria-orientation="horizontal" aria-valuemin="20" aria-valuemax="70" aria-valuenow="36"></div>

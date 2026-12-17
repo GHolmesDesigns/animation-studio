@@ -59,6 +59,7 @@ function narrationWords(project) {
     index,
     text: word.text,
     startTicks: word.startTicks,
+    endTicks: word.endTicks,
   }));
 }
 

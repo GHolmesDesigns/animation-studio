@@ -32,7 +32,7 @@ export function createWordPicker(doc, root, handlers) {
       button.setAttribute('aria-pressed', String(active));
       button.tabIndex = active || (selected === null && button === buttons[0]) ? 0 : -1;
     }
-    action.textContent = context.layerId ? 'Start this layer here' : 'Start this scene here';
+    action.textContent = context.layerId ? 'Start this layer here' : 'Set opening word';
     action.disabled = busy || !context.sceneId || selected === null || !choice?.ok;
     closing.hidden = !context.last || Boolean(context.layerId);
     closing.disabled = busy;
