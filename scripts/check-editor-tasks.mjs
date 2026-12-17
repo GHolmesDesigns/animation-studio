@@ -1,0 +1,239 @@
+// Run the seven editor timing tasks in a disposable Chrome profile.
+// Exit 1 for any invisible control, incorrect saved result or stale known failure.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createStudioServer } from '../src/studio/http.js';
+import { createEditorTaskFixture, SCENE_IDS, SCENE_NAMES, SCENE_TICKS } from './editor-task-fixture.mjs';
+import { openTaskBrowser, until } from './editor-task-browser.mjs';
+import { classifyEditorTask } from './editor-task-results.mjs';
+import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
+
+// Remove a task only when its controls become visible without scrolling.
+const KNOWN_VISIBILITY_FAILURES = new Set([2, 3]);
+
+function fingerprint(root) {
+  const files = {};
+  function visit(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) visit(path);
+      else files[relative(root, path).replaceAll('\\', '/')] = createHash('sha256').update(readFileSync(path)).digest('hex');
+    }
+  }
+  visit(root);
+  return files;
+}
+
+const root = mkdtempSync(join(tmpdir(), 'studio-editor-tasks-'));
+// Keep the studio preview cache and browser temporary files under this run.
+process.env.TEMP = root; process.env.TMP = root; process.env.TMPDIR = root;
+let studio, browser;
+const results = [];
+let fixtureUnchanged = false;
+try {
+  const originalRoot = join(root, 'fixture');
+  const { project: original, audioKind } = createEditorTaskFixture(originalRoot);
+  const before = fingerprint(originalRoot);
+  const projects = join(root, 'projects');
+  mkdirSync(projects);
+  const copy = join(projects, 'check');
+  cpSync(original, copy, { recursive: true });
+  const disk = () => JSON.parse(readFileSync(join(copy, 'project.json'), 'utf8'));
+  const readWhen = async (predicate, description) => until(() => {
+    let project;
+    try { project = disk(); } catch { return false; }
+    return predicate(project) ? project : false;
+  }, description);
+
+  studio = createStudioServer({ host: '127.0.0.1', port: 0, projectsDir: projects,
+    proposalsDir: join(root, 'proposals'), handDir: join(root, 'no-hand'), handPath: null,
+    speech: { env: {}, runFilter: () => { throw Error('Provider calls are disabled.'); } } });
+  const { port } = await studio.listen();
+  const base = 'http://127.0.0.1:' + port;
+  browser = await openTaskBrowser(root, base);
+  await browser.navigate(base + '/projects/check?mode=animate');
+  const evaluate = browser.evaluate;
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8 && !!document.querySelector('[data-word-index=\"0\"]')"), 'editor fixture');
+  await until(() => evaluate("document.querySelector('#preview-frame')?.naturalWidth > 0"), 'preview');
+
+  let task;
+  function selectorCode(selector) { return 'document.querySelector(' + JSON.stringify(selector) + ')'; }
+  async function control(selector, action) {
+    const entry = await evaluate('(() => {const e=' + selectorCode(selector) + ';return e ? {' +
+      'label:e.getAttribute("aria-label") || (e.labels?.[0]?.textContent) || e.textContent?.trim() || e.id,' +
+      'disabled:!!e.disabled, visibility:window.measureTaskVisibility(' + JSON.stringify(selector) + ')} : null})()');
+    if (!entry) throw Error('Missing control ' + selector);
+    task.controls.push({ selector, action, label: entry.label, ...entry.visibility });
+    if (entry.disabled && action !== 'read') throw Error('Disabled control ' + selector);
+    return entry.visibility;
+  }
+  async function click(selector, focus = false) {
+    const visibility = await control(selector, focus ? 'focus' : 'click');
+    task.clicks++;
+    if (visibility.visible) {
+      const { left, right, top, bottom } = visibility.rect;
+      const point = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    } else {
+      // Continue the diagnostic without scrolling. This is never counted as a visible interaction.
+      task.diagnosticClicks++;
+      await evaluate(selectorCode(selector) + (focus ? '.focus({preventScroll:true})' : '.click()'));
+    }
+  }
+  async function key(key, code, virtualKey, modifiers = 0, text) {
+    task.keys.push((modifiers === 2 ? 'Ctrl+' : '') + key);
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: virtualKey,
+      modifiers, ...(text === undefined ? {} : { text, unmodifiedText: text }) });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: virtualKey, modifiers });
+  }
+  async function edit(selector, value) {
+    await click(selector, true);
+    await key('a', 'KeyA', 65, 2);
+    for (const ch of value) {
+      if (ch === '.') await key('.', 'Period', 190, 0, '.');
+      else await key(ch, 'Digit' + ch, ch.charCodeAt(0), 0, ch);
+    }
+    await key('Enter', 'Enter', 13, 0, '\r');
+  }
+  async function selectScene(index) {
+    await click('#timeline-scene-' + SCENE_IDS[index]);
+    await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === " + JSON.stringify(SCENE_NAMES[index])),
+      'selection of ' + SCENE_NAMES[index]);
+  }
+  async function run(id, name, action) {
+    task = { id, name, controls: [], clicks: 0, diagnosticClicks: 0, keys: [], saved: null, error: null };
+    const start = performance.now();
+    try { task.saved = await action(); } catch (error) { task.error = error instanceof Error ? error.message : String(error); }
+    task.elapsedMs = Math.round(performance.now() - start);
+    task.visibilityFailures = task.controls.filter((item) => !item.visible).length;
+    Object.assign(task, classifyEditorTask(task, KNOWN_VISIBILITY_FAILURES));
+    results.push(task);
+  }
+
+  let beforeDrawing;
+  await run(1, 'Say how long the video is', async () => {
+    await control('#frame-readout', 'read');
+    const text = await evaluate("document.querySelector('#frame-readout').textContent");
+    const project = disk();
+    const ticks = Math.max(...project.scenes.map((scene) => scene.cueTicks + scene.timing.durationTicks));
+    assert.equal(ticks, SCENE_IDS.length * SCENE_TICKS);
+    assert.match(text, /of 0:48$/);
+    return { readout: text, durationTicks: ticks };
+  });
+
+  await run(2, 'Choose where each scene starts', async () => {
+    for (let i = 0; i < SCENE_IDS.length; i++) {
+      await selectScene(i);
+      await click('[data-word-index="' + (i * 4) + '"]');
+      await until(() => evaluate("!!document.querySelector('.word-picker-action:not(:disabled)')"), 'valid word choice');
+      await click('.word-picker-action');
+      await readWhen((p) => p.scenes[i].phrase?.startsWith(SCENE_NAMES[i]), 'saved opening for ' + SCENE_NAMES[i]);
+      await until(() => evaluate("!document.querySelector('.word-picker-action')?.disabled || !document.querySelector('.word-picker-words [aria-pressed=true]')"),
+        'word choice completion');
+    }
+    const phrases = disk().scenes.map((scene) => scene.phrase);
+    assert.ok(phrases.every((phrase, i) => phrase?.startsWith(SCENE_NAMES[i])));
+    return { phrases };
+  });
+
+  await run(3, 'Match to narration', async () => {
+    const before = disk();
+    await click('#animate-time-to-narration');
+    await until(() => evaluate("!!document.querySelector('.animate-time-to-narration-summary')"), 'match summary');
+    // The matcher starts each later scene 21 frames before its opening word.
+    const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
+    return checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
+      before.scenes.map((scene) => scene.holdTicks));
+  });
+
+  await run(4, 'Play from scene 4', async () => {
+    await selectScene(3);
+    await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[3].cueTicks / 20)), 'scene 4 playhead');
+    const before = await evaluate("Number(document.querySelector('#scrub').value)");
+    await click('#btn-play');
+    await until(() => evaluate("document.querySelector('#btn-play').textContent === 'Pause'"), 'playback');
+    await delay(400);
+    await click('#btn-play');
+    const after = await evaluate("Number(document.querySelector('#scrub').value)");
+    assert.ok(after > before, 'Playback must advance from scene 4');
+    return { startFrame: before, pausedFrame: after };
+  });
+
+  await run(5, 'Make one drawing start 0.5 s later', async () => {
+    await selectScene(0);
+    await click('#selected-layer-lyr_first');
+    await until(() => evaluate("!!document.querySelector('#selected-layer-cue-scn_001-lyr_first')"), 'drawing start field');
+    beforeDrawing = disk();
+    const before = beforeDrawing.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks;
+    const desired = before + 300;
+    const absolute = beforeDrawing.scenes[0].cueTicks + desired;
+    await edit('#selected-layer-cue-scn_001-lyr_first', (absolute / 600).toFixed(2));
+    await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks === desired, 'saved drawing start');
+    return { beforeTicks: before, savedTicks: desired, delayTicks: 300 };
+  });
+
+  await run(6, 'Undo the drawing change', async () => {
+    assert.ok(beforeDrawing, 'Drawing edit must have a prior saved state');
+    await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo enabled');
+    await click('#history-undo');
+    const project = await readWhen((p) => JSON.stringify(p) === JSON.stringify(beforeDrawing), 'restored project');
+    assert.deepEqual(project, beforeDrawing);
+    return { restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks,
+      projectRestored: true };
+  });
+
+  await run(7, 'Make the end pause 1 s longer', async () => {
+    await selectScene(7);
+    const before = disk().scenes[7].holdTicks;
+    const desired = before + 600;
+    await until(() => evaluate("!!document.querySelector('#selected-scene-hold-scn_008-')"), 'end pause field');
+    await edit('#selected-scene-hold-scn_008-', (desired / 600).toFixed(2));
+    const project = await readWhen((p) => p.scenes[7].holdTicks === desired, 'saved end pause');
+    return { beforeTicks: before, savedTicks: project.scenes[7].holdTicks };
+  });
+
+  assert.deepEqual(fingerprint(originalRoot), before, 'Generated source fixture changed');
+  fixtureUnchanged = true;
+  const stale = results.filter((r) => r.stale).map((r) => r.id);
+  const unexpected = results.filter((r) => r.unexpected).map((r) => r.id);
+  const failed = results.filter((r) => !r.pass).map((r) => r.id);
+  console.log('# Editor timing walkthrough');
+  console.log('\nBrowser: ' + browser.browser + ', headless, 1440 × 900. Synthetic eight-scene project, 48 s. Audio: ' + audioKind + '.');
+  console.log('\nSource fixture hashes unchanged: ' + Object.keys(before).length + ' files. External requests blocked: ' + browser.blocked.length + '.');
+  console.log('\nKnown visibility failures: ' + ([...KNOWN_VISIBILITY_FAILURES].join(', ') || 'none') + '.');
+  console.log('\n| Task | Result | Clicks | Keys (count) | Elapsed | Saved value |\n| --- | --- | ---: | --- | ---: | --- |');
+  for (const r of results) {
+    const status = r.pass ? 'Pass' : r.known ? 'Fail (known)' : 'Fail';
+    console.log('| ' + r.id + '. ' + r.name + ' | ' + status + ' | ' + r.clicks +
+      ' | ' + ((r.keys.join(', ') || 'None') + ' (' + r.keys.length + ')') + ' | ' + r.elapsedMs + ' ms | ' + JSON.stringify(r.saved) + ' |');
+  }
+  for (const r of results) {
+    console.log('\n## ' + r.id + '. ' + r.name);
+    console.log('\nDiagnostic clicks without scrolling: ' + r.diagnosticClicks + '.');
+    for (const c of r.controls) {
+      const clipped = c.clips.filter((clip) => !clip.inside).map((clip) =>
+        clip.panel + ' content (' + clip.contentX + ', ' + clip.contentY + '), scroll (' + clip.scrollLeft + ', ' + clip.scrollTop + ')');
+      const position = 'window (' + Math.round(c.rect.left) + ', ' + Math.round(c.rect.top) + ')';
+      console.log('- ' + c.action + ' ' + c.selector + ' [' + c.label + '] — ' +
+        (c.visible ? 'visible' : 'NOT visible') + ', ' + position +
+        (clipped.length ? ', clipped by ' + clipped.join('; ') : '') + (!c.inWindow ? ', outside window' : ''));
+    }
+    if (r.error !== null) console.log('- Error: ' + r.error);
+  }
+  console.log('\nFailed tasks: ' + (failed.join(', ') || 'none') + '. Unexpected failures: ' +
+    (unexpected.join(', ') || 'none') + '. Stale known failures: ' + (stale.join(', ') || 'none') + '.');
+  if (failed.length || stale.length || browser.blocked.length) process.exitCode = 1;
+  if (browser.blocked.length) console.error('Blocked external requests:', browser.blocked);
+} finally {
+  browser?.close();
+  await delay(1000);
+  if (studio?.server.listening) await studio.close();
+  // Chrome may release its profile files just after the process tree exits.
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (!fixtureUnchanged && results.length === 7) console.error('Fixture integrity was not confirmed.');
+}
