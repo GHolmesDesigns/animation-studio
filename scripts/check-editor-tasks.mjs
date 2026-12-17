@@ -2,7 +2,7 @@
 // Exit 1 for any invisible control, incorrect saved result or stale known failure.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,7 +13,7 @@ import { classifyEditorTask } from './editor-task-results.mjs';
 import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
 
 // Remove a task only when its controls become visible without scrolling.
-const KNOWN_VISIBILITY_FAILURES = new Set([2, 3]);
+const KNOWN_VISIBILITY_FAILURES = new Set([]);
 
 function fingerprint(root) {
   const files = {};
@@ -128,7 +128,19 @@ try {
 
   await run(2, 'Choose where each scene starts', async () => {
     for (let i = 0; i < SCENE_IDS.length; i++) {
-      await selectScene(i);
+      if (i === 2 && process.env.EDITOR_TASK_SCREENSHOT) {
+        const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(process.env.EDITOR_TASK_SCREENSHOT, Buffer.from(shot.data, 'base64'));
+      }
+      const beforeSelect = readFileSync(join(copy, 'project.json'));
+      const beforeTree = fingerprint(copy);
+      await click('.opening-word-row[data-scene-id="' + SCENE_IDS[i] + '"]');
+      await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === " + JSON.stringify(SCENE_NAMES[i])),
+        'selection of ' + SCENE_NAMES[i]);
+      assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeSelect, 'Selecting a scene must not write');
+      assert.deepEqual(fingerprint(copy), beforeTree, 'Selecting a scene must leave all project files unchanged');
+      await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[i].cueTicks / 20)),
+        'playhead at selected scene start');
       await click('[data-word-index="' + (i * 4) + '"]');
       await until(() => evaluate("!!document.querySelector('.word-picker-action:not(:disabled)')"), 'valid word choice');
       await click('.word-picker-action');

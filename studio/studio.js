@@ -21,6 +21,7 @@ import {
 import { createTimelineDragQueue } from './timeline-drag-queue.js';
 import { createWaveformLoader } from './timeline-audio.js';
 import { createWordPicker } from './word-picker.js';
+import { closingSceneId, createOpeningWordList } from './opening-word-list.js';
 import { createPanelSaveQueue } from './panel-save-queue.js';
 import { createTimingWriteBarrier } from './timing-write-barrier.js';
 import {
@@ -115,6 +116,7 @@ import {
   renderAnimateTimeToNarrationResult,
   setAnimateTimeToNarrationStatus,
   timeToNarrationProgressLabel,
+  timeToNarrationDisabledReason,
 } from './animate-time-to-narration.js';
 
 const saveState = document.getElementById('project-save-state');
@@ -257,6 +259,9 @@ const selectedPanel = selectedItemRoot ? createSelectedItemPanel(document, selec
   onSave: queueSelectedItemSave,
   onPhraseChange: () => renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView),
 }) : null;
+let chosenClosingSceneId = null;
+const openingWordRoot = document.getElementById('opening-word-list');
+const openingWordList = openingWordRoot ? createOpeningWordList(document, openingWordRoot, chooseAnimateScene) : null;
 const wordPickerRoot = document.getElementById('word-picker');
 const wordPicker = wordPickerRoot ? createWordPicker(document, wordPickerRoot, {
   onSeek(frame) { stopPlayback(); void showFrame(frame); },
@@ -715,6 +720,9 @@ function clearSceneTiming() {
   selectedAnimateLayerId = null;
   selectedPanel?.reset();
   wordPicker?.reset();
+  openingWordList?.reset();
+  chosenClosingSceneId = null;
+  timeToNarrationControlsKey = '';
   if (timelineRoot) resetTimeline(timelineRoot);
   setSceneTimingStatus('');
   setTimelineStatus('');
@@ -722,6 +730,7 @@ function clearSceneTiming() {
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
 function renderWordPicker(view) {
+  openingWordList?.render(view.scenes, selectedObjectSceneId, closingSceneId(view, chosenClosingSceneId));
   wordPicker?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
 }
 
@@ -754,6 +763,7 @@ async function choosePickedWord(sceneId, layerId, index, phrase) {
     : { field: 'phrase', sceneId, raw: phrase ?? '' });
   if (!result.ok || !currentTimingView || selectionAtStart !== animateSelectionRevision) return result;
   if (layerId) { renderSelectedPanel(currentTimingView); return result; }
+  if (chosenClosingSceneId === sceneId) chosenClosingSceneId = null;
   const scenes = currentScenePhrases(currentProjectSummary ?? currentTimingView);
   const at = scenes.findIndex((scene) => scene.sceneId === sceneId);
   const missing = (scene) => typeof scene.phrase !== 'string' || scene.phrase.trim() === '';
@@ -769,7 +779,13 @@ async function chooseWordlessClosing(sceneId) {
   await panelSaveQueue.settled();
   if (currentTimingView?.scenes.at(-1)?.id !== sceneId || selectedObjectSceneId !== sceneId || selectedAnimateLayerId)
     return { ok: false, message: 'The selected item changed. Choose the word again.' };
-  return await selectedPanel.pick({ field: 'phrase', sceneId, raw: '' });
+  const result = await selectedPanel.pick({ field: 'phrase', sceneId, raw: '' });
+  if (result.ok && currentTimingView && selectedObjectSceneId === sceneId) {
+    chosenClosingSceneId = sceneId;
+    renderWordPicker(currentTimingView);
+    renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView);
+  }
+  return result;
 }
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
@@ -838,7 +854,12 @@ function currentScenePhrases(project) {
     ? currentTimingView.scenes
     : (Array.isArray(project?.scenes) ? project.scenes : []);
   if (scenes.length === 0) return [];
-  if (selectedPanel && currentTimingView) return selectedPanel.phrases(currentTimingView);
+  if (selectedPanel && currentTimingView) {
+    const phrases = selectedPanel.phrases(currentTimingView);
+    const last = phrases.at(-1);
+    if (last?.phrase === null && !closingSceneId(currentTimingView, chosenClosingSceneId)) last.phrase = '';
+    return phrases;
+  }
   return scenes.map((scene) => ({
     sceneId: String(scene.id),
     phrase: Object.prototype.hasOwnProperty.call(scene, 'phrase')
@@ -847,16 +868,21 @@ function currentScenePhrases(project) {
   }));
 }
 
+let timeToNarrationControlsKey = '';
 /**
  * @param {Record<string, any> | null | undefined} project
  */
 function renderTimeToNarrationControls(project) {
   if (!animateTimeToNarrationControls) return;
+  const scenes = currentScenePhrases(project);
+  const key = JSON.stringify([timeToNarrationBusy, timeToNarrationDisabledReason(project, scenes)]);
+  if (key === timeToNarrationControlsKey) return;
+  timeToNarrationControlsKey = key;
   renderAnimateTimeToNarration(
     document,
     animateTimeToNarrationControls,
     project,
-    currentScenePhrases(project),
+    scenes,
     {
       busy: timeToNarrationBusy,
       onTime: () => {
@@ -1110,7 +1136,10 @@ async function onTimeToNarration() {
       if (generation !== timingGeneration || currentProjectId !== projectId) return;
       if (!result.ok) {
         setTimeToNarrationProgress('');
-        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, result.message);
+        const failedScene = beforeSummary?.scenes?.find((scene) => scene.id === result.sceneId);
+        const reason = failedScene && !result.message.includes(failedScene.name)
+          ? failedScene.name + ': ' + result.message : result.message;
+        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, reason);
         if (animateTimeToNarrationResult) {
           renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
             project: beforeSummary,
@@ -1127,7 +1156,11 @@ async function onTimeToNarration() {
         return;
       }
       setTimeToNarrationProgress('');
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
+      const moved = (result.project.scenes ?? []).filter((scene) => {
+        const before = beforeView.scenes.find((row) => row.id === scene.id);
+        return before && before.cueTicks !== scene.cueTicks;
+      }).length;
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, moved + (moved === 1 ? ' scene moved.' : ' scenes moved.'));
       if (animateTimeToNarrationResult) {
         renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
           project: result.project,

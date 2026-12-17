@@ -52,7 +52,7 @@ try {
     ['Start','green','summit','rises','slowly'], ['Start','golden','river','turns','north'],
     ['Start','purple','garden','opens','wide'], ['Start','scarlet','valley','fades','gently']
   ];
-  for (const name of ['clicked', 'typed']) {
+  for (const name of ['clicked', 'typed', 'closing']) {
     const session = new ProjectSession();
     const scenes = lines.map((_, i) => ({ scene: remasterScene(fixture.scene, 'scn_' + i, 'Scene ' + (i + 1)), cueTicks: i * 3600 }));
     assert.equal(session.create('identical', 'Synthetic lesson', scenes).ok, true);
@@ -63,6 +63,10 @@ try {
       words: [...lines.flatMap((line, scene) => line.map((text, word) => ({ text, startSeconds: scene * 6 + 0.5 + word * 0.5, endSeconds: scene * 6 + 0.8 + word * 0.5 }))),
         { text: '[MUSIC]', startSeconds: 45.4, endSeconds: 45.7 }] }));
     assert.equal(session.importNarrationWords(words).ok, true);
+    if (name === 'closing') {
+      for (let i = 0; i < 7; i += 1) assert.equal(session.setScenePhrase('scn_' + i, lines[i].slice(0, 3).join(' ')).ok, true);
+      assert.equal(session.setSceneCue('scn_7', 47 * 600).ok, true);
+    }
     assert.equal(session.save(join(projects, name)).ok, true);
   }
   studio = createStudioServer({ host: '127.0.0.1', port: 0, projectsDir: projects, proposalsDir: join(temp, 'proposals'),
@@ -179,7 +183,7 @@ try {
   for (let i = 0; i < 8; i += 1) {
     await evaluate("document.querySelector('#timeline-scene-scn_" + i + "').click()");
     await until(async () => (await sceneName()) === 'Scene ' + (i + 1), 'typed scene selection');
-    await evaluate("document.querySelector('#selected-phrase-scn_" + i + "-').focus()");
+    await evaluate("document.querySelector('.typed-opening-words').open = true; document.querySelector('#selected-phrase-scn_" + i + "-').focus()");
     await cdp('Input.insertText', { text: phrases[i] });
     await key('Enter', 'Enter', 13);
     await until(() => { try { return JSON.parse(disk('typed')).scenes[i].phrase === phrases[i]; } catch { return false; } }, 'typed opening ' + i);
@@ -188,6 +192,15 @@ try {
   await until(() => evaluate("document.querySelector('.animate-time-to-narration-summary')?.textContent.includes('8 scenes matched')"), 'typed match');
   assert.deepEqual(disk('typed'), disk('clicked'), 'Clicking and typing the same phrases must save identical project files');
   await navigate('clicked');
+  await until(() => evaluate("document.querySelectorAll('.opening-word-row').length === 8"), 'reloaded opening list');
+  await evaluate("history.pushState({}, '', '/projects/missing?mode=animate'); window.dispatchEvent(new PopStateEvent('popstate'))");
+  await until(() => evaluate("!document.querySelector('#project-error').hidden"), 'missing project');
+  await evaluate("history.pushState({}, '', '/projects/clicked?mode=animate'); window.dispatchEvent(new PopStateEvent('popstate'))");
+  await until(() => evaluate("!!document.querySelector('#animate-time-to-narration:not(:disabled)')"), 'reopened match control');
+  for (let i = 0; i < 8; i += 1) {
+    const displayed = await evaluate("document.querySelector('.opening-word-row[data-scene-id=\"scn_" + i + "\"] .opening-word-value').textContent");
+    assert.equal(displayed, phrases[i].split(/\s+/)[0], 'Reload must show the saved opening word');
+  }
   await evaluate("document.querySelector('#timeline-scene-scn_0').click()");
   await evaluate("document.querySelector('#selected-layer-lyr_cards').click()");
   await evaluate("document.querySelector('[data-word-index=\"1\"]').click()");
@@ -210,18 +223,28 @@ try {
   await until(() => evaluate("!document.querySelector('.word-picker-closing').hidden"), 'closing scene option');
   await evaluate("document.querySelector('.word-picker-closing').click()");
   await until(() => { try { return JSON.parse(disk('clicked')).scenes[7].phrase === null; } catch { return false; } }, 'wordless closing saved');
+  await until(() => evaluate("document.querySelector('.opening-word-row[data-scene-id=\"scn_7\"] .opening-word-value')?.textContent === 'No words (closing scene)'"), 'explicit closing shown');
+  assert.equal(await evaluate("!document.querySelector('#animate-time-to-narration').disabled"), true, 'Explicit closing permits matching');
+  await navigate('closing');
+  await until(() => evaluate("document.querySelector('.opening-word-row[data-scene-id=\"scn_7\"] .opening-word-value')?.textContent === 'No words (closing scene)'"), 'timed closing on open');
+  await navigate('closing');
+  await until(() => evaluate("document.querySelector('.opening-word-row[data-scene-id=\"scn_7\"] .opening-word-value')?.textContent === 'No words (closing scene)'"), 'timed closing after reload');
   await navigate('typed');
   await evaluate("document.querySelector('#timeline-scene-scn_2').click()");
   await until(async () => (await sceneName()) === 'Scene 3', 'refusal scene');
   const phraseInput = "document.querySelector('#selected-phrase-scn_2-')";
-  await evaluate(phraseInput + '.focus();' + phraseInput + '.select()');
+  await evaluate("document.querySelector('.typed-opening-words').open = true;" + phraseInput + '.focus();' + phraseInput + '.select()');
   await cdp('Input.insertText', { text: 'words that do not exist' }); await key('Enter', 'Enter', 13);
   await until(() => { try { return JSON.parse(disk('typed')).scenes[2].phrase === 'words that do not exist'; } catch { return false; } }, 'refusal phrase saved');
   const beforeRefusal = disk('typed');
+  const beforeRefusalTree = fingerprint(join(projects, 'typed'));
   await evaluate("document.querySelector('#timeline-scene-scn_0').click()");
   await evaluate("document.querySelector('#animate-time-to-narration').click()");
   await until(() => evaluate("!!document.querySelector('.animate-time-to-narration-refusal')"), 'refusal');
   assert.deepEqual(disk('typed'), beforeRefusal, 'A refused match must leave the project unchanged');
+  assert.equal(fingerprint(join(projects, 'typed')), beforeRefusalTree, 'A refused match must preserve all project files');
+  assert.match(await evaluate("document.querySelector('.narration-match-line #animate-time-to-narration-status').textContent"), /Scene 3/,
+    'The scene refusal must appear beside Match to narration');
   assert.equal(await sceneName(), 'Scene 3');
   assert.match(await evaluate("document.querySelector('.animate-time-to-narration-refusal').textContent"), /Scene 3/);
   console.log('Eight scene click-through, keyboard selection, typed equality and unchanged refusal passed.');

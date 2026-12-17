@@ -287,7 +287,13 @@ export function createSelectedItemPanel(doc, root, handlers) {
       const edit = (/** @type {PanelField} */ field) => ({ field, sceneId: scene.id, raw: '' });
       field(fields, 'Starts at', edit('scene-cue'));
       field(fields, 'Pause at the end', edit('scene-hold'));
-      field(fields, 'Opening words', edit('phrase'), {
+      const typed = doc.createElement('details');
+      typed.className = 'typed-opening-words';
+      const summary = doc.createElement('summary');
+      summary.textContent = 'Type opening words';
+      typed.append(summary);
+      fields.append(typed);
+      field(typed, 'Opening words', edit('phrase'), {
         hint: view.scenes.at(-1)?.id === scene.id ? 'Leave blank for a closing scene without words.' : 'Used when matching to narration.',
       });
     }
