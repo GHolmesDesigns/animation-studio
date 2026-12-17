@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { setImmediate as yieldToWork } from 'node:timers/promises';
@@ -10,6 +10,8 @@ import { resolveSceneFrame } from '../project/export-compose.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { objectsScene } from '../project/testing/pen-wait-scenes.js';
 import { ticksToFrame } from '../scene/timeline.js';
+import { completedRasterFrameInputs } from '../scene/render-frame.js';
+import { encodePng } from '../scene/testing/png-encode.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { PreviewPreparationCache } from './preview-preparation.js';
 
@@ -152,4 +154,93 @@ test('retained pictures match fresh pixels and stay outside the saved project', 
     cache.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+function paintLayer(scene, color) {
+  const { width, height } = scene.canvas;
+  const pixels = new Uint8Array(width * height * 4);
+  for (let i = 0; i < pixels.length; i += 4) pixels.set(color, i);
+  const path = join(scene.source.directory, ...scene.layers[0].file.split('/'));
+  writeFileSync(path, encodePng(pixels, width, height));
+  return path;
+}
+
+test('an unchanged outgoing endpoint retains incoming wipes while a changed endpoint invalidates only its wipe', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-endpoint-'));
+  const cache = new PreviewPreparationCache();
+  try {
+    const { session, ids, span } = fixture(root);
+    paintLayer(session.project.scenes[1].scene, [180, 20, 20, 255]);
+    const before = session.project;
+    const start = ticksToFrame(2 * span);
+    const frames = Array.from({ length: 16 }, (_, i) => start + i);
+    const pictures = frames.map((frame) => {
+      const picture = encodeStudioPreviewFrame(before, frame, 'png');
+      assert.equal(picture.ok, true);
+      cache.store('cut', before, frame, picture.body);
+      return picture.body;
+    });
+    assert.equal(session.setObjectCue(ids[1], 'lyr_a', 20).ok, true);
+    const moved = session.project;
+    for (const [i, frame] of frames.entries()) {
+      const fresh = encodeStudioPreviewFrame(moved, frame, 'png');
+      assert.deepEqual(fresh.body, pictures[i], 'moving the pen cue leaves the outgoing final picture unchanged');
+      assert.deepEqual(cache.read('cut', moved, frame), fresh.body, 'the unchanged wipe remains ready');
+    }
+    assert.equal(session.setLayerHidden(ids[1], 'lyr_a', true).ok, true);
+    const hidden = session.project;
+    const changed = encodeStudioPreviewFrame(hidden, start, 'png');
+    assert.notDeepEqual(changed.body, pictures[0], 'hiding the outgoing art changes the wipe');
+    for (const [i, frame] of frames.entries()) {
+      const fresh = encodeStudioPreviewFrame(hidden, frame, 'png');
+      if (i < 15) assert.equal(cache.read('cut', hidden, frame), null, 'changed outgoing picture invalidates the wipe');
+      else assert.deepEqual(cache.read('cut', hidden, frame), fresh.body, 'post-wipe pictures remain ready');
+    }
+    assert.equal(session.setSceneTransition(ids[2], 'cut').ok, true);
+    const cut = session.project;
+    const cutPicture = encodeStudioPreviewFrame(cut, start, 'png');
+    cache.store('cut', cut, start, cutPicture.body);
+    assert.equal(session.setLayerHidden(ids[1], 'lyr_a', false).ok, true);
+    assert.deepEqual(cache.read('cut', session.project, start), encodeStudioPreviewFrame(session.project, start, 'png').body,
+      'a cut has no outgoing dependency');
+  } finally {
+    cache.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('replaced source pixels invalidate an otherwise unchanged outgoing endpoint', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-source-'));
+  const cache = new PreviewPreparationCache();
+  try {
+    const { session, ids, span } = fixture(root);
+    const path = paintLayer(session.project.scenes[1].scene, [180, 20, 20, 255]);
+    utimesSync(path, 1700000000, 1700000000);
+    const frame = ticksToFrame(2 * span);
+    const before = encodeStudioPreviewFrame(session.project, frame, 'png');
+    cache.store('cut', session.project, frame, before.body);
+    paintLayer(session.project.scenes[1].scene, [20, 20, 180, 255]);
+    utimesSync(path, 1700000001, 1700000001);
+    assert.equal(session.setObjectCue(ids[1], 'lyr_a', 20).ok, true);
+    const fresh = encodeStudioPreviewFrame(session.project, frame, 'png');
+    assert.notDeepEqual(fresh.body, before.body);
+    assert.equal(cache.read('cut', session.project, frame), null, 'changed layer bytes cannot reuse the old wipe');
+  } finally {
+    cache.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('partial or unknown endpoint layers keep the full scene identity', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-partial-'));
+  try {
+    const { session } = fixture(root);
+    const { timeline, scene } = session.project.scenes[0];
+    assert.ok(completedRasterFrameInputs(timeline, scene.layers));
+    const stroke = timeline.strokes[0];
+    assert.equal(completedRasterFrameInputs({ ...timeline, strokes: [{ ...stroke, endTicks: timeline.durationTicks + 20 }] }, scene.layers), null);
+    assert.equal(completedRasterFrameInputs({ ...timeline, strokes: [{ ...stroke, layerId: 'missing' }] }, scene.layers), null);
+    assert.equal(completedRasterFrameInputs({ ...timeline, reveals: [{ layerId: scene.layers[0].id, mode: 'wipe',
+      direction: 'left-to-right', startTicks: timeline.durationTicks, durationTicks: 20 }] }, scene.layers), null);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

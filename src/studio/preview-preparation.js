@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import { incomingWipeSource, resolveSceneFrame } from '../project/export-compose.js';
+import { completedRasterFrameInputs } from '../scene/render-frame.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { encodeStudioPreviewFrame } from './preview.js';
@@ -30,6 +31,12 @@ export class PreviewPreparationCache {
   /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
   #latest = null;
   #cancelRender;
+  /** @type {WeakMap<import('../project/io.js').ProjectScene, string | null>} */
+  #assetHashes = new WeakMap();
+  /** @type {WeakMap<import('../project/io.js').ProjectScene, string | null>} */
+  #endpointHashes = new WeakMap();
+  /** @type {Map<string, { stamp: string, hash: string }>} */
+  #fileHashes = new Map();
 
   /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>, cancelRender?: () => void, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
   constructor(options = {}) {
@@ -166,15 +173,56 @@ export class PreviewPreparationCache {
     if (!resolved) return null;
     const scene = resolved.scene;
     const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, project.scenes.indexOf(scene), resolved.localFrame);
-    return { sceneId: scene.scene.id, signature: this.#signature(project, scene, outgoing, this.identitySalt(project)) };
+    const signature = this.#signature(project, scene, outgoing, this.identitySalt(project));
+    return signature === null ? null : { sceneId: scene.scene.id, signature };
+  }
+
+  /** Hash actual layer files once per immutable scene. Reuse hashes for unchanged files.
+   * @param {import('../project/io.js').ProjectScene} entry */
+  #assetHash(entry) {
+    if (this.#assetHashes.has(entry)) return this.#assetHashes.get(entry) ?? null;
+    let hash = null;
+    try {
+      const files = entry.scene.layers.map((layer) => {
+        const path = join(entry.scene.source.directory, ...layer.file.split('/'));
+        const stat = statSync(path, { bigint: true });
+        const stamp = String(stat.size) + ':' + String(stat.mtimeNs) + ':' + String(stat.ctimeNs);
+        let cached = this.#fileHashes.get(path);
+        if (!cached || cached.stamp !== stamp) {
+          cached = { stamp, hash: createHash('sha256').update(readFileSync(path)).digest('hex') };
+          if (this.#fileHashes.size >= 4096) this.#fileHashes.clear();
+          this.#fileHashes.set(path, cached);
+        }
+        return [layer.file, cached.hash];
+      });
+      hash = createHash('sha256').update(JSON.stringify(files)).digest('hex');
+    } catch { /* An unreadable source cannot safely reuse a picture. */ }
+    this.#assetHashes.set(entry, hash);
+    return hash;
+  }
+
+  /** The shared renderer shows complete rasters at the outgoing endpoint with no pen.
+   * Keep the full outgoing identity when completion cannot be established.
+   * @param {import('../project/io.js').ProjectScene} entry @param {string} assets */
+  #endpointHash(entry, assets) {
+    if (this.#endpointHashes.has(entry)) return this.#endpointHashes.get(entry) ?? null;
+    const inputs = completedRasterFrameInputs(entry.timeline, entry.scene.layers);
+    const hash = inputs === null ? null : createHash('sha256')
+      .update(JSON.stringify([entry.scene.source, assets, inputs])).digest('hex');
+    this.#endpointHashes.set(entry, hash);
+    return hash;
   }
 
   /** @param {import('../project/io.js').Project} project
    * @param {import('../project/io.js').ProjectScene} scene
    * @param {import('../project/io.js').ProjectScene | null} outgoing @param {string} salt */
   #signature(project, scene, outgoing, salt) {
-    const inputs = outgoing ? [project.size, scene, salt, outgoing] : [project.size, scene, salt];
-    return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
+    const assets = this.#assetHash(scene);
+    const outgoingAssets = outgoing ? this.#assetHash(outgoing) : null;
+    if (assets === null || (outgoing && outgoingAssets === null)) return null;
+    const endpoint = outgoing && outgoingAssets ? this.#endpointHash(outgoing, outgoingAssets) : null;
+    const dependency = outgoing ? (endpoint ? ['endpoint', endpoint] : ['scene', outgoing, outgoingAssets]) : null;
+    return createHash('sha256').update(JSON.stringify([project.size, scene, assets, salt, dependency])).digest('hex');
   }
 
   /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} total */
