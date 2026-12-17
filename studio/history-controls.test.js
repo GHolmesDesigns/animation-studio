@@ -741,7 +741,7 @@ test('the project top bar wires undo and redo without reloading the page', () =>
   assert.match(js, /bindHistoryControls/);
   assert.match(js, /historySelectionAfterStep/);
   assert.match(js, /historySceneHref/);
-  const applyStart = js.indexOf('async function applyHistoryProject');
+  const applyStart = js.indexOf('function applyHistoryProject');
   const applyEnd = js.indexOf('function applyProposalView');
   assert.ok(applyStart >= 0 && applyEnd > applyStart);
   const applyBody = js.slice(applyStart, applyEnd);
@@ -750,8 +750,8 @@ test('the project top bar wires undo and redo without reloading the page', () =>
   assert.match(applyBody, /showComposeCuePreview/);
   assert.match(applyBody, /renderPreflight/);
   assert.match(applyBody, /history\.replaceState/);
-  assert.match(applyBody, /const picture = applyTimingView\(view\)/);
-  assert.match(applyBody, /await picture/);
+  assert.match(applyBody, /void applyTimingView\(view\)/);
+  assert.doesNotMatch(applyBody, /await .*picture/);
   assert.match(applyBody, /focusComposeSceneRow/);
   assert.equal(/location\.reload/.test(applyBody), false);
   assert.equal(/location\.assign/.test(applyBody), false);

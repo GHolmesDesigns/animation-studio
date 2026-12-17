@@ -1407,6 +1407,10 @@ function renderTimelinePanel(view) {
       chooseAnimateScene(sceneId);
       document.getElementById('timeline-scene-' + sceneId)?.focus({ preventScroll: true });
     },
+    onSelectEndPause: (sceneId) => {
+      chooseAnimateScene(sceneId);
+      document.getElementById('selected-scene-hold-' + sceneId + '-')?.focus();
+    },
     onSelectLayer: (layerId) => {
       chooseAnimateLayer(layerId);
       document.getElementById('timeline-layer-' + layerId)?.focus({ preventScroll: true });
@@ -2479,7 +2483,7 @@ async function loadProject(projectId, options = {}) {
  * The scene query is updated to match. This does not reload the page.
  * @param {Record<string, any>} project
  */
-async function applyHistoryProject(project) {
+function applyHistoryProject(project) {
   const before = currentProjectSummary;
   const selection = historySelectionAfterStep(
     before,
@@ -2495,7 +2499,9 @@ async function applyHistoryProject(project) {
     projectName.textContent = project.name;
   }
   const view = sceneTimingView(project);
-  const picture = applyTimingView(view);
+  // The project controls are ready synchronously. Picture preparation may
+  // take longer and must not keep subsequent timing edits locked.
+  void applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   applyComposeScenes(selectedComposeSceneId);
   if (preflightList) renderPreflight(document, preflightList, withKnownHand(project));
@@ -2516,7 +2522,6 @@ async function applyHistoryProject(project) {
     }
   }
   void showComposeCuePreview(selectedComposeSceneId);
-  await picture;
   const composePanel = document.getElementById('mode-panel-compose');
   const composeOpen = !!composePanel
     && composePanel.hidden !== true

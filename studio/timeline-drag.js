@@ -2,6 +2,9 @@
 // Pointer and keyboard editing for timeline items. Project writes happen on release.
 import { formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from './time.js';
 
+// Keep a zero-length pause selectable and its label readable at whole-video zoom.
+export const END_PAUSE_MIN_WIDTH = 132;
+
 /** @typedef {import('../src/project/timeline-drag.js').DragTarget} DragTarget */
 /** @typedef {{ targets: DragTarget[], scenes: Array<{ id: string, cueTicks: number, durationTicks: number | null }>, words: Array<{ startTicks: number }>, frame: number, selectedSceneId: string | null }} DragContext */
 
@@ -54,7 +57,7 @@ export function bindTimelineDrag(root, context, scale, commit) {
     const originalHandle = handle.style.cssText;
     const originalBar = bar?.style.cssText ?? '';
     const sceneIndex = context.scenes.findIndex((s) => s.id === target.sceneId);
-    const sceneBar = target.kind === 'scene-boundary' || target.kind === 'scene-end'
+    const sceneBar = target.kind === 'scene-boundary'
       ? doc.getElementById('timeline-scene-' + target.sceneId) : null;
     const previousBar = target.kind === 'scene-boundary' && sceneIndex > 0
       ? doc.getElementById('timeline-scene-' + context.scenes[sceneIndex - 1].id) : null;
@@ -63,6 +66,8 @@ export function bindTimelineDrag(root, context, scale, commit) {
     const sceneLeft = Number.parseFloat(sceneBar?.style.left ?? '0') || 0;
     const sceneWidth = Number.parseFloat(sceneBar?.style.width ?? '0') || 0;
     const previousWidth = Number.parseFloat(previousBar?.style.width ?? '0') || 0;
+    const barWidth = Number.parseFloat(bar?.style.width ?? '0') || 0;
+    const barText = bar?.textContent ?? '';
     /** @param {number} x @param {number} y @param {string} text */
     function show(x, y, text) {
       if (!label) {
@@ -77,7 +82,10 @@ export function bindTimelineDrag(root, context, scale, commit) {
     }
     function restore() {
       handle.style.cssText = originalHandle;
-      if (bar) bar.style.cssText = originalBar;
+      if (bar) {
+        bar.style.cssText = originalBar;
+        if (target.kind === 'scene-end') bar.textContent = barText;
+      }
       if (sceneBar) sceneBar.style.cssText = originalScene;
       if (previousBar) previousBar.style.cssText = originalPrevious;
       label?.remove();
@@ -94,12 +102,16 @@ export function bindTimelineDrag(root, context, scale, commit) {
       if (bar && target.kind === 'layer-start') bar.style.transform = 'translateX(' + delta + 'px)';
       if (bar && target.kind === 'layer-duration') bar.style.width =
         Math.max(6, (target.value + delta * TICKS_PER_SECOND / scale) / TICKS_PER_SECOND * scale) + 'px';
+      if (bar && target.kind === 'scene-end') {
+        const width = Math.max(END_PAUSE_MIN_WIDTH, barWidth + delta);
+        bar.style.width = width + 'px';
+        handle.style.transform = 'translateX(' + (width - barWidth) + 'px)';
+        bar.textContent = 'End pause ' + formatLength(Math.max(0, value - target.offset));
+      }
       if (sceneBar && target.kind === 'scene-boundary') {
         sceneBar.style.left = (sceneLeft + delta) + 'px';
         sceneBar.style.width = Math.max(12, sceneWidth - delta) + 'px';
         if (previousBar) previousBar.style.width = Math.max(12, previousWidth + delta) + 'px';
-      } else if (sceneBar && target.kind === 'scene-end') {
-        sceneBar.style.width = Math.max(12, sceneWidth + delta) + 'px';
       }
       show(event.clientX, event.clientY, dragLabel(target, value, raw));
     }
@@ -116,7 +128,8 @@ export function bindTimelineDrag(root, context, scale, commit) {
     });
     handle.addEventListener('pointerup', (event) => {
       if (!active || event.pointerId !== pointer) return;
-      if (moved) move(event);
+      // The browser may coalesce the final move into the release event.
+      if (moved || Math.abs(event.clientX - origin) >= 2) move(event);
       active = false; restore();
       if (moved && value !== target.value) commit(target, value);
     });
@@ -146,22 +159,28 @@ export function bindTimelineDrag(root, context, scale, commit) {
       }
       continue;
     }
-    const bar = target.kind === 'layer-duration' ? doc.getElementById('timeline-layer-' + target.layerId) : null;
+    const bar = target.kind === 'layer-duration' ? doc.getElementById('timeline-layer-' + target.layerId)
+      : target.kind === 'scene-end' ? doc.getElementById('timeline-end-pause-' + target.sceneId) : null;
     const scene = doc.getElementById('timeline-scene-' + target.sceneId);
     const track = (bar ?? scene)?.parentElement;
     if (!track) continue;
     const handle = doc.createElement('button');
     handle.type = 'button';
-    handle.className = 'timeline-drag-handle ' + (target.kind === 'layer-duration' ? 'timeline-layer-edge' : 'timeline-scene-edge');
+    handle.className = 'timeline-drag-handle ' + (target.kind === 'layer-duration' ? 'timeline-layer-edge'
+      : target.kind === 'scene-end' ? 'timeline-end-pause-edge' : 'timeline-scene-edge');
     handle.id = 'timeline-drag-' + target.kind + '-' + (target.layerId ?? target.sceneId);
     const at = target.value + (target.kind === 'layer-duration' ? target.offset : 0);
     const width = track.getBoundingClientRect().width;
     const x = at / TICKS_PER_SECOND * scale;
-    handle.style.left = Math.max(0, Math.min(width - 10, x - 5)) + 'px';
+    handle.style.left = target.kind === 'scene-end' && bar
+      ? (Number.parseFloat(bar.style.left) + Number.parseFloat(bar.style.width) - 10) + 'px'
+      : Math.max(0, Math.min(width - 10, x - 5)) + 'px';
     const name = bar?.getAttribute('aria-label') ?? scene?.getAttribute('aria-label') ?? target.sceneId;
     const action = target.kind === 'scene-boundary' ? 'Scene boundary for '
-      : target.kind === 'scene-end' ? 'End of ' : 'Drawing time for ';
-    handle.setAttribute('aria-label', action + name + ', ' + dragLabel(target, target.value, target.value));
+      : target.kind === 'scene-end' ? 'Resize end pause for ' : 'Drawing time for ';
+    handle.setAttribute('aria-label', target.kind === 'scene-end'
+      ? 'Resize end pause, ' + dragLabel(target, target.value, target.value)
+      : action + name + ', ' + dragLabel(target, target.value, target.value));
     handle.title = 'Drag or use Left and Right to change timing';
     track.append(handle);
     bind(target, handle, bar);

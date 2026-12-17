@@ -3,18 +3,19 @@
 import { objectRowsForScene } from './object-timing.js';
 import { formatClock, formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from './time.js';
 import { scrubMaxFrame } from './scene-timing.js';
-import { bindTimelineDrag } from './timeline-drag.js';
+import { bindTimelineDrag, END_PAUSE_MIN_WIDTH } from './timeline-drag.js';
 import { renderAudioTrack } from './timeline-audio.js';
 
 export const TIMELINE_LABEL_WIDTH = 112;
 export const TIMELINE_MAX_PX_PER_SECOND = 160;
+const END_PAUSE_GUTTER = END_PAUSE_MIN_WIDTH + 12;
 const MARK_SPACE = 76;
 const ZOOM_FACTOR = 2;
 
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, duration: number, overlap: boolean, selected: boolean }} SceneBlock */
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null }} LayerBar */
 /** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
-/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, audio?: import('./timeline-audio.js').AudioRows, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
+/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectEndPause?: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, audio?: import('./timeline-audio.js').AudioRows, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
 /** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, boundary?: boolean, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
 /** @type {WeakMap<HTMLElement, TimelineState>} */
 const states = new WeakMap();
@@ -31,7 +32,8 @@ export function buildTimelineModel(view, selectedSceneId) {
     const start = Math.max(0, scene.cueFrames);
     const actualEnd = start + Math.max(0, (scene.durationTicks ?? 0) / TICKS_PER_FRAME);
     const next = view.scenes[index + 1];
-    const end = Math.max(start, next ? next.cueFrames : duration);
+    const end = Math.max(start, next ? next.cueFrames : scene.durationTicks === null ? duration
+      : Math.min(duration, start + Math.max(0, scene.durationTicks - scene.holdTicks) / TICKS_PER_FRAME));
     // C181 treats consecutive equal cues as overlapping, including empty scenes.
     const sameCue = view.scenes[index - 1]?.cueTicks === scene.cueTicks
       || view.scenes[index + 1]?.cueTicks === scene.cueTicks;
@@ -122,7 +124,7 @@ function itemLabel(name, start, length) {
 
 /** @param {HTMLElement} root */
 function availableWidth(root) {
-  return Math.max(1, (root.clientWidth || 832) - TIMELINE_LABEL_WIDTH - 2);
+  return Math.max(1, (root.clientWidth || 832) - TIMELINE_LABEL_WIDTH - END_PAUSE_GUTTER - 2);
 }
 
 /** @param {HTMLElement} root @param {TimelineState} state */
@@ -283,7 +285,8 @@ function paint(root, state) {
   const content = doc.createElement('div');
   content.className = 'timeline-content';
   const width = Math.max(1, frameToPosition(state.model.duration, state.scale));
-  content.style.width = (width + TIMELINE_LABEL_WIDTH) + 'px';
+  const trackWidth = width + (state.model.scenes.length ? END_PAUSE_GUTTER : 0);
+  content.style.width = (trackWidth + TIMELINE_LABEL_WIDTH) + 'px';
   content.style.setProperty?.('--timeline-label-width', TIMELINE_LABEL_WIDTH + 'px');
   content.style.setProperty?.('--timeline-playhead', frameToPosition(state.frame, state.scale) + 'px');
   state.scroll = scroll;
@@ -320,7 +323,7 @@ function paint(root, state) {
     name.textContent = label;
     const track = doc.createElement('div');
     track.className = 'timeline-track';
-    track.style.width = width + 'px';
+    track.style.width = trackWidth + 'px';
     lane.append(name, track);
     content.append(lane);
     scrub(track);
@@ -372,6 +375,8 @@ function paint(root, state) {
   // Coincident blocks retain their time positions. Stack only intersecting
   // hit areas within the Scenes track so every block remains pointer-selectable.
   const lanes = [];
+  let lastSceneRight = 0;
+  let lastSceneLane = 0;
   for (const scene of state.model.scenes) {
     const geometry = barGeometry(scene.start, scene.length, state.scale, width);
     geometry.width = Math.min(width, Math.max(12, geometry.width));
@@ -380,6 +385,10 @@ function paint(root, state) {
       geometry.x >= range.end - 0.01 || geometry.x + geometry.width <= range.start + 0.01));
     if (lane < 0) { lane = lanes.length; lanes.push([]); }
     lanes[lane].push({ start: geometry.x, end: geometry.x + geometry.width });
+    if (scene === state.model.scenes.at(-1)) {
+      lastSceneRight = geometry.x + geometry.width;
+      lastSceneLane = lane;
+    }
     const bar = item(scenes.track, 'timeline-scene-' + scene.id, scene.name, scene.start, scene.length,
       scene.selected, 'timeline-scene-block', () => state.handlers.onSelectScene(scene.id));
     bar.style.left = geometry.x + 'px';
@@ -391,6 +400,25 @@ function paint(root, state) {
       bar.className += ' timeline-overlap';
       bar.setAttribute('aria-label', itemLabel(scene.name, scene.start, scene.length) + ', overlaps another scene');
     }
+  }
+  const last = state.view.scenes.at(-1);
+  if (last) {
+    const target = state.view.timelineDrag?.find((row) => row.kind === 'scene-end' && row.sceneId === last.id);
+    const pauseStart = target?.offset ?? last.cueTicks + Math.max(0, (last.durationTicks ?? 0) - last.holdTicks);
+    const pause = doc.createElement('button');
+    pause.type = 'button';
+    pause.id = 'timeline-end-pause-' + last.id;
+    pause.className = 'timeline-item timeline-end-pause';
+    pause.textContent = 'End pause ' + formatLength(last.holdTicks);
+    pause.setAttribute('aria-label', pause.textContent + ', select to edit');
+    pause.title = pause.textContent + '. Select to edit Pause at the end.';
+    pause.style.left = Math.max(lastSceneRight, pauseStart / TICKS_PER_SECOND * state.scale) + 'px';
+    pause.style.width = (END_PAUSE_MIN_WIDTH + last.holdTicks / TICKS_PER_SECOND * state.scale) + 'px';
+    pause.style.top = (4 + lastSceneLane * 29) + 'px';
+    pause.style.bottom = 'auto';
+    pause.style.height = '25px';
+    pause.addEventListener('click', () => (state.handlers.onSelectEndPause ?? state.handlers.onSelectScene)(last.id));
+    scenes.track.append(pause);
   }
   if (lanes.length > 1) scenes.track.style.minHeight = (lanes.length * 29 + 4) + 'px';
   const heading = doc.createElement('p');
