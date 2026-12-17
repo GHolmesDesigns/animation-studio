@@ -123,6 +123,20 @@ function pickedWords(entry) {
 }
 
 /**
+ * The persisted scene state that a match can change. The rendered timeline is
+ * derived from these fields and is deliberately excluded.
+ * @param {NonNullable<ProjectSession['project']>} value
+ */
+function matchStateIdentity(value) {
+  return value.scenes.map((entry) => ({
+    id: entry.scene.id, name: entry.scene.name, layers: entry.scene.layers, paths: entry.scene.paths,
+    drawOrder: entry.scene.drawOrder, cueTicks: entry.cueTicks, holdTicks: entry.holdTicks,
+    transitionIn: entry.transitionIn, timing: entry.timing, objectCues: entry.objectCues,
+    approval: entry.approval, phrase: entry.phrase,
+  }));
+}
+
+/**
  * Time the open project to the narration. Saves only on success.
  * @param {string} projectsDir
  * @param {string} projectId
@@ -275,13 +289,20 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
         const fitted = trial.session.project;
         if (result.ok && fitted && nearMissFitIsSafe(project, fitted, timed.proposal, result.proposal, candidate)) {
           nearMissProposal = candidate;
-          const identity = (/** @type {NonNullable<ProjectSession['project']>} */ value) => value.scenes.map((entry) => ({
-            id: entry.scene.id, name: entry.scene.name, layers: entry.scene.layers, paths: entry.scene.paths,
-            drawOrder: entry.scene.drawOrder, cueTicks: entry.cueTicks, holdTicks: entry.holdTicks,
-            transitionIn: entry.transitionIn, timing: entry.timing, objectCues: entry.objectCues,
-          }));
+          // A previously accepted exception can be recognized without a schema
+          // marker only when the validated trial is already the saved state.
+          // Never use this path to change a cue, phrase, or any other timing.
+          const savedNext = project.scenes.find((entry) => entry.scene.id === candidate.nextSceneId);
+          const samePhrases = body.scenes.every((scene, i) => project.scenes[i]?.phrase === scene.phrase);
+          if (!body.nearMissId && savedNext?.cueTicks === candidate.afterTicks && samePhrases
+            && JSON.stringify(matchStateIdentity(project)) === JSON.stringify(matchStateIdentity(fitted))) {
+            return {
+              ok: /** @type {const} */ (true), proposal: result.proposal,
+              overwrittenHandSet: result.overwrittenHandSet, project: studioProjectSummary(project, opened.id),
+            };
+          }
           nearMissId = createHash('sha256').update(JSON.stringify({
-            projectId: project.id, words, scenes: body.scenes, before: identity(project), after: identity(fitted), candidate,
+            projectId: project.id, words, scenes: body.scenes, before: matchStateIdentity(project), after: matchStateIdentity(fitted), candidate,
           })).digest('hex');
           if (body.nearMissId === nearMissId) {
             opened = trial;

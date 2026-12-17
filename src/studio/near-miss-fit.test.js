@@ -63,6 +63,14 @@ test('a one-tick short drawing offers a verified next start, accepted as one und
     assert.deepEqual(readFileSync(file), before, 'one Undo restores the original project bytes');
     assert.equal(redoStudioEdit(directory, 100).ok, true);
     assert.deepEqual(readFileSync(file), after);
+    const reopened = new ProjectSession();
+    assert.equal(reopened.open(directory).ok, true);
+    assert.equal(reopened.project.scenes[1].cueTicks, 1220);
+    const repeated = /** @type {any} */ (await timeStudioToNarration(root, 'project', { scenes }, { nowTicks: 100 }));
+    assert.equal(repeated.ok, true, JSON.stringify(repeated));
+    assert.equal(repeated.nearMissProposal, undefined);
+    assert.deepEqual(readFileSync(file), after, 'repeating Match retains the accepted timing');
+    assert.deepEqual(readStudioHistory(directory, 100), steps, 'repeating Match adds no Undo step');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -145,4 +153,23 @@ test('the request accepts only a reviewed near-miss identifier without cuts', ()
     { scenes, nearMissId: 'invalid' }, { scenes, nearMissId: 42 },
     { scenes, nearMissId: id, cutSceneIds: ['scn_next'], cutProposalId: id },
   ]) assert.equal(parseTimeToNarrationBody(body).ok, false);
+});
+
+test('a manually matching scene start cannot authorize other unsaved timing changes', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-near-unreviewed-'));
+  try {
+    const directory = fixture(root, 401);
+    const session = new ProjectSession();
+    assert.equal(session.open(directory).ok, true);
+    assert.equal(session.setSceneCue('scn_next', 1220).ok, true);
+    for (const scene of scenes) assert.equal(session.setScenePhrase(scene.sceneId, scene.phrase).ok, true);
+    assert.equal(session.save(directory).ok, true);
+    const file = join(directory, 'project.json'), before = readFileSync(file);
+    const history = readStudioHistory(directory, 100);
+    const result = /** @type {any} */ (await timeStudioToNarration(root, 'project', { scenes }, { nowTicks: 100 }));
+    assert.equal(result.ok, false, 'a saved boundary alone does not authorize the remaining edits');
+    assert.ok(result.nearMissProposal);
+    assert.deepEqual(readFileSync(file), before);
+    assert.deepEqual(readStudioHistory(directory, 100), history);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
