@@ -277,13 +277,33 @@ try {
     const layerPicture = await checkPicture('#preview-frame', layerFrame, scene.id);
     const scenePicture = await checkPicture('#selected-scene-picture', sceneFrame, scene.id);
     assert.deepEqual(fingerprint(copy), beforeSelection, 'Selecting a layer or scene must leave project files unchanged');
+    const limits = summary.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first');
+    assert.ok(limits.minimumDrawDurationTicks <= summary.scenes[0].durationTicks);
+    assert.ok(limits.latestStartTicks <= summary.scenes[0].cueTicks + summary.scenes[0].durationTicks);
+    const original = disk();
+    await edit('#selected-layer-cue-scn_001-lyr_first', ((limits.latestStartTicks + 20) / 600).toFixed(2));
+    const suggestion = '#selected-layer-cue-scn_001-lyr_first-suggestion';
+    await until(() => evaluate('!document.querySelector(' + JSON.stringify(suggestion) + ')?.hidden'), 'nearest start offer');
+    assert.deepEqual(disk(), original, 'Refused start must leave the project untouched');
+    if (process.env.EDITOR_TASK_ARTIFACT_DIR) {
+      mkdirSync(process.env.EDITOR_TASK_ARTIFACT_DIR, { recursive: true });
+      const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(process.env.EDITOR_TASK_ARTIFACT_DIR, 'c200-drawing-limit.png'), Buffer.from(shot.data, 'base64'));
+    }
+    await click(suggestion);
+    await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks
+      === limits.latestStartTicks - summary.scenes[0].cueTicks, 'saved nearest start');
+    await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo nearest start');
+    await click('#history-undo');
+    await readWhen((p) => JSON.stringify(p) === JSON.stringify(original), 'restored after nearest start');
     beforeDrawing = disk();
     const before = beforeDrawing.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks;
     const desired = before + 300;
     const absolute = beforeDrawing.scenes[0].cueTicks + desired;
     await edit('#selected-layer-cue-scn_001-lyr_first', (absolute / 600).toFixed(2));
     await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks === desired, 'saved drawing start');
-    return { beforeTicks: before, savedTicks: desired, delayTicks: 300, layerPicture, scenePicture, selectionWrites: 0 };
+    return { beforeTicks: before, savedTicks: desired, delayTicks: 300, layerPicture, scenePicture, selectionWrites: 0, nearestStartVerified: true,
+      minimumTicks: limits.minimumDrawDurationTicks, latestStartTicks: limits.latestStartTicks };
   });
 
   await run(6, 'Undo the drawing change', async () => {

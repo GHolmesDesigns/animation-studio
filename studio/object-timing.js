@@ -48,6 +48,16 @@ export function parseOptionalTime(raw, originalTicks) {
   return parseTime(raw, { originalTicks, length: true, optional: true, positive: true });
 }
 
+/** The panel shows the reveal duration for fade and wipe.
+ * @param {Record<string, any> | undefined} cue @returns {number | null} */
+export function displayedObjectDurationTicks(cue) {
+  if (cue?.reveal === 'fade' || cue?.reveal === 'wipe') {
+    return typeof cue.drawEndTicks === 'number' && typeof cue.cueTicks === 'number'
+      ? cue.drawEndTicks - cue.cueTicks : null;
+  }
+  return typeof cue?.drawDurationTicks === 'number' ? cue.drawDurationTicks : null;
+}
+
 /**
  * Blank clears the anchor. A selected word is its index in narration.words.
  * @param {unknown} raw
@@ -137,8 +147,9 @@ export function objectTimingErrorMessage(body) {
  * @param {string} layerId
  * @param {string} raw
  * @param {import('./scene-timing.js').SceneTimingView | null} view
+ * @param {{ bounded?: boolean }} [options] Use the fixed-scene timeline rules for panel edits.
  */
-export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, layerId, raw, view) {
+export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, layerId, raw, view, options = {}) {
   const scene = view?.scenes.find((row) => row.id === sceneId);
   const object = scene?.objectCues.find((row) => row.layerId === layerId);
   /** @type {Record<string, unknown>} */
@@ -155,6 +166,10 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
     }
     action = 'object-cue';
     body = { sceneId, layerId, cueTicks: parsed.ticks };
+    if (options.bounded && scene && typeof parsed.ticks === 'number') {
+      action = 'timeline-drag';
+      body = { kind: 'layer-start', sceneId, layerId, ticks: scene.cueTicks + parsed.ticks };
+    }
   } else if (field === 'visible') {
     const parsed = parseTime(raw, { originalTicks: object?.visibleFromTicks ?? 0 });
     if (!parsed.ok) return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
@@ -163,16 +178,29 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
     }
     action = 'object-visible-from';
     body = { sceneId, layerId, visibleFromTicks: parsed.ticks };
+    if (options.bounded && scene && typeof parsed.ticks === 'number') {
+      action = 'timeline-drag';
+      body = { kind: 'layer-start', sceneId, layerId, ticks: scene.cueTicks + parsed.ticks };
+    }
   } else if (field === 'duration') {
-    const parsed = parseOptionalTime(raw, object?.drawDurationTicks);
+    const nonPen = options.bounded && (object?.reveal === 'fade' || object?.reveal === 'wipe');
+    const original = options.bounded ? displayedObjectDurationTicks(object) : object?.drawDurationTicks;
+    const parsed = parseOptionalTime(raw, original);
     if (!parsed.ok) {
       return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
     }
-    if (parsed.ticks === object?.drawDurationTicks) {
+    if (nonPen && parsed.ticks === null) {
+      return { ok: /** @type {const} */ (false), posted: false, message: 'Enter a positive reveal time.', view };
+    }
+    if (parsed.ticks === original) {
       return { ok: /** @type {const} */ (true), posted: false, message: '', view };
     }
     action = 'object-duration';
     body = { sceneId, layerId, durationTicks: parsed.ticks };
+    if (options.bounded && scene && (object?.reveal === 'draw' || nonPen) && typeof parsed.ticks === 'number') {
+      action = 'timeline-drag';
+      body = { kind: 'layer-duration', sceneId, layerId, ticks: parsed.ticks };
+    }
   } else {
     const parsed = parseWordIndex(raw);
     if (!parsed.ok) {
@@ -221,6 +249,8 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
       ok: /** @type {const} */ (false),
       posted: true,
       message: objectTimingErrorMessage(payload),
+      suggestedTicks: Number.isSafeInteger(payload?.errors?.[0]?.suggestedTicks)
+        ? /** @type {number} */ (payload.errors[0].suggestedTicks) : undefined,
       view,
     };
   }

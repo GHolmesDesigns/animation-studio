@@ -156,6 +156,23 @@ export function applyTimelineDrag(project, request) {
   const ticks = request.ticks;
   if (!Number.isSafeInteger(ticks) || ticks < target.min || (target.max !== null && ticks > target.max)
     || ticks % TICKS_PER_FRAME !== 0) {
+    if ((request.kind === 'layer-start' || request.kind === 'layer-duration') && Number.isSafeInteger(ticks)
+      && ticks % TICKS_PER_FRAME === 0) {
+      const nearest = Math.max(target.min, Math.min(target.max ?? ticks, ticks));
+      const duration = request.kind === 'layer-duration';
+      const mode = project.scenes.find((entry) => entry.scene.id === request.sceneId)
+        ?.objectCues.find((cue) => cue.layerId === request.layerId)?.reveal?.mode;
+      const timingName = mode === 'fade' || mode === 'wipe' ? 'Reveal time' : 'Drawing time';
+      const message = duration
+        ? (ticks < target.min ? `${timingName} for ${target.minName} must be at least ${target.min} ticks.`
+          : `${timingName} for ${target.minName} must be at most ${target.max} ticks.`)
+        : ticks < target.min ? `The layer cannot start before tick ${target.min}.`
+          : `The latest start for ${target.maxName} is tick ${target.max}.`;
+      return { ok: /** @type {const} */ (false), errors: [{
+        code: 'timeline.limit', path: '/timeline', message,
+        suggestedTicks: nearest,
+      }] };
+    }
     return refused('The change would cut off a scene or layer. Its timing was left unchanged.');
   }
   if (ticks === target.value) return { ok: /** @type {const} */ (true), project };

@@ -97,7 +97,7 @@ import {
 import { applyFrameAspect } from './frame-size.js';
 import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
 import { hidePreviewPicture, previewClockMaximum, updatePreviewPictureStatus } from './preview-picture.js';
-import { formatExportProgress, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
+import { formatExportProgress, formatLength, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
   renderOutputMatrix,
@@ -1424,7 +1424,7 @@ async function saveSelectedItem(edit, id, generation) {
   const scene = view.scenes.find((row) => row.id === edit.sceneId);
   if (!scene) return { ok: false, message: 'This scene no longer exists.' };
   stopPlayback();
-  /** @type {{ ok: boolean, posted?: boolean, message?: string, view?: import('./scene-timing.js').SceneTimingView | null }} */
+  /** @type {{ ok: boolean, posted?: boolean, message?: string, suggestedTicks?: number, view?: import('./scene-timing.js').SceneTimingView | null }} */
   let result;
   if (edit.field === 'scene-cue' || edit.field === 'scene-hold') {
     result = await saveSceneTiming(projectFetch, id, edit.field === 'scene-cue' ? 'cue' : 'hold', edit.sceneId, edit.raw, view);
@@ -1447,15 +1447,20 @@ async function saveSelectedItem(edit, id, generation) {
     let raw = edit.raw;
     if (edit.field === 'layer-cue') {
       const converted = layerCueToSceneTime(raw, scene.cueTicks, panelLayerStart(scene, edit.layerId));
-      if (!converted.ok) return { ok: false, message: converted.message };
+      if (!converted.ok) return { ok: false, message: converted.message, suggestedValue: formatMoment(scene.cueTicks) };
       raw = converted.raw;
     }
     const field = edit.field === 'layer-cue' ? (isPathlessDrawLayer(scene, edit.layerId) ? 'visible' : 'cue')
       : edit.field === 'layer-duration' ? 'duration' : 'anchor';
-    result = await saveObjectTiming(projectFetch, id, field, edit.sceneId, edit.layerId, raw, view);
+    result = await saveObjectTiming(projectFetch, id, field, edit.sceneId, edit.layerId, raw, view, { bounded: true });
   }
   if (id !== currentProjectId || generation !== timingGeneration) return { ok: false, message: 'The project is no longer open.' };
-  if (!result.ok) return { ok: false, message: result.message ?? 'The change could not be saved.' };
+  if (!result.ok) {
+    const suggestedValue = typeof result.suggestedTicks === 'number'
+      ? (edit.field === 'layer-cue' ? formatMoment(result.suggestedTicks) : formatLength(result.suggestedTicks))
+      : undefined;
+    return { ok: false, message: result.message ?? 'The change could not be saved.', suggestedValue };
+  }
   if (result.posted && result.view) {
     currentProjectSummary = result.view;
     applyTimingView(result.view, { preservePanel: true });

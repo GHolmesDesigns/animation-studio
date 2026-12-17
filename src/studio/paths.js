@@ -3,7 +3,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
 /**
- * @typedef {{ code: string, path: string, message: string }} StudioError
+ * @typedef {{ code: string, path: string, message: string, suggestedTicks?: number }} StudioError
  */
 
 /** Folder names that may appear as project or proposal ids in the URL. */
