@@ -39,6 +39,15 @@ import { loadPenAsset } from '../scene/pen.js';
 import { writeSyntheticHand } from '../scene/testing/hand-fixture.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** @param {any} project @param {string} sceneId @param {string} layerId */
+function expectedDrawingLimits(project, sceneId, layerId) {
+  const targets = project.timelineDrag.filter((target) => target.sceneId === sceneId && target.layerId === layerId);
+  const start = targets.find((target) => target.kind === 'layer-start');
+  const duration = targets.find((target) => target.kind === 'layer-duration');
+  return { earliestStartTicks: start?.min ?? null, latestStartTicks: start?.max ?? null,
+    minimumDrawDurationTicks: duration?.min ?? null, maximumDrawDurationTicks: duration?.max ?? null };
+}
 const LOGO = join(ROOT, 'studio', 'logo.svg');
 const CSS = join(ROOT, 'studio', 'studio.css');
 const SUPPLIED_LOGO = join(
@@ -1182,7 +1191,7 @@ test('studio timing edits persist across reopen and show on the project summary'
         name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: null,
-        normalDrawDurationTicks: 200,
+        ...expectedDrawingLimits(before.body.project, 'scn_a', 'lyr_mark'),
         visibleFromTicks: null,
         drawEndTicks: 200,
         reveal: 'draw',
@@ -1232,7 +1241,7 @@ test('studio timing edits persist across reopen and show on the project summary'
         name: 'Mark',
         cueTicks: sceneA.objectCues[0].cueTicks,
         drawDurationTicks: 7,
-        normalDrawDurationTicks: 200,
+        ...expectedDrawingLimits(anchor.body.project, 'scn_a', 'lyr_mark'),
         visibleFromTicks: null,
         drawEndTicks: 7,
         reveal: 'draw',
@@ -1799,7 +1808,7 @@ test('the project page mounts the selected panel and refreshes preview only afte
   assert.doesNotMatch(html, /id="object-timing"/);
   assert.match(js, /from '\.\/object-timing\.js'/);
   assert.match(js, /saveObjectTiming\(/);
-  assert.match(js, /if \(!result\.ok\) return \{ ok: false, message: result\.message/);
+  assert.match(js, /if \(!result\.ok\) \{[\s\S]*?suggestedValue[\s\S]*?return \{ ok: false, message: result\.message/);
   assert.match(js, /if \(result\.posted && result\.view\) \{[\s\S]*?applyTimingView\(result\.view, \{ preservePanel: true \}\)/);
   assert.match(js, /function applyTimingView\([\s\S]*?frameQueue\.invalidate\(\)[\s\S]*?return showFrame\(currentFrame\)/);
 });

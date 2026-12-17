@@ -249,3 +249,24 @@ test('a completed drag cannot replace a later scene or field selection', () => {
   assert.equal(shouldSelectDraggedScene(4, 4), true);
   assert.equal(shouldSelectDraggedScene(4, 5), false);
 });
+
+test('a refused drawing time offers its nearest value and saves only when clicked', async () => {
+  const { doc, panel, view, field, saves } = mount(async (edit) => edit.raw === '0.03 s'
+    ? { ok: false, message: 'Drawing time must be at least 0.07 s.', suggestedValue: '0.07 s' }
+    : { ok: true, value: edit.raw });
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const input = field('layer-duration:scn_1:lyr_a');
+  input.value = '0.03 s'; input.fire('input'); input.fire('blur');
+  await settle();
+  const button = doc.getElementById(input.id + '-suggestion');
+  assert.equal(button.hidden, false);
+  assert.equal(button.textContent, 'Use 0.07 s');
+  assert.equal(input.getAttribute('aria-invalid'), 'true');
+  assert.equal(saves.length, 1);
+  button.fire('click');
+  await settle();
+  assert.equal(saves.length, 2);
+  assert.equal(saves[1].raw, '0.07 s');
+  assert.equal(input.value, '0.07 s');
+  assert.equal(button.hidden, true);
+});

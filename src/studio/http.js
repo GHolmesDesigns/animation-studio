@@ -827,7 +827,13 @@ export function createStudioServer(options = {}) {
           : 'Change timing for ' + namedScene(named.ok ? named.summary : null, parsed.request.sceneId);
         const result = applyStudioProjectEdit(config.projectsDir, decoded.value,
           (session) => session.applyTimelineDrag(parsed.request), { label, nowTicks: now });
-        if (!result.ok) { sendErrors(res, 400, result.errors); return; }
+        if (!result.ok) {
+          const scenes = named.ok ? named.summary.scenes : [];
+          sendErrors(res, 400, result.errors.map((error) => ({
+            ...error, message: studioTimeMessage(error, scenes, parsed.request.sceneId),
+          })));
+          return;
+        }
         sendJson(res, 200, { ok: true, project: result.summary }); return;
       }
 

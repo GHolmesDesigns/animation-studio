@@ -1,0 +1,71 @@
+// @ts-check
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { denseScene } from '../project/testing/dense-scenes.js';
+import { ProjectSession } from '../project/session.js';
+import { createStudioServer } from './http.js';
+import { clearStudioProjectCache } from './projects.js';
+
+test('shown drawing limits match saved boundaries and refusals leave history untouched', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'drawing-limits-'));
+  const projects = join(root, 'projects');
+  const directory = join(projects, 'cut');
+  let studio;
+  try {
+    const scene = denseScene(root, [{ id: 'lyr_line', name: 'Line', lengths: Array(25).fill(100) }], 'scn_a');
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_limits', 'Limits', [{ scene, holdTicks: 600 }]).ok, true);
+    assert.equal(session.save(directory).ok, true);
+    studio = createStudioServer({ host: '127.0.0.1', port: 0, projectsDir: projects,
+      handPath: null, handDir: join(root, 'no-hand') });
+    const { port } = await studio.listen({ port: 0 });
+    const base = 'http://127.0.0.1:' + port + '/api/projects/cut';
+    /** @param {string} path @param {unknown} body */
+    async function post(path, body) {
+      const response = await fetch(base + path, { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() };
+    }
+    const read = () => readFileSync(join(directory, 'project.json'));
+    const summary = await (await fetch(base)).json();
+    const limits = summary.project.scenes[0].objectCues[0];
+    assert.ok(limits.minimumDrawDurationTicks >= 40);
+    assert.ok(limits.minimumDrawDurationTicks <= summary.project.scenes[0].durationTicks);
+    const body = { sceneId: 'scn_a', layerId: 'lyr_line' };
+    const initial = read();
+    const short = await post('/timing/timeline-drag', { ...body, kind: 'layer-duration', ticks: limits.minimumDrawDurationTicks - 20 });
+    assert.equal(short.status, 400);
+    assert.equal(short.body.errors[0].suggestedTicks, limits.minimumDrawDurationTicks);
+    assert.match(short.body.errors[0].message, /at least/);
+    assert.deepEqual(read(), initial);
+    const history = async () => (await (await fetch(base + '/history')).json()).undoCount;
+    assert.equal(await history(), 0);
+    const saved = await post('/timing/timeline-drag', { ...body, kind: 'layer-duration', ticks: limits.minimumDrawDurationTicks });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(JSON.parse(read()).scenes[0].objectCues[0].drawDurationTicks, limits.minimumDrawDurationTicks);
+    assert.equal(await history(), 1);
+    const beforeStart = read();
+    const latest = saved.body.project.scenes[0].objectCues[0].latestStartTicks;
+    const start = await post('/timing/timeline-drag', { ...body, kind: 'layer-start', ticks: latest });
+    assert.equal(start.status, 200, JSON.stringify(start.body));
+    assert.equal(JSON.parse(read()).scenes[0].objectCues[0].cueTicks, latest);
+    assert.equal(await history(), 2);
+    const atLimit = read();
+    const late = await post('/timing/timeline-drag', { ...body, kind: 'layer-start', ticks: latest + 20 });
+    assert.equal(late.status, 400);
+    assert.equal(late.body.errors[0].suggestedTicks, latest);
+    assert.match(late.body.errors[0].message, /latest start/);
+    assert.deepEqual(read(), atLimit);
+    assert.equal(await history(), 2);
+    assert.equal((await post('/history/undo', {})).status, 200);
+    assert.deepEqual(read(), beforeStart);
+    assert.equal(await history(), 1);
+  } finally {
+    if (studio) await studio.close();
+    clearStudioProjectCache();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

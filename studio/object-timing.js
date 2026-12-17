@@ -137,8 +137,9 @@ export function objectTimingErrorMessage(body) {
  * @param {string} layerId
  * @param {string} raw
  * @param {import('./scene-timing.js').SceneTimingView | null} view
+ * @param {{ bounded?: boolean }} [options] Use the fixed-scene timeline rules for panel edits.
  */
-export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, layerId, raw, view) {
+export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, layerId, raw, view, options = {}) {
   const scene = view?.scenes.find((row) => row.id === sceneId);
   const object = scene?.objectCues.find((row) => row.layerId === layerId);
   /** @type {Record<string, unknown>} */
@@ -155,6 +156,10 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
     }
     action = 'object-cue';
     body = { sceneId, layerId, cueTicks: parsed.ticks };
+    if (options.bounded && scene && typeof parsed.ticks === 'number') {
+      action = 'timeline-drag';
+      body = { kind: 'layer-start', sceneId, layerId, ticks: scene.cueTicks + parsed.ticks };
+    }
   } else if (field === 'visible') {
     const parsed = parseTime(raw, { originalTicks: object?.visibleFromTicks ?? 0 });
     if (!parsed.ok) return { ok: /** @type {const} */ (false), posted: false, message: parsed.message, view };
@@ -163,6 +168,10 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
     }
     action = 'object-visible-from';
     body = { sceneId, layerId, visibleFromTicks: parsed.ticks };
+    if (options.bounded && scene && typeof parsed.ticks === 'number') {
+      action = 'timeline-drag';
+      body = { kind: 'layer-start', sceneId, layerId, ticks: scene.cueTicks + parsed.ticks };
+    }
   } else if (field === 'duration') {
     const parsed = parseOptionalTime(raw, object?.drawDurationTicks);
     if (!parsed.ok) {
@@ -173,6 +182,10 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
     }
     action = 'object-duration';
     body = { sceneId, layerId, durationTicks: parsed.ticks };
+    if (options.bounded && scene && object?.reveal === 'draw' && typeof parsed.ticks === 'number') {
+      action = 'timeline-drag';
+      body = { kind: 'layer-duration', sceneId, layerId, ticks: parsed.ticks };
+    }
   } else {
     const parsed = parseWordIndex(raw);
     if (!parsed.ok) {
@@ -221,6 +234,8 @@ export async function saveObjectTiming(fetchImpl, projectId, field, sceneId, lay
       ok: /** @type {const} */ (false),
       posted: true,
       message: objectTimingErrorMessage(payload),
+      suggestedTicks: Number.isSafeInteger(payload?.errors?.[0]?.suggestedTicks)
+        ? /** @type {number} */ (payload.errors[0].suggestedTicks) : undefined,
       view,
     };
   }

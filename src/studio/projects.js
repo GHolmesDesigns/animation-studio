@@ -16,7 +16,7 @@ import {
 import {
   PROJECT_FILE, ProjectSession, RENDERS_DIR, SNAPSHOT_FILE, summarizeProject, videoDurationTicks,
 } from '../project/index.js';
-import { resolveTimeline, ticksToFrame } from '../scene/timeline.js';
+import { ticksToFrame } from '../scene/timeline.js';
 import { commitStudioHistory, pruneStudioHistory, snapshotStudioTree } from './history.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { mixPlan } from '../scene/mix-plan.js';
@@ -71,6 +71,7 @@ function narrationWords(project) {
 export function studioProjectSummary(project, folderId) {
   const summary = summarizeProject(project);
   const durationTicks = videoDurationTicks(project);
+  const dragTargets = timelineDragTargets(project);
   return {
     folderId,
     id: summary.id,
@@ -95,7 +96,7 @@ export function studioProjectSummary(project, folderId) {
     mixPlan: mixPlan({ narration: project.narration, music: project.music }),
     narrationOverrun: summary.narrationOverrun,
     sceneSequenceIssue: sceneSequenceIssue(project),
-    timelineDrag: timelineDragTargets(project),
+    timelineDrag: dragTargets,
     freeze: project.directory === null ? null : readFreezeState(project.directory),
     scenes: summary.scenes.map((scene) => {
       const entry = project.scenes.find((item) => item.scene.id === scene.id);
@@ -106,14 +107,6 @@ export function studioProjectSummary(project, folderId) {
       const pathLayers = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
       const layersWithPaths = new Set(pathLayers.values());
       const drawEnds = new Map();
-      const normalSpans = new Map();
-      if (entry && scene.objectCues.length > 0) {
-        for (const stroke of resolveTimeline(entry.scene).strokes) {
-          const span = normalSpans.get(stroke.layerId);
-          if (span) span.end = stroke.endTicks;
-          else normalSpans.set(stroke.layerId, { start: stroke.startTicks, end: stroke.endTicks });
-        }
-      }
       for (const stroke of entry?.timing.strokes ?? []) {
         const layer = pathLayers.get(stroke.pathId);
         if (layer !== undefined) drawEnds.set(layer, Math.max(drawEnds.get(layer) ?? 0, stroke.endTicks));
@@ -176,8 +169,18 @@ export function studioProjectSummary(project, folderId) {
           name: layerNames.get(cue.layerId) || cue.layerId,
           cueTicks: cue.cueTicks,
           drawDurationTicks: cue.drawDurationTicks ?? null,
-          normalDrawDurationTicks: normalSpans.has(cue.layerId)
-            ? normalSpans.get(cue.layerId).end - normalSpans.get(cue.layerId).start : null,
+          ...(() => {
+            const start = dragTargets.find((target) => target.kind === 'layer-start'
+              && target.sceneId === scene.id && target.layerId === cue.layerId);
+            const duration = dragTargets.find((target) => target.kind === 'layer-duration'
+              && target.sceneId === scene.id && target.layerId === cue.layerId);
+            return {
+              earliestStartTicks: start?.min ?? null,
+              latestStartTicks: start?.max ?? null,
+              minimumDrawDurationTicks: duration?.min ?? null,
+              maximumDrawDurationTicks: duration?.max ?? null,
+            };
+          })(),
           visibleFromTicks: cue.visibleFromTicks ?? null,
           drawEndTicks: cue.reveal?.mode === 'pop' ? cue.cueTicks : cue.reveal && cue.reveal.mode !== 'draw'
             ? cue.cueTicks + cue.reveal.durationTicks
@@ -294,7 +297,7 @@ function projectCacheKey(projectsDir, projectId) {
 }
 
 /**
- * @param {ReadonlyArray<{ code: string, path: string, message: string }>} errors
+ * @param {ReadonlyArray<{ code: string, path: string, message: string, suggestedTicks?: number }>} errors
  * @returns {StudioError[]}
  */
 function asStudioErrors(errors) {
@@ -302,6 +305,7 @@ function asStudioErrors(errors) {
     code: error.code,
     path: error.path,
     message: error.message,
+    ...(Number.isSafeInteger(error.suggestedTicks) ? { suggestedTicks: error.suggestedTicks } : {}),
   }));
 }
 

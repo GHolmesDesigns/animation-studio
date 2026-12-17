@@ -2257,6 +2257,10 @@ textarea:focus-visible {
   padding: var(--space-2) var(--space-3);
 }
 .selected-item-field p { margin: 0; }
+.selected-item-inputs { display: flex; align-items: stretch; gap: var(--space-1); }
+.selected-item-inputs > input, .selected-item-inputs > select { flex: 1 1 0; }
+.selected-item-inputs > .selected-item-suggestion { flex: 0 0 auto; }
+.selected-item-suggestion[hidden] { display: none; }
 .selected-item-error:empty { margin: 0; }
 .selected-item-field [aria-invalid="true"] { border-color: var(--ink); border-width: 2px; }
 

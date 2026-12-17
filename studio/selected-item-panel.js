@@ -7,7 +7,7 @@ export const MAX_SCENE_PHRASE_LENGTH = 200;
 /** @typedef {'scene-cue' | 'scene-hold' | 'phrase' | 'layer-cue' | 'layer-duration' | 'layer-anchor'} PanelField */
 /** @typedef {{ field: PanelField, sceneId: string, layerId?: string, raw: string }} PanelEdit */
 /** @typedef {{ sceneId: string | null, layerId: string | null }} PanelSelection */
-/** @typedef {{ ok: boolean, value?: string, message?: string }} PanelResult */
+/** @typedef {{ ok: boolean, value?: string, message?: string, suggestedValue?: string }} PanelResult */
 /** @typedef {{ onSelectScene: (id: string) => void, onSelectLayer: (id: string) => void, onSave: (edit: PanelEdit) => Promise<PanelResult>, onPhraseChange?: () => void }} PanelHandlers */
 
 /** @param {PanelEdit} edit */
@@ -70,7 +70,7 @@ export function panelLayers(scene) {
  * @param {Document} doc @param {HTMLElement} root @param {PanelHandlers} handlers
  */
 export function createSelectedItemPanel(doc, root, handlers) {
-  /** @type {Map<string, { edit: PanelEdit, saved: string, value: string, error: string, pending: string | null }>} */
+  /** @type {Map<string, { edit: PanelEdit, saved: string, value: string, error: string, pending: string | null, suggestion?: string }>} */
   const drafts = new Map();
   /** @type {PanelSelection} */
   let selected = { sceneId: null, layerId: null };
@@ -81,7 +81,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
   function liveField(key) {
     return [...root.querySelectorAll('input, select')].find((node) => node.getAttribute('data-panel-key') === key);
   }
-  /** @param {string} key @param {{ error: string }} draft */
+  /** @param {string} key @param {{ error: string, suggestion?: string }} draft */
   function showError(key, draft) {
     const input = liveField(key);
     if (!input) return;
@@ -89,15 +89,22 @@ export function createSelectedItemPanel(doc, root, handlers) {
     if (error) error.textContent = draft.error;
     if (draft.error) input.setAttribute('aria-invalid', 'true');
     else input.removeAttribute('aria-invalid');
+    const button = doc.getElementById(input.id + '-suggestion');
+    if (button) {
+      button.hidden = !draft.suggestion;
+      button.textContent = draft.suggestion ? 'Use ' + draft.suggestion : '';
+    }
   }
 
-  /** @param {PanelEdit} edit @param {{ saved: string, value: string, error: string, pending: string | null }} draft */
+  /** @param {PanelEdit} edit @param {{ saved: string, value: string, error: string, pending: string | null, suggestion?: string }} draft */
   async function submit(edit, draft) {
     const key = panelFieldKey(edit);
     const raw = draft.value;
     if (raw === draft.saved || raw === draft.pending) return { ok: true, value: draft.saved };
+    if (draft.error) return { ok: false, message: draft.error };
     draft.pending = raw;
     draft.error = '';
+    draft.suggestion = undefined;
     showError(key, draft);
     let result;
     try {
@@ -118,6 +125,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
     } else if (draft.pending === raw) {
       draft.pending = null;
       draft.error = result.message ?? 'The change could not be saved.';
+      draft.suggestion = result.suggestedValue;
     }
     showError(key, draft);
     return result;
@@ -169,7 +177,24 @@ export function createSelectedItemPanel(doc, root, handlers) {
     error.textContent = state.error;
     if (state.error) input.setAttribute('aria-invalid', 'true');
     const description = [error.id];
-    wrap.append(label, input);
+    const controls = doc.createElement('div');
+    controls.className = 'selected-item-inputs';
+    wrap.append(label, controls);
+    const suggestion = doc.createElement('button');
+    suggestion.type = 'button';
+    suggestion.id = id + '-suggestion';
+    suggestion.className = 'control selected-item-suggestion';
+    suggestion.hidden = !state.suggestion;
+    suggestion.textContent = state.suggestion ? 'Use ' + state.suggestion : '';
+    suggestion.addEventListener('click', () => {
+      if (!state.suggestion) return;
+      state.value = state.suggestion;
+      state.error = '';
+      state.suggestion = undefined;
+      input.value = state.value;
+      void submit(edit, state);
+    });
+    controls.append(input, suggestion);
     if (spec.hint) {
       const hint = doc.createElement('p');
       hint.id = id + '-hint';
@@ -185,7 +210,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
     input.addEventListener('input', () => {
       state.value = input.value;
       if (edit.field === 'phrase') handlers.onPhraseChange?.();
-      if (state.error) { state.error = ''; showError(key, state); }
+      if (state.error) { state.error = ''; state.suggestion = undefined; showError(key, state); }
     });
     input.addEventListener('change', () => {
       state.value = input.value;
@@ -269,13 +294,15 @@ export function createSelectedItemPanel(doc, root, handlers) {
       name.textContent = layer.name;
       fields.append(name);
       const cue = scene.objectCues.find((row) => row.layerId === layer.id);
-      const normal = typeof cue?.normalDrawDurationTicks === 'number' ? cue.normalDrawDurationTicks : 0;
       const edit = (/** @type {PanelField} */ field) => ({ field, sceneId: scene.id, layerId: layer.id, raw: '' });
-      field(fields, 'Starts at', edit('layer-cue'));
+      field(fields, 'Starts at', edit('layer-cue'), {
+        hint: typeof cue?.latestStartTicks === 'number' ? 'Latest start: ' + formatMoment(cue.latestStartTicks) + '.' : undefined,
+      });
       field(fields, 'Drawing time', edit('layer-duration'), {
         readOnly: isPathlessDrawLayer(scene, layer.id),
-        hint: isPathlessDrawLayer(scene, layer.id) ? 'This layer has no drawing strokes.' : normal > 0 ? 'Normal pen speed takes ' + formatLength(normal) + '.' : 'Leave blank for normal pen speed.',
-        placeholder: isPathlessDrawLayer(scene, layer.id) ? '' : normal > 0 ? formatLength(normal) : 'Normal pen speed',
+        hint: isPathlessDrawLayer(scene, layer.id) ? 'This layer has no drawing strokes.'
+          : typeof cue?.minimumDrawDurationTicks === 'number'
+            ? 'Shortest drawing time: ' + formatLength(cue.minimumDrawDurationTicks) + '.' : undefined,
       });
       const words = narrationWordRows(view);
       const linked = words.find((word) => word.index === cue?.anchor?.wordIndex);
@@ -351,6 +378,13 @@ export function createSelectedItemPanel(doc, root, handlers) {
     for (const layer of scene.layers) {
       const button = doc.getElementById('selected-layer-' + layer.id);
       if (button) button.textContent = layer.name + ' · ' + formatMoment(scene.cueTicks + panelLayerStart(scene, layer.id));
+    }
+    const cue = scene.objectCues.find((row) => row.layerId === selected.layerId);
+    const startHint = doc.getElementById('selected-layer-cue-' + scene.id + '-' + selected.layerId + '-hint');
+    const durationHint = doc.getElementById('selected-layer-duration-' + scene.id + '-' + selected.layerId + '-hint');
+    if (startHint && typeof cue?.latestStartTicks === 'number') startHint.textContent = 'Latest start: ' + formatMoment(cue.latestStartTicks) + '.';
+    if (durationHint && typeof cue?.minimumDrawDurationTicks === 'number') {
+      durationHint.textContent = 'Shortest drawing time: ' + formatLength(cue.minimumDrawDurationTicks) + '.';
     }
   }
   return { render, reset, refresh, phrases, pick };
