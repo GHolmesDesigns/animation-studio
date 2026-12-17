@@ -67,6 +67,40 @@ function mount(view, selection = 'scn_1') {
   return { doc, root, seeks, scenes };
 }
 
+test('only a picked word that no longer matches the layer start warns', () => {
+  const view = project(6, 1);
+  const scene = view.scenes[0];
+  view.narration = { words: [{ index: 0, text: 'First', startTicks: scene.cueTicks }] };
+  const cue = scene.objectCues[0];
+  cue.anchor = { wordIndex: 0 };
+  assert.equal(buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning, null);
+  cue.anchorPicked = true;
+  assert.match(buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning, /no longer starts on “First”/);
+  cue.cueTicks = 0;
+  assert.equal(buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning, null);
+});
+
+test('the warning offers a named keyboard button and announces a refused restore', async () => {
+  const view = project(6, 1);
+  const scene = view.scenes[0];
+  view.narration = { words: [{ index: 0, text: 'First', startTicks: 0 }] };
+  Object.assign(scene.objectCues[0], { anchor: { wordIndex: 0 }, anchorPicked: true });
+  const { doc, root } = fakeDocument();
+  const calls = [];
+  renderTimeline(doc, root, view, scene.id, 0, {
+    onSeek() {}, onSelectScene() {},
+    async onRestoreWord(...args) { calls.push(args); return { ok: false, message: 'The layer cannot move there.' }; },
+  });
+  const button = walk(root).find((el) => el.className === 'control timeline-word-restore');
+  assert.equal(button.tag, 'button');
+  assert.equal(button.getAttribute('aria-label'), 'Put Outline back on its word');
+  button.fire('click');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, [[scene.id, 'lyr_a', 0]]);
+  const alert = walk(root).find((el) => el.getAttribute('role') === 'alert');
+  assert.equal(alert.textContent, 'The layer cannot move there.');
+});
+
 test('the playhead can show a completed boundary and returns to the normal frame range', () => {
   const view = project(6, 1);
   const { doc } = mount(view);

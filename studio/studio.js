@@ -1415,6 +1415,9 @@ function renderTimelinePanel(view) {
       chooseAnimateLayer(layerId);
       document.getElementById('timeline-layer-' + layerId)?.focus({ preventScroll: true });
     },
+    onRestoreWord: (sceneId, layerId, ticks) => queueSelectedItemSave({
+      field: 'layer-cue', sceneId, layerId, raw: formatMoment(ticks),
+    }),
   });
 }
 
