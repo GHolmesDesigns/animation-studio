@@ -1,5 +1,8 @@
 // @ts-check
 // Atomic timing edits for the timeline. The stored project format is unchanged.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { TICKS_PER_FRAME } from '../scene/timeline.js';
 import { minimumLayerDrawTicks, setObjectCue, setObjectDrawDuration, setObjectReveal, setObjectVisibleFrom } from './cues.js';
 import { withTimelineReveals } from './reveal.js';
@@ -47,10 +50,47 @@ function withDuration(scene, durationTicks) {
 
 /** @type {WeakMap<object, Map<string, number>>} */
 const minimums = new WeakMap();
+// Saves reopen scenes, so object identity alone loses the expensive raster
+// analysis on every timing request. Keep only the resulting numbers, bounded
+// by the number of distinct scene contents.
+/** @type {Map<string, Map<string, number>>} */
+const minimumsByContent = new Map();
+const MINIMUMS_CACHE_LIMIT = 128;
+
+/** @param {ProjectScene['scene']} scene */
+function minimumsKey(scene) {
+  try {
+    const hash = createHash('sha256');
+    // In-memory scene edits can precede a handoff write. Include the actual
+    // geometry and transforms as well as the layer files used for analysis.
+    hash.update(JSON.stringify([scene.canvas, scene.layers, scene.paths, scene.drawOrder]));
+    for (const layer of scene.layers) {
+      hash.update(createHash('sha256').update(readFileSync(join(scene.source.directory, ...layer.file.split('/')))).digest());
+    }
+    return hash.digest('hex');
+  } catch {
+    // Preserve the existing fallback for missing or unreadable rasters.
+    return null;
+  }
+}
+
 /** @param {ProjectScene} scene */
 function layerMinimums(scene) {
   let found = minimums.get(scene.scene);
-  if (!found) { found = minimumLayerDrawTicks(scene.scene); minimums.set(scene.scene, found); }
+  if (found) return found;
+  const key = minimumsKey(scene.scene);
+  if (key !== null) found = minimumsByContent.get(key);
+  if (!found) {
+    found = minimumLayerDrawTicks(scene.scene);
+    if (key !== null) {
+      if (minimumsByContent.size >= MINIMUMS_CACHE_LIMIT) {
+        const oldest = minimumsByContent.keys().next().value;
+        if (oldest !== undefined) minimumsByContent.delete(oldest);
+      }
+      minimumsByContent.set(key, found);
+    }
+  }
+  minimums.set(scene.scene, found);
   return found;
 }
 
