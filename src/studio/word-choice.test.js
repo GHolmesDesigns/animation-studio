@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPhrase, phraseTokens, spokenWords } from '../production/phrase.js';
-import { sceneWordChoice } from './word-choice.js';
+import { sceneWordBounds, sceneWordChoice } from './word-choice.js';
 
 function project(text, phrases = [null, null, null]) {
   const words = text.split(' ').map((word, i) => ({ text: word, startTicks: i * 60, endTicks: i * 60 + 40 }));
@@ -59,4 +59,18 @@ test('picked phrases agree with the timing matcher across repeated and punctuate
       assert.equal(actual.ok ? actual.phrase : null, expected, 'Occurrence ' + spoken[at].index + ' in ' + line);
     }
   }
+});
+
+test('scene boundaries follow the matcher through markers and repeated words without changing the project', () => {
+  const p = project('Open the blue door now [MUSIC] Open the green window today Finish with a smile',
+    ['Open the blue door', 'Open the green window', null]);
+  const before = structuredClone(p);
+  assert.deepEqual(sceneWordBounds(p, 'scn_0'), { ok: true, afterIndex: -1, previousName: null });
+  assert.deepEqual(sceneWordBounds(p, 'scn_1'), { ok: true, afterIndex: 0, previousName: 'Scene 1' });
+  assert.deepEqual(sceneWordBounds(p, 'scn_2'), { ok: true, afterIndex: 6, previousName: 'Scene 2' });
+  assert.match(sceneWordChoice(p, 'scn_2', 6).message, /previous scene/);
+  assert.deepEqual(p, before, 'Reading bounds must leave all saved fields unchanged');
+  p.scenes[0].phrase = null;
+  assert.match(sceneWordBounds(p, 'scn_1').message, /Scene 1 first/);
+  assert.match(sceneWordBounds(p, 'missing').message, /no longer exists/);
 });

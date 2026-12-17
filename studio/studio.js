@@ -266,6 +266,7 @@ const wordPickerRoot = document.getElementById('word-picker');
 const wordPicker = wordPickerRoot ? createWordPicker(document, wordPickerRoot, {
   onSeek(frame) { stopPlayback(); void showFrame(frame); },
   resolve: resolveSceneWord,
+  bounds: getSceneWordBounds,
   onChoose: choosePickedWord,
   onClosing: chooseWordlessClosing,
 }) : null;
@@ -734,6 +735,18 @@ function renderWordPicker(view) {
   wordPicker?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
 }
 
+/** Read-only bounds use the same saved opening words as the matcher. */
+async function getSceneWordBounds(sceneId) {
+  const projectId = currentProjectId, generation = timingGeneration;
+  await panelSaveQueue.settled();
+  if (!projectId || projectId !== currentProjectId || generation !== timingGeneration)
+    return { ok: false, message: 'The project is no longer open.' };
+  const query = new URLSearchParams({ sceneId });
+  const response = await projectFetch('/api/projects/' + encodeURIComponent(projectId) + '/word-choice?' + query);
+  const body = await response.json();
+  return response.ok ? body : { ok: false, message: body.errors?.[0]?.message ?? 'Available words could not be checked.' };
+}
+
 /** Read-only validation uses the saved preceding phrases after pending edits. */
 async function resolveSceneWord(sceneId, index) {
   const projectId = currentProjectId, generation = timingGeneration;
@@ -1187,6 +1200,7 @@ function chooseAnimateScene(sceneId) {
   selectedAnimateLayerId = null;
   setTimelineStatus('');
   renderSelectedPanel(currentTimingView);
+  wordPicker?.revealScene();
   renderTimelinePanel(currentTimingView);
   stopPlayback();
   const frame = cuePreviewFrame(scene.cueFrames);
