@@ -12,7 +12,8 @@ import { timeStudioToNarration } from './time-to-narration.js';
 import { undoStudioEdit } from './history.js';
 import { composeExportFrame, rawFrameSha256 } from '../project/export-compose.js';
 import { loadRenderSnapshot } from '../project/snapshot.js';
-import { renderStudioPreviewFrame } from './preview.js';
+import { encodeStudioPreviewFrame, renderStudioPreviewFrame } from './preview.js';
+import { PreviewPreparationCache } from './preview-preparation.js';
 import { validateProjectDocument } from '../project/project-schema.js';
 import { encodePng } from '../scene/testing/png-encode.js';
 import { applyTimeToNarration } from '../production/time-to-narration.js';
@@ -299,4 +300,52 @@ test('saved cuts and wipes use the same pixels in project preview and frozen exp
     }
     assert.notEqual(hashes[0], hashes[1], 'A cut must skip the wipe at the same frame');
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cached wipe pictures depend on the outgoing scene only during the transition', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-wipe-cache-'));
+  const cache = new PreviewPreparationCache();
+  try {
+    const a = objectsScene(join(root, 'a'), [{ id: 'lyr_a', name: 'A', ticks: 200 }], { sceneId: 'scn_a', name: 'A' });
+    const b = objectsScene(join(root, 'b'), [{ id: 'lyr_b', name: 'B', ticks: 300 }], { sceneId: 'scn_b', name: 'B' });
+    for (const [scene, color] of /** @type {const} */ ([[a, [180, 20, 20, 255]], [b, [20, 20, 180, 255]]])) {
+      const { width, height } = scene.canvas;
+      const pixels = new Uint8Array(width * height * 4);
+      for (let i = 0; i < pixels.length; i += 4) pixels.set(color, i);
+      writeFileSync(join(scene.source.directory, scene.layers[0].file), encodePng(pixels, width, height));
+    }
+    const session = new ProjectSession();
+    assert.equal(session.create('prj_cache', 'Cache', [{ scene: a, approval: approve(a) }, { scene: b, approval: approve(b) }]).ok, true);
+    assert.equal(session.setSceneCue('scn_b', 1000).ok, true);
+    const before = session.project;
+    assert.ok(before);
+    for (const frame of [52, 65]) {
+      const encoded = encodeStudioPreviewFrame(before, frame, 'png');
+      assert.equal(encoded.ok, true);
+      if (!encoded.ok) return;
+      cache.store('cache', before, frame, encoded.body);
+    }
+    assert.equal(session.setLayerHidden('scn_a', 'lyr_a', true).ok, true);
+    const after = session.project;
+    assert.ok(after);
+    const direct = encodeStudioPreviewFrame(after, 52, 'png');
+    assert.equal(direct.ok, true);
+    if (!direct.ok) return;
+    assert.notDeepEqual(direct.body, cache.read('cache', before, 52), 'the outgoing picture changed');
+    assert.equal(cache.status('cache', after).ready, 1, 'only the non-wipe frame remains ready');
+    assert.equal(cache.read('cache', after, 52), null, 'the stale wipe must be rendered again');
+    assert.ok(cache.read('cache', after, 65), 'the incoming picture after the wipe is still reusable');
+    cache.store('cache', after, 52, direct.body);
+    assert.deepEqual(cache.read('cache', after, 52), direct.body);
+    assert.equal(session.setSceneTransition('scn_b', 'cut').ok, true);
+    const cut = session.project;
+    assert.ok(cut);
+    const cutFrame = encodeStudioPreviewFrame(cut, 52, 'png');
+    assert.equal(cutFrame.ok, true);
+    if (!cutFrame.ok) return;
+    cache.store('cache', cut, 52, cutFrame.body);
+    assert.equal(session.setLayerHidden('scn_a', 'lyr_a', false).ok, true);
+    assert.ok(session.project);
+    assert.deepEqual(cache.read('cache', session.project, 52), cutFrame.body, 'a cut does not depend on the outgoing picture');
+  } finally { cache.close(); rmSync(root, { recursive: true, force: true }); }
 });

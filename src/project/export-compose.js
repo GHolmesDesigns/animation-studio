@@ -285,15 +285,24 @@ function blendSceneWipe(outgoing, incoming, elapsed, duration) {
   return { width, height, data };
 }
 
-/** Render the same incoming transition for the studio and frozen export.
+/** Find the outgoing picture needed by an active incoming wipe.
  * @param {ReadonlyArray<ProjectScene>} scenes @param {number} sceneIndex @param {number} localFrame */
-export function renderIncomingWipe(scenes, sceneIndex, localFrame) {
+export function incomingWipeSource(scenes, sceneIndex, localFrame) {
   const scene = scenes[sceneIndex];
   const previous = scenes[sceneIndex - 1];
   if (!scene || !previous || scene.transitionIn === 'cut' || localFrame < 0
     || localFrame >= DEFAULT_REVEAL_DURATION_TICKS / TICKS_PER_FRAME
     || previous.timeline.canvas.width !== scene.timeline.canvas.width
     || previous.timeline.canvas.height !== scene.timeline.canvas.height) return null;
+  return previous;
+}
+
+/** Render the same incoming transition for the studio and frozen export.
+ * @param {ReadonlyArray<ProjectScene>} scenes @param {number} sceneIndex @param {number} localFrame */
+export function renderIncomingWipe(scenes, sceneIndex, localFrame) {
+  const previous = incomingWipeSource(scenes, sceneIndex, localFrame);
+  const scene = scenes[sceneIndex];
+  if (!previous || !scene) return null;
   const outgoing = renderFrame(createTarget(previous.timeline.canvas.width, previous.timeline.canvas.height),
     previous.timeline, previous.timeline.durationFrames, layerRastersForScene(previous), null);
   const incoming = renderFrame(createTarget(scene.timeline.canvas.width, scene.timeline.canvas.height),

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
-import { resolveSceneFrame } from '../project/export-compose.js';
+import { incomingWipeSource, resolveSceneFrame } from '../project/export-compose.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { encodeStudioPreviewFrame } from './preview.js';
@@ -154,27 +154,39 @@ export class PreviewPreparationCache {
     const resolved = resolveSceneFrame(project.scenes, frame);
     if (!resolved) return null;
     const scene = resolved.scene;
-    return {
-      sceneId: scene.scene.id,
-      signature: createHash('sha256').update(JSON.stringify([project.size, scene, this.identitySalt(project)])).digest('hex'),
-    };
+    const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, project.scenes.indexOf(scene), resolved.localFrame);
+    return { sceneId: scene.scene.id, signature: this.#signature(project, scene, outgoing, this.identitySalt(project)) };
+  }
+
+  /** @param {import('../project/io.js').Project} project
+   * @param {import('../project/io.js').ProjectScene} scene
+   * @param {import('../project/io.js').ProjectScene | null} outgoing @param {string} salt */
+  #signature(project, scene, outgoing, salt) {
+    const inputs = outgoing ? [project.size, scene, salt, outgoing] : [project.size, scene, salt];
+    return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
   }
 
   /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} total */
   #countReady(projectId, project, total) {
     let count = 0;
-    const signatures = new Map(project.scenes.map((scene) => [
-      scene.scene.id,
-      createHash('sha256').update(JSON.stringify([project.size, scene, this.identitySalt(project)])).digest('hex'),
-    ]));
-    const prefix = `${createHash('sha256').update(projectId).digest('hex')}-`;
+    const salt = this.identitySalt(project);
+    const signatures = project.scenes.map((scene, index) => ({
+      base: this.#signature(project, scene, null, salt),
+      wipe: index > 0 ? this.#signature(project, scene, project.scenes[index - 1], salt) : null,
+    }));
+    const prefix = createHash('sha256').update(projectId).digest('hex') + '-';
     for (const [key, entry] of this.#entries) {
-      if (!key.startsWith(prefix) || Number(key.slice(prefix.length)) >= total) continue;
-      if (signatures.get(entry.sceneId) === entry.signature) count++;
+      if (!key.startsWith(prefix)) continue;
+      const frame = Number(key.slice(prefix.length));
+      if (frame >= total) continue;
+      const resolved = resolveSceneFrame(project.scenes, frame);
+      if (!resolved || resolved.scene.scene.id !== entry.sceneId) continue;
+      const index = project.scenes.indexOf(resolved.scene);
+      const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, index, resolved.localFrame);
+      if ((outgoing ? signatures[index].wipe : signatures[index].base) === entry.signature) count++;
     }
     return count;
   }
-
   /** @param {string} key @param {{ sceneId: string, signature: string }} identity @param {Buffer} data */
   #store(key, identity, data) {
     if (data.byteLength > this.#limit) return;
