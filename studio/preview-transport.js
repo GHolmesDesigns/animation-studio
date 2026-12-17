@@ -156,17 +156,28 @@ export class PreviewFrameQueue {
   #display;
   #error;
   #desired = null;
-  #active = false;
+  #active = null;
   #epoch = 0;
   #attempt = null;
   #displayed = null;
+  #invalidated = false;
+  #pictureState;
   #settle = null;
 
-  /** @param {{ load: (frame: number) => Promise<unknown>, display: (image: any, frame: number) => void, onError?: () => void }} options */
-  constructor({ load, display, onError = () => {} }) {
+  /** @param {{ load: (frame: number, signal: AbortSignal) => Promise<unknown>, display: (image: any, frame: number, valid: () => boolean) => void | boolean | Promise<void | boolean>, onError?: () => void, onPictureState?: (state: { desired: number | null, displayed: number | null, updating: boolean }) => void }} options */
+  constructor({ load, display, onError = () => {}, onPictureState = () => {} }) {
     this.#load = load;
     this.#display = display;
     this.#error = onError;
+    this.#pictureState = onPictureState;
+  }
+
+  #notify() {
+    this.#pictureState({
+      desired: this.#desired,
+      displayed: this.#displayed,
+      updating: this.#desired !== null && (this.#invalidated || this.#desired !== this.#displayed),
+    });
   }
 
   /** Playback may display a completed frame while the next desired frame advances. */
@@ -176,6 +187,7 @@ export class PreviewFrameQueue {
       this.#settle = null;
     }
     this.#desired = frame;
+    this.#notify();
     this.#pump();
   }
 
@@ -184,13 +196,28 @@ export class PreviewFrameQueue {
     this.#settle?.(false);
     this.#settle = null;
     this.#epoch++;
+    this.#active?.abort();
+    this.#active = null;
     this.#desired = frame;
     this.#attempt = null;
-    if (!force && this.#displayed === frame) return Promise.resolve(true);
-    if (force) this.#displayed = null;
+    if (force) this.#invalidated = true;
+    this.#notify();
+    if (!this.#invalidated && this.#displayed === frame) return Promise.resolve(true);
     const done = new Promise((resolve) => { this.#settle = resolve; });
     this.#pump();
     return done;
+  }
+
+  /** A saved edit can change the picture without changing its time. */
+  invalidate() {
+    this.#settle?.(false);
+    this.#settle = null;
+    this.#epoch++;
+    this.#active?.abort();
+    this.#active = null;
+    this.#attempt = null;
+    this.#invalidated = true;
+    this.#notify();
   }
 
   /** Discard the previous project's image and any pending result. */
@@ -198,28 +225,37 @@ export class PreviewFrameQueue {
     this.#settle?.(false);
     this.#settle = null;
     this.#epoch++;
+    this.#active?.abort();
+    this.#active = null;
     this.#desired = null;
     this.#displayed = null;
+    this.#invalidated = false;
     this.#attempt = null;
+    this.#notify();
   }
 
   #pump() {
     const frame = this.#desired;
-    if (this.#active || frame === null || frame === this.#displayed || frame === this.#attempt) return;
+    if (this.#active || frame === null || (!this.#invalidated && frame === this.#displayed) || frame === this.#attempt) return;
     const epoch = this.#epoch;
-    this.#active = true;
+    const controller = new AbortController();
+    this.#active = controller;
     this.#attempt = frame;
-    Promise.resolve().then(() => this.#load(frame)).then((image) => {
+    const valid = () => epoch === this.#epoch;
+    Promise.resolve().then(() => valid() ? this.#load(frame, controller.signal) : null).then(async (image) => {
       if (epoch !== this.#epoch) return;
       if (image === null) return;
-      this.#display(image, frame);
+      const displayed = await this.#display(image, frame, valid);
+      if (!valid() || displayed === false) return;
       this.#displayed = frame;
+      this.#invalidated = false;
+      this.#notify();
       if (this.#desired === frame) { this.#settle?.(true); this.#settle = null; }
     }).catch(() => {
       if (epoch !== this.#epoch) return;
       if (this.#desired === frame) { this.#settle?.(false); this.#settle = null; this.#error(); }
     }).finally(() => {
-      this.#active = false;
+      if (this.#active === controller) this.#active = null;
       this.#pump();
     });
   }

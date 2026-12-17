@@ -2218,7 +2218,15 @@ textarea:focus-visible {
 .timeline-word-warning { margin: 4px 8px; font-size: 0.85rem; color: var(--ink); }
 
 /* The Animate panel follows the current scene and layer selection. */
-.selected-item-section { min-width: 0; }
+.selected-item-section { min-width: 0; position: relative; }
+.selected-scene-thumbnail { position: absolute; right: 0; top: 0; width: 68px; margin: 0; }
+.selected-scene-thumbnail[hidden], .selected-scene-thumbnail img[hidden], .preview-updating[hidden], .animate-preview .preview-frame[hidden] { display: none; }
+.selected-scene-thumbnail img { display: block; width: 68px; height: auto; border: 1px solid var(--rule); }
+.selected-scene-thumbnail figcaption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.selected-item-section:has(.selected-scene-thumbnail:not([hidden])) .selected-scene-title { width: calc(100% - 76px); }
+.animate-preview #preview-stage { position: relative; }
+.animate-preview #preview-stage.is-updating .preview-frame { opacity: .4; }
+.preview-updating { position: absolute; background: var(--canvas); color: var(--ink); padding: var(--space-2); border: 1px solid var(--rule); }
 .selected-scene-title { width: 100%; text-align: left; }
 .selected-scene-facts {
   display: grid;

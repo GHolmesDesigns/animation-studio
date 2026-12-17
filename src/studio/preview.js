@@ -68,7 +68,14 @@ export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
       errors: [studioError('preview.empty', '/frame', 'This project has no preview frames.')],
     };
   }
-  if (projectFrame >= durationFrames) {
+  const inspectedScene = options?.sceneId === undefined ? null
+    : project.scenes.find((entry) => entry.scene.id === options.sceneId) ?? null;
+  const sceneStart = inspectedScene ? ticksToFrame(inspectedScene.cueTicks) : 0;
+  // A read-only scene inspection may show its completed boundary picture.
+  // Normal video frames and the export remain in the exclusive project range.
+  const sceneBoundary = inspectedScene && inspectedScene.timeline.durationFrames > 0
+    && projectFrame === sceneStart + inspectedScene.timeline.durationFrames;
+  if (projectFrame >= durationFrames && !(sceneBoundary && projectFrame === durationFrames)) {
     return {
       ok: false,
       errors: [studioError(
@@ -83,9 +90,9 @@ export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
   // the normal video resolver or the exported frame.
   let resolved;
   if (options?.sceneId !== undefined) {
-    const scene = project.scenes.find((entry) => entry.scene.id === options.sceneId);
-    const start = scene ? ticksToFrame(scene.cueTicks) : 0;
-    if (!scene || projectFrame < start || projectFrame >= start + scene.timeline.durationFrames) {
+    const scene = inspectedScene;
+    const start = sceneStart;
+    if (!scene || projectFrame < start || (projectFrame >= start + scene.timeline.durationFrames && !sceneBoundary)) {
       return { ok: false, errors: [studioError('preview.scene', '/scene', 'The scene does not cover this frame.')] };
     }
     resolved = { scene, localFrame: projectFrame - start, held: false };

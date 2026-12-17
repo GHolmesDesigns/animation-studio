@@ -66,7 +66,10 @@ export async function openTaskBrowser(root, base) {
         try { local = new URL(request.url).origin === base; } catch {}
         if (!local) blocked.push(request.url);
         void send(local ? 'Fetch.continueRequest' : 'Fetch.failRequest',
-          local ? { requestId } : { requestId, errorReason: 'BlockedByClient' });
+          local ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch((error) => {
+          // A navigation or a newer selection can cancel an intercepted request.
+          if (!String(error.message).includes('Invalid InterceptionId')) throw error;
+        });
       }
       if (!message.id || !pending.has(message.id)) return;
       const request = pending.get(message.id);

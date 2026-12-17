@@ -15,7 +15,7 @@ const ZOOM_FACTOR = 2;
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null }} LayerBar */
 /** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
 /** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, audio?: import('./timeline-audio.js').AudioRows, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
-/** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
+/** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, boundary?: boolean, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
 /** @type {WeakMap<HTMLElement, TimelineState>} */
 const states = new WeakMap();
 
@@ -189,17 +189,20 @@ export function revealTimelineFrame(root, frame) {
   else if (x > state.scroll.scrollLeft + width - 2) state.scroll.scrollLeft = Math.max(0, x - width + 2);
 }
 
-/** @param {Document} doc @param {number} frame @param {boolean} [playing] */
-export function setTimelinePlayhead(doc, frame, playing = false) {
+/** @param {Document} doc @param {number} frame @param {boolean} [playing] @param {boolean} [boundary] */
+export function setTimelinePlayhead(doc, frame, playing = false, boundary = false) {
   const root = doc.getElementById('timeline');
   if (!root) return;
   const state = states.get(root);
   if (!state) return;
-  const at = Math.max(0, Math.min(scrubMaxFrame(state.model.duration), Math.round(frame) || 0));
+  state.boundary = boundary;
+  const max = boundary ? state.model.duration : scrubMaxFrame(state.model.duration);
+  const at = Math.max(0, Math.min(max, Math.round(frame) || 0));
   state.frame = at;
   state.content?.style.setProperty?.('--timeline-playhead', frameToPosition(at, state.scale) + 'px');
   const ruler = doc.getElementById('timeline-playhead');
   if (ruler) {
+    ruler.setAttribute('aria-valuemax', String(seconds(max)));
     ruler.setAttribute('aria-valuenow', String(seconds(at)));
     ruler.setAttribute('aria-valuetext', formatMoment(at * TICKS_PER_FRAME));
   }
@@ -245,7 +248,7 @@ export function renderTimeline(doc, root, view, selectedSceneId, frame, handlers
   state.width = availableWidth(root);
   state.scale = scaleFor(root, state);
   paint(root, state);
-  setTimelinePlayhead(doc, frame);
+  setTimelinePlayhead(doc, frame, false, state.boundary);
 }
 
 /** @param {HTMLElement} root @param {TimelineState} state */
@@ -453,6 +456,6 @@ function paint(root, state) {
     targets: state.view.timelineDrag ?? [], scenes: state.view.scenes,
     words: state.view.narration?.words ?? [], frame: state.frame, selectedSceneId: state.model.selectedSceneId,
   }, state.scale, state.handlers.onDrag);
-  setTimelinePlayhead(doc, state.frame);
+  setTimelinePlayhead(doc, state.frame, false, state.boundary);
   if (focusedId && focusedId.startsWith('timeline-')) doc.getElementById(focusedId)?.focus?.({ preventScroll: true });
 }

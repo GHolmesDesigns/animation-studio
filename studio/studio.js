@@ -3,6 +3,8 @@ import { bindEditorLayout, createProjectFetch, saveStateText } from './editor-la
 import { renderSceneSequenceNotice, postScenePlacement } from './scene-sequence.js';
 import {
   cuePreviewFrame,
+  layerFinishedFrame,
+  sceneFinishedBoundaryFrame,
   projectMetaRows,
   sceneIsCovered,
   saveSceneTiming,
@@ -94,6 +96,7 @@ import {
 } from './workspace-home.js';
 import { applyFrameAspect } from './frame-size.js';
 import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
+import { hidePreviewPicture, previewClockMaximum, updatePreviewPictureStatus } from './preview-picture.js';
 import { formatExportProgress, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
@@ -144,6 +147,7 @@ let durationFrames = 0;
 let currentFrame = 0;
 /** @type {string | null} */
 let previewSceneId = null;
+let previewSceneBoundary = false;
 let forceVideoFrame = false;
 /** @type {boolean} */
 let exportBusy = false;
@@ -342,7 +346,20 @@ const regionList = document.getElementById('region-list');
 const flaggedPathList = document.getElementById('flagged-path-list');
 const regionNote = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('region-note'));
 const reviewStatus = document.getElementById('review-status');
-const previewFrame = /** @type {HTMLImageElement} */ (document.getElementById('preview-frame'));
+let previewFrame = /** @type {HTMLImageElement} */ (document.getElementById('preview-frame'));
+const previewStage = document.getElementById('preview-stage');
+const previewUpdating = document.getElementById('preview-updating');
+const sceneThumbnail = document.getElementById('selected-scene-thumbnail');
+let scenePicture = /** @type {HTMLImageElement | null} */ (document.getElementById('selected-scene-picture'));
+const scenePictureStatus = document.getElementById('selected-scene-picture-status');
+/** @type {AbortController | null} */
+let scenePictureAbort = null;
+/** @type {string | null} */
+let scenePictureUrl = null;
+/** @type {import('./scene-timing.js').SceneTimingView | null} */
+let scenePictureView = null;
+/** @type {string | null} */
+let scenePictureId = null;
 const previewVoiceAudio = new Audio();
 const previewMusicAudio = new Audio();
 const scrub = /** @type {HTMLInputElement} */ (document.getElementById('scrub'));
@@ -545,7 +562,7 @@ function updatePlayhead(frame, playing) {
   currentFrame = frame;
   scrub.value = String(frame);
   scrub.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
-  setTimelinePlayhead(document, frame, playing);
+  setTimelinePlayhead(document, frame, playing, previewSceneBoundary && frame === durationFrames);
   if (frameReadout) frameReadout.textContent = formatPlayhead(frame, currentTimingView?.durationTicks ?? durationFrames * TICKS_PER_FRAME);
   btnPlay.textContent = playing ? 'Pause' : 'Play';
   const music = currentProjectSummary?.mixPlan?.clips?.find((clip) => clip.track === 'music');
@@ -556,47 +573,119 @@ function updatePlayhead(frame, playing) {
 }
 
 /** Switch between an isolated scene inspection and the normal video preview.
- * @param {string | null} sceneId */
-function setScenePreview(sceneId) {
-  if (previewSceneId !== sceneId) {
+ * @param {string | null} sceneId @param {boolean} [boundary] */
+function setScenePreview(sceneId, boundary = false) {
+  if (previewSceneId !== sceneId || previewSceneBoundary !== boundary) {
     previewSceneId = sceneId;
+    previewSceneBoundary = boundary;
     frameQueue.clear();
   }
   if (!previewSceneStatus) return;
   const scene = currentTimingView?.scenes.find((row) => row.id === sceneId);
   previewSceneStatus.hidden = !scene;
-  previewSceneStatus.textContent = scene?.durationTicks === 0
+  previewSceneStatus.textContent = scene && boundary
+    ? 'Completed scene inspection: ' + scene.name + '. Play, scrub or step to see the video.'
+    : scene?.durationTicks === 0
     ? scene.name + ' has no preview time. Add artwork in Compose or set a pause in Animate.'
     : scene ? 'Scene preview: ' + scene.name + '. Play or scrub to see the video.' : '';
 }
 
 const frameQueue = new PreviewFrameQueue({
-  async load(frame) {
+  async load(frame, signal) {
     if (currentProjectId === null) throw new Error('No project is open.');
     const forceVideo = forceVideoFrame && previewSceneId === null;
     const priority = playback.playing && previewSceneId === null && !forceVideo ? '&priority=playback' : '';
     const scene = previewSceneId === null ? '' : '&scene=' + encodeURIComponent(previewSceneId);
     const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${frame}&format=png${priority}${scene}`;
-    const response = await projectFetch(url, { headers: { Accept: 'image/png' } });
+    const response = await projectFetch(url, { signal, headers: { Accept: 'image/png' } });
     const ready = Number(response.headers.get('X-Preview-Ready'));
     const total = Number(response.headers.get('X-Preview-Total'));
     if (forceVideo && response.status === 200) forceVideoFrame = false;
     if (previewSceneId === null) updatePreviewPreparationStatus(ready, total);
     if (response.status === 204) return null;
-    if (!response.ok) return;
+    if (!response.ok) throw new Error('Preview unavailable.');
     return response.blob();
   },
-  display(blob) {
+  async display(blob, frame, valid) {
     if (!blob) throw new Error('Preview unavailable.');
+    const url = URL.createObjectURL(blob);
+    const image = /** @type {HTMLImageElement} */ (previewFrame.cloneNode(false));
+    image.src = url;
+    image.alt = 'Preview at ' + formatMoment(frame * TICKS_PER_FRAME);
+    image.hidden = false;
+    try { await image.decode(); } catch (error) { URL.revokeObjectURL(url); throw error; }
+    if (!valid()) { URL.revokeObjectURL(url); return false; }
+    previewFrame.replaceWith(image);
+    previewFrame = image;
     if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
-    previewObjectUrl = URL.createObjectURL(blob);
-    previewFrame.src = previewObjectUrl;
-    previewFrame.hidden = false;
+    previewObjectUrl = url;
+    return true;
+  },
+  onPictureState({ updating }) {
+    updatePreviewPictureStatus(previewStage, previewUpdating, updating, playback.playing);
   },
   onError() {
+    if (previewUpdating && previewUpdating.textContent !== 'Picture unavailable') previewUpdating.textContent = 'Picture unavailable';
     if (previewImageStatus) previewImageStatus.textContent = 'Could not load the preview frame.';
   },
 });
+
+function clearPreviewPicture() {
+  frameQueue.clear();
+  hidePreviewPicture(previewFrame);
+  if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+  previewObjectUrl = null;
+}
+
+/** Show the selected scene's last picture independently of the playhead.
+ * @param {import('./scene-timing.js').SceneTimingView | null} view */
+async function updateSelectedSceneThumbnail(view) {
+  const id = selectedObjectSceneId;
+  if (scenePictureView === view && scenePictureId === id) return;
+  scenePictureView = view;
+  scenePictureId = id;
+  scenePictureAbort?.abort();
+  scenePictureAbort = null;
+  if (scenePictureUrl) URL.revokeObjectURL(scenePictureUrl);
+  scenePictureUrl = null;
+  if (scenePicture) {
+    scenePicture.hidden = true;
+    scenePicture.removeAttribute('src');
+    scenePicture.alt = '';
+  }
+  if (sceneThumbnail) sceneThumbnail.hidden = !id || !view;
+  if (scenePictureStatus) scenePictureStatus.textContent = '';
+  if (!id || !view || !currentProjectId || !scenePicture) return;
+  const scene = view.scenes.find((row) => row.id === id);
+  const frame = scene ? sceneFinishedBoundaryFrame(scene) : null;
+  if (!scene || frame === null) {
+    if (scenePictureStatus) scenePictureStatus.textContent = 'This scene has no picture yet.';
+    return;
+  }
+  const controller = new AbortController();
+  scenePictureAbort = controller;
+  if (scenePictureStatus) scenePictureStatus.textContent = 'Loading scene picture';
+  try {
+    const result = await fetchComposePreviewPng({
+      projectId: currentProjectId, frame, sceneId: id, signal: controller.signal, fetch: projectFetch,
+    });
+    if (controller.signal.aborted) return;
+    if (!result.ok) throw new Error(result.message);
+    const url = URL.createObjectURL(result.blob);
+    const image = /** @type {HTMLImageElement} */ (scenePicture.cloneNode(false));
+    image.src = url;
+    image.alt = scene.name + ' at ' + formatMoment(frame * TICKS_PER_FRAME);
+    image.hidden = false;
+    try { await image.decode(); } catch (error) { URL.revokeObjectURL(url); throw error; }
+    if (controller.signal.aborted) { URL.revokeObjectURL(url); return; }
+    scenePicture.replaceWith(image);
+    scenePicture = image;
+    scenePictureUrl = url;
+    if (scenePictureStatus) scenePictureStatus.textContent = 'Finished scene';
+  } catch {
+    if (!controller.signal.aborted && scenePictureStatus) scenePictureStatus.textContent = 'Could not load the scene picture.';
+  }
+}
 
 function updatePreviewPreparationStatus(ready, total) {
   if (!previewImageStatus || !Number.isFinite(ready) || !Number.isFinite(total)) return;
@@ -639,6 +728,7 @@ const playback = new PreviewPlayback({
   schedule: (callback) => window.requestAnimationFrame(callback),
   cancel: (handle) => window.cancelAnimationFrame(handle),
   onFrame(frame, playing) {
+    if (playing) scrub.max = String(scrubMaxFrame(durationFrames));
     if (playing && previewSceneId !== null) {
       forceVideoFrame = true;
       setScenePreview(null);
@@ -650,11 +740,17 @@ const playback = new PreviewPlayback({
 });
 
 /** Show an exact frame for scrubbing, stepping or refreshing after an edit.
- * @param {number} frame @param {string | null} [sceneId] */
-async function showFrame(frame, sceneId = null) {
-  if (currentProjectId === null || durationFrames < 1) return;
-  const clamped = Math.max(0, Math.min(durationFrames - 1, frame));
-  setScenePreview(sceneId);
+ * @param {number} frame @param {string | null} [sceneId] @param {boolean} [boundary] */
+async function showFrame(frame, sceneId = null, boundary = false) {
+  if (currentProjectId === null || durationFrames < 1) {
+    setScenePreview(null);
+    clearPreviewPicture();
+    if (currentProjectId !== null) updatePlayhead(0, false);
+    return;
+  }
+  const clamped = Math.max(0, Math.min(boundary && sceneId ? durationFrames : durationFrames - 1, frame));
+  scrub.max = String(previewClockMaximum(durationFrames, clamped, boundary && Boolean(sceneId)));
+  setScenePreview(sceneId, boundary);
   updatePlayhead(clamped, false);
   await frameQueue.seek(clamped, true);
 }
@@ -705,7 +801,6 @@ async function onPlaceScenes(fromTimeline = false, fromCompose = false) {
     void showComposeCuePreview(selectedComposeSceneId);
   }
   else { setSceneTimingStatus(message); sceneTimingStatus?.focus(); }
-  void showFrame(currentFrame);
   noteStudioHistory();
 }
 
@@ -719,6 +814,7 @@ function clearSceneTiming() {
   currentTimingView = null;
   selectedObjectSceneId = null;
   selectedAnimateLayerId = null;
+  void updateSelectedSceneThumbnail(null);
   selectedPanel?.reset();
   wordPicker?.reset();
   openingWordList?.reset();
@@ -807,6 +903,7 @@ function renderSelectedPanel(view) {
   selectedObjectSceneId = scene?.id ?? null;
   if (!scene?.layers.some((layer) => layer.id === selectedAnimateLayerId)) selectedAnimateLayerId = null;
   selectedPanel?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
+  void updateSelectedSceneThumbnail(view);
   renderWordPicker(view);
 }
 
@@ -815,6 +912,10 @@ function renderSelectedPanel(view) {
  * @param {{ preservePanel?: boolean }} [options]
  */
 function applyTimingView(view, options = {}) {
+  // A saved edit can change the picture at the same time. Mark it before
+  // rebuilding the controls, and refresh through the shared preview queue.
+  stopPlayback();
+  frameQueue.invalidate();
   currentTimingView = view;
   durationFrames = view.durationFrames;
   fillMeta(projectMetaRows(view));
@@ -822,9 +923,7 @@ function applyTimingView(view, options = {}) {
   const maxFrame = scrubMaxFrame(durationFrames);
   scrub.min = '0';
   scrub.max = String(maxFrame);
-  if (currentFrame > maxFrame) {
-    void showFrame(maxFrame);
-  } else {
+  if (currentFrame <= maxFrame) {
     scrub.value = String(currentFrame);
     scrub.setAttribute('aria-valuetext', formatMoment(currentFrame * TICKS_PER_FRAME));
     if (frameReadout) frameReadout.textContent = formatPlayhead(currentFrame, view.durationTicks);
@@ -837,11 +936,13 @@ function applyTimingView(view, options = {}) {
   if (sequenceNotice) renderSceneSequenceNotice(document, sequenceNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(); });
   if (options.preservePanel) selectedPanel?.refresh(view);
   else { selectedPanel?.reset(); renderSelectedPanel(view); }
+  void updateSelectedSceneThumbnail(view);
   renderWordPicker(view);
   renderTimelinePanel(view);
   renderNarrationControls(currentProjectSummary ?? view);
   renderMusicControls(currentProjectSummary ?? view);
   renderTimeToNarrationControls(currentProjectSummary ?? view);
+  return showFrame(currentFrame);
 }
 
 /** @param {string} text */
@@ -1223,6 +1324,14 @@ function chooseAnimateLayer(layerId) {
   selectedAnimateLayerId = layerId;
   renderSelectedPanel(currentTimingView);
   renderTimelinePanel(currentTimingView);
+  stopPlayback();
+  const frame = layerFinishedFrame(scene, layerId);
+  if (frame !== null) {
+    const boundary = frame === sceneFinishedBoundaryFrame(scene);
+    const inspect = boundary || sceneIsCovered(currentTimingView, scene.id, frame);
+    void showFrame(frame, inspect ? scene.id : null, boundary);
+    if (timelineRoot) revealTimelineFrame(timelineRoot, frame);
+  }
 }
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
@@ -1288,7 +1397,6 @@ async function saveTimelineDrag(target, ticks) {
     if (sceneChanged) renderSelectedPanel(view);
     setTimelineStatus('Timing saved.');
     noteStudioHistory();
-    void showFrame(currentFrame);
     return true;
   } catch {
     if (generation === timingGeneration && currentProjectId === projectId) setTimelineStatus('Could not save timing. Reload to check the saved project.');
@@ -1353,7 +1461,6 @@ async function saveSelectedItem(edit, id, generation) {
     applyTimingView(result.view, { preservePanel: true });
     setSceneTimingStatus('Saved.');
     noteStudioHistory();
-    void showFrame(currentFrame);
   }
   return { ok: true, value: panelFieldValue(result.view ?? view, edit) };
 }
@@ -2101,7 +2208,9 @@ async function loadHome() {
   historyControls?.clear();
   stopPlayback();
   setScenePreview(null);
-  frameQueue.clear();
+  clearPreviewPicture();
+  selectedObjectSceneId = null;
+  void updateSelectedSceneThumbnail(null);
   currentProjectId = null;
   currentProjectSummary = null;
   selectedComposeSceneId = null;
@@ -2212,7 +2321,8 @@ async function loadProject(projectId, options = {}) {
   historyControls?.clear();
   stopPlayback();
   setScenePreview(null);
-  frameQueue.clear();
+  clearPreviewPicture();
+  void updateSelectedSceneThumbnail(null);
   currentProposalId = null;
   setSiteHeaderVisible(false);
   homeView?.setAttribute('hidden', '');
@@ -2284,13 +2394,13 @@ async function loadProject(projectId, options = {}) {
   if (projectName) projectName.textContent = project.name;
   if (!options.keepExport) currentFrame = 0;
   const view = sceneTimingView(project);
-  applyTimingView(view);
+  const picture = applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   applyComposeScenes(parseComposeScene(window.location.search) ?? selectedComposeSceneId);
   syncModeTabHrefs(project.folderId);
   void historyControls?.load(project.folderId);
   btnExport.disabled = false;
-  await showFrame(currentFrame);
+  await picture;
   if (parseEditorMode(window.location.search) === 'compose') {
     void showComposeCuePreview(selectedComposeSceneId);
   }
@@ -2319,7 +2429,7 @@ async function applyHistoryProject(project) {
     projectName.textContent = project.name;
   }
   const view = sceneTimingView(project);
-  applyTimingView(view);
+  const picture = applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   applyComposeScenes(selectedComposeSceneId);
   if (preflightList) renderPreflight(document, preflightList, withKnownHand(project));
@@ -2340,7 +2450,7 @@ async function applyHistoryProject(project) {
     }
   }
   void showComposeCuePreview(selectedComposeSceneId);
-  await showFrame(currentFrame);
+  await picture;
   const composePanel = document.getElementById('mode-panel-compose');
   const composeOpen = !!composePanel
     && composePanel.hidden !== true

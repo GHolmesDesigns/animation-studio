@@ -187,6 +187,10 @@
             <h2 id="selected-item-heading" class="type-heading">Selected item</h2>
             <p id="scene-timing-status" class="type-body" aria-live="polite" tabindex="-1"></p>
             <div id="scene-sequence-notice" hidden></div>
+            <figure id="selected-scene-thumbnail" class="selected-scene-thumbnail" hidden>
+              <img id="selected-scene-picture" alt="" width="160" height="90" hidden>
+              <figcaption id="selected-scene-picture-status" class="type-caption" role="status"></figcaption>
+            </figure>
             <div id="selected-item-panel"></div>
 
           </section>
@@ -223,8 +227,9 @@
         </aside>
         <section id="animate-preview" class="animate-preview" aria-labelledby="preview-heading">
           <h2 id="preview-heading" class="type-heading">Scrub preview</h2>
-          <div class="preview-stage">
-            <img id="preview-frame" class="preview-frame" alt="Preview frame" width="640" height="360">
+          <div class="preview-stage" id="preview-stage">
+            <img id="preview-frame" class="preview-frame" alt="Preview at 0:00.00" width="640" height="360" hidden>
+            <span id="preview-updating" class="preview-updating" role="status" hidden>Updating picture</span>
           </div>
           <p id="preview-scene-status" class="type-caption" role="status" hidden></p>
           <div class="transport" role="group" aria-label="Preview transport">

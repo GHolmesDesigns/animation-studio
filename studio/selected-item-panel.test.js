@@ -156,14 +156,17 @@ test('project-clock starts become scene-local ticks for the existing save route'
   assert.deepEqual(body, { sceneId: 'scn_1', layerId: 'lyr_a', cueTicks: 1200 });
 });
 
-test('selecting a layer only changes selection and leaves the playhead and playback alone', async () => {
+test('selecting a layer pauses playback and seeks its completed picture without writing', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('./studio.js', import.meta.url), 'utf8');
   const start = source.indexOf('function chooseAnimateLayer(');
   const end = source.indexOf('function renderTimelinePanel(', start);
   assert.ok(start >= 0 && end > start);
   const selection = source.slice(start, end);
-  assert.equal(/\b(?:showFrame|updatePlayhead|revealTimelineFrame|stopPlayback)\s*\(/.test(selection), false);
+  assert.match(selection, /stopPlayback\(\)/);
+  assert.match(selection, /layerFinishedFrame\(scene, layerId\)/);
+  assert.match(selection, /showFrame\(frame,/);
+  assert.doesNotMatch(selection, /projectFetch|method:\s*['"]POST['"]/);
 });
 
 test('moving a scene refreshes cached absolute layer starts and keeps refused edits recoverable', async () => {
