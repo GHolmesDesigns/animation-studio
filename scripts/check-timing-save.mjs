@@ -1,10 +1,12 @@
 // Measure the two timing endpoints on an original, deterministic six-scene
 // project. All generated artwork and project data live in a temporary folder.
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { fileURLToPath } from 'node:url';
 import { ProjectSession } from '../src/project/index.js';
 import { defaultObjectReveal } from '../src/project/reveal.js';
 import { writeBlankSceneHandoff } from '../src/scene/blank-scene.js';
@@ -15,12 +17,38 @@ import { createStudioServer } from '../src/studio/http.js';
 import { commitStudioHistory, snapshotStudioTree } from '../src/studio/history.js';
 import { studioProjectSummary } from '../src/studio/projects.js';
 
+// Each profile runs in a fresh process so its cold analysis cannot warm the
+// server used for the endpoint measurements.
+if (process.argv[2] === '--profile-child') {
+  const [, , , action, directory] = process.argv;
+  const session = new ProjectSession();
+  const open = timed(() => session.open(directory));
+  requireOk(open.result);
+  const before = timed(() => snapshotStudioTree(directory));
+  const edit = timed(() => action === 'scene-phrase'
+    ? session.setScenePhrase('scn_2', 'Synthetic profile phrase')
+    : session.setObjectCue('scn_2', 'lyr_1', 20));
+  requireOk(edit.result);
+  const save = timed(() => session.save(directory));
+  requireOk(save.result);
+  const history = timed(() => commitStudioHistory(directory, before.result, { label: 'Timing', nowTicks: 0 }));
+  requireOk(history.result);
+  const summary = timed(() => studioProjectSummary(session.project, 'profile'));
+  console.log(JSON.stringify({ action, stageMs: {
+    open: open.ms, snapshot: before.ms, edit: edit.ms, save: save.ms,
+    history: history.ms, summaryCold: summary.ms,
+  } }));
+  process.exit(0);
+}
+
 const root = mkdtempSync(join(tmpdir(), 'studio-timing-save-'));
 const project = join(root, 'projects', 'benchmark');
 const runsArg = process.argv.find((arg) => arg.startsWith('--runs='));
 const runs = runsArg ? Number(runsArg.slice('--runs='.length)) : 20;
 if (!Number.isSafeInteger(runs) || runs < 1 || runs > 100) throw new Error('Use 1 to 100 runs.');
 const reportOnly = process.argv.includes('--report-only');
+const coldAction = process.argv.find((arg) => arg.startsWith('--cold='))?.slice('--cold='.length);
+if (coldAction && !['scene-phrase', 'object-cue'].includes(coldAction)) throw new Error('Unknown cold action.');
 
 function requireOk(result) {
   if (!result.ok) throw new Error(JSON.stringify(result.errors));
@@ -122,48 +150,57 @@ function buildProject() {
 let server;
 try {
   buildProject();
-  // Profile on a separate copy so the endpoint series starts from the same state.
-  const profileDir = join(root, 'profile');
-  cpSync(project, profileDir, { recursive: true });
-  const session = new ProjectSession();
-  const open = timed(() => session.open(profileDir));
-  requireOk(open.result);
-  const before = timed(() => snapshotStudioTree(profileDir));
-  const sceneId = session.project.scenes[1].scene.id;
-  const layerId = session.project.scenes[1].objectCues[0].layerId;
-  const edit = timed(() => session.setObjectCue(sceneId, layerId, 20));
-  requireOk(edit.result);
-  const save = timed(() => session.save(profileDir));
-  requireOk(save.result);
-  const history = timed(() => commitStudioHistory(profileDir, before.result, { label: 'Timing', nowTicks: 0 }));
-  requireOk(history.result);
-  const summary = timed(() => studioProjectSummary(session.project, 'profile'));
-  console.log(JSON.stringify({
-    scenes: 6, tracedLayers: 20, projectBytes: bytesIn(project),
-    stageMs: { open: open.ms, snapshot: before.ms, edit: edit.ms, save: save.ms, history: history.ms, summary: summary.ms },
-  }));
-
+  console.log(JSON.stringify({ scenes: 6, tracedLayers: 20, projectBytes: bytesIn(project) }));
   server = createStudioServer({ projectsDir: join(root, 'projects'), proposalsDir: join(root, 'proposals'), port: 0 });
   const { host, port } = await server.listen({ port: 0 });
-  const base = 'http://' + host + ':' + port + '/api/projects/benchmark/timing/';
+  const projectUrl = 'http://' + host + ':' + port + '/api/projects/benchmark';
+  const sceneId = 'scn_2', layerId = 'lyr_1';
+  const saveAction = async (action, i) => {
+    const body = action === 'scene-phrase'
+      ? { sceneId, phrase: 'Synthetic phrase ' + (i % 2) }
+      : { sceneId, layerId, cueTicks: 20 * (1 + i % 2) };
+    const start = performance.now();
+    const response = await fetch(projectUrl + '/timing/' + action, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    requireOk(await response.json());
+    return performance.now() - start;
+  };
   let failed = false;
-  for (const action of ['scene-phrase', 'object-cue']) {
-    const times = [];
-    for (let i = 0; i < runs; i++) {
-      const body = action === 'scene-phrase'
-        ? { sceneId, phrase: 'Synthetic phrase ' + (i % 2) }
-        : { sceneId, layerId, cueTicks: 20 * (1 + i % 2) };
-      const start = performance.now();
-      const response = await fetch(base + action, { method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body) });
-      const result = await response.json();
-      requireOk(result);
-      times.push(performance.now() - start);
+  if (coldAction) {
+    const ms = await saveAction(coldAction, 0);
+    console.log(JSON.stringify({ action: coldAction, mode: 'cold direct POST', ms: Math.round(ms) }));
+  } else {
+    // The editor opens the project before a user can make a timing change.
+    // This GET also starts normal preview preparation, which a POST pauses.
+    const start = performance.now();
+    requireOk(await (await fetch(projectUrl)).json());
+    console.log(JSON.stringify({ mode: 'editor GET', ms: Math.round(performance.now() - start) }));
+    for (const action of ['scene-phrase', 'object-cue']) {
+      const times = [];
+      for (let i = 0; i < runs; i++) times.push(await saveAction(action, i));
+      const sorted = [...times].sort((a, b) => a - b);
+      const median = (sorted[Math.floor((runs - 1) / 2)] + sorted[Math.floor(runs / 2)]) / 2;
+      console.log(JSON.stringify({
+        action, mode: 'after editor GET', saves: runs, medianMs: Math.round(median), timesMs: times.map(Math.round),
+      }));
+      if (median >= 1000) failed = true;
     }
-    const sorted = [...times].sort((a, b) => a - b);
-    const median = (sorted[Math.floor((runs - 1) / 2)] + sorted[Math.floor(runs / 2)]) / 2;
-    console.log(JSON.stringify({ action, saves: runs, medianMs: Math.round(median), timesMs: times.map(Math.round) }));
-    if (median >= 1000) failed = true;
+  }
+  await server.close();
+  server = undefined;
+
+  // Separate processes keep each stage profile cold and independent of the
+  // endpoint series, including the expensive summary calculation.
+  if (!coldAction) {
+    for (const action of ['scene-phrase', 'object-cue']) {
+      const directory = join(root, 'profile-' + action);
+      cpSync(project, directory, { recursive: true });
+      const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--profile-child', action, directory], {
+        stdio: 'inherit',
+      });
+      if (child.status !== 0) throw new Error('Stage profiling failed.');
+    }
   }
   if (failed && !reportOnly) process.exitCode = 1;
 } finally {
