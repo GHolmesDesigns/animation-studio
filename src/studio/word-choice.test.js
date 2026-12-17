@@ -28,10 +28,12 @@ test('out-of-order, marker and short tail choices explain why they cannot be use
 
 test('a repeated passage that cannot be distinguished within the saved field limit is refused', () => {
   const passage = Array.from({ length: 45 }, (_, i) => 'word' + i).join(' ');
-  const p = project(passage + ' ' + passage + ' ending differs here');
+  const p = project(passage + ' ' + passage + ' ending differs here', ['Previously saved opening', null, null]);
+  const before = structuredClone(p);
   const choice = sceneWordChoice(p, 'scn_0', 45);
   assert.equal(choice.ok, false);
   assert.match(choice.message, /uniquely within 200 characters/);
+  assert.deepEqual(p, before, 'Refusing the occurrence must preserve the saved project');
 });
 
 test('picked phrases agree with the timing matcher across repeated and punctuated words', () => {
