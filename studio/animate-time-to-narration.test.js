@@ -262,7 +262,7 @@ test('Time to narration is disabled without words or with an empty phrase', () =
       { sceneId: 'scn_open', phrase: '' },
       { sceneId: 'scn_close', phrase: null },
     ]),
-    /Missing: scn_open/,
+    /Choose a starting word for Open/,
   );
 
   const doc = timeDocument();
@@ -446,10 +446,12 @@ test('success refresh returns the timed project, proposal table, and replaced ha
     overwrittenHandSet: result.overwrittenHandSet,
   });
   const text = walk(doc.resultRoot).map((el) => el.textContent).join(' ');
-  assert.match(text, /Proposal/);
+  assert.match(text, /2 scenes matched/);
+  assert.match(text, /Show details/);
+  assert.equal(walk(doc.resultRoot).find((el) => el.tagName === 'details')?.open ?? false, false);
   assert.match(text, /Open/);
   assert.match(text, /Mark/);
-  assert.match(text, /Hand-set values replaced/);
+  assert.match(text, /Hand-set timing replaced for Mark \(Open\)/);
   assert.match(text, /Mark \(Open\)/);
 });
 
@@ -600,4 +602,19 @@ test('the results table marks a picked word "picked" and a word from the rule "r
   assert.ok(text.includes('picked'), 'the picked row says picked');
   assert.ok(text.includes('rule'), 'the rule row says rule');
   assert.ok(!text.includes('plan'), 'no row says plan');
+});
+
+
+test('missing openings are named for the user and refused paths select the corresponding scene', () => {
+  const project = sampleProject();
+  project.scenes.push({ ...project.scenes[1], id: 'scn_middle', name: 'Middle' });
+  const scenes = [
+    { sceneId: 'scn_open', phrase: '' },
+    { sceneId: 'scn_middle', phrase: null },
+    { sceneId: 'scn_close', phrase: null },
+  ];
+  assert.equal(timeToNarrationDisabledReason(project, scenes), 'Choose a starting word for Open and Middle.');
+  assert.equal(refusedTimingSceneId({ errors: [{ path: '/scenes/1/phrase' }] }, scenes), 'scn_middle');
+  assert.equal(refusedTimingSceneId({ stoppedAt: { scene: 'scn_close' } }, scenes), 'scn_close');
+  assert.equal(refusedTimingSceneId({ errors: [{ path: '/scenes/9/phrase' }] }, scenes), null);
 });

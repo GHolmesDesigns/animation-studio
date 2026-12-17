@@ -41,6 +41,7 @@ import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 import { homeProjectExports } from './home.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { createWaveformCache } from './audio-waveform.js';
+import { sceneWordChoice } from './word-choice.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
   decodePathSegment,
@@ -828,6 +829,22 @@ export function createStudioServer(options = {}) {
           (session) => session.applyTimelineDrag(parsed.request), { label, nowTicks: now });
         if (!result.ok) { sendErrors(res, 400, result.errors); return; }
         sendJson(res, 200, { ok: true, project: result.summary }); return;
+      }
+
+      const wordChoiceMatch = pathname.match(/^\/api\/projects\/([^/]+)\/word-choice$/);
+      if (method === 'GET' && wordChoiceMatch) {
+        const decoded = decodePathSegment(wordChoiceMatch[1]);
+        if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
+        const sceneId = searchParams.get('sceneId');
+        const rawIndex = searchParams.get('wordIndex');
+        if (!sceneId || !rawIndex || !/^\d+$/.test(rawIndex) || !Number.isSafeInteger(Number(rawIndex))) {
+          sendErrors(res, 400, [studioError('body.invalid', '/word-choice', 'Choose a scene and a spoken word.')]); return;
+        }
+        const opened = openStudioProject(config.projectsDir, decoded.value);
+        if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
+        const choice = sceneWordChoice(opened.project, sceneId, Number(rawIndex));
+        if (!choice.ok) { sendErrors(res, 400, [studioError('word-choice.invalid', '/word-choice', choice.message)]); return; }
+        sendJson(res, 200, choice); return;
       }
 
       const timingMatch = pathname.match(

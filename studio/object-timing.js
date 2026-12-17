@@ -66,6 +66,12 @@ export function parseWordIndex(raw) {
   return { ok: true, wordIndex };
 }
 
+/** Match the production rule for spoken words, excluding transcriber markers.
+ * @param {string} text */
+export function isSpokenNarrationWord(text) {
+  return !/^\[[^\]]+\]$/.test(text.trim()) && /[\p{L}\p{N}]/u.test(text);
+}
+
 /**
  * @param {Record<string, any>} project
  * @returns {NarrationWordRow[]}

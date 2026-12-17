@@ -10,7 +10,7 @@ import {
   scrubMaxFrame,
   timingErrorMessage,
 } from './scene-timing.js';
-import { saveObjectTiming } from './object-timing.js';
+import { isSpokenNarrationWord, narrationWordRows, saveObjectTiming } from './object-timing.js';
 import { createSelectedItemPanel, isPathlessDrawLayer, layerCueToSceneTime, MAX_SCENE_PHRASE_LENGTH, panelFieldValue, panelLayerStart, shouldSelectDraggedScene } from './selected-item-panel.js';
 import {
   renderTimeline,
@@ -20,6 +20,7 @@ import {
 } from './timeline.js';
 import { createTimelineDragQueue } from './timeline-drag-queue.js';
 import { createWaveformLoader } from './timeline-audio.js';
+import { createWordPicker } from './word-picker.js';
 import { createPanelSaveQueue } from './panel-save-queue.js';
 import { createTimingWriteBarrier } from './timing-write-barrier.js';
 import {
@@ -255,6 +256,13 @@ const selectedPanel = selectedItemRoot ? createSelectedItemPanel(document, selec
   onSelectLayer: (id) => { chooseAnimateLayer(id); document.getElementById('selected-layer-' + id)?.focus(); },
   onSave: queueSelectedItemSave,
   onPhraseChange: () => renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView),
+}) : null;
+const wordPickerRoot = document.getElementById('word-picker');
+const wordPicker = wordPickerRoot ? createWordPicker(document, wordPickerRoot, {
+  onSeek(frame) { stopPlayback(); void showFrame(frame); },
+  resolve: resolveSceneWord,
+  onChoose: choosePickedWord,
+  onClosing: chooseWordlessClosing,
 }) : null;
 const composeSceneList = document.getElementById('compose-scene-list');
 const composeSceneEmpty = document.getElementById('compose-scene-empty');
@@ -706,9 +714,62 @@ function clearSceneTiming() {
   selectedObjectSceneId = null;
   selectedAnimateLayerId = null;
   selectedPanel?.reset();
+  wordPicker?.reset();
   if (timelineRoot) resetTimeline(timelineRoot);
   setSceneTimingStatus('');
   setTimelineStatus('');
+}
+
+/** @param {import('./scene-timing.js').SceneTimingView} view */
+function renderWordPicker(view) {
+  wordPicker?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
+}
+
+/** Read-only validation uses the saved preceding phrases after pending edits. */
+async function resolveSceneWord(sceneId, index) {
+  const projectId = currentProjectId, generation = timingGeneration;
+  await panelSaveQueue.settled();
+  if (!projectId || projectId !== currentProjectId || generation !== timingGeneration)
+    return { ok: false, message: 'The project is no longer open.' };
+  const query = new URLSearchParams({ sceneId, wordIndex: String(index) });
+  const response = await projectFetch('/api/projects/' + encodeURIComponent(projectId) + '/word-choice?' + query);
+  const body = await response.json();
+  return response.ok && body.ok ? { ok: true, phrase: body.phrase }
+    : { ok: false, message: body.errors?.[0]?.message ?? 'This word cannot be used.' };
+}
+
+/** @param {string} sceneId @param {string | null} layerId @param {number} index @param {string} [phrase] */
+async function choosePickedWord(sceneId, layerId, index, phrase) {
+  if (!selectedPanel || !currentTimingView || sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
+    return { ok: false, message: 'The selected item changed. Choose the word again.' };
+  await panelSaveQueue.settled();
+  if (sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
+    return { ok: false, message: 'The selected item changed. Choose the word again.' };
+  if (!narrationWordRows(currentTimingView).some((word) => word.index === index && isSpokenNarrationWord(word.text))) {
+    return { ok: false, message: 'Choose a spoken narration word.' };
+  }
+  const selectionAtStart = animateSelectionRevision;
+  const result = await selectedPanel.pick(layerId
+    ? { field: 'layer-anchor', sceneId, layerId, raw: String(index) }
+    : { field: 'phrase', sceneId, raw: phrase ?? '' });
+  if (!result.ok || !currentTimingView || selectionAtStart !== animateSelectionRevision) return result;
+  if (layerId) { renderSelectedPanel(currentTimingView); return result; }
+  const scenes = currentScenePhrases(currentProjectSummary ?? currentTimingView);
+  const at = scenes.findIndex((scene) => scene.sceneId === sceneId);
+  const missing = (scene) => typeof scene.phrase !== 'string' || scene.phrase.trim() === '';
+  const next = scenes.slice(at + 1).find(missing) ?? scenes.slice(0, at).find(missing);
+  if (next) chooseAnimateScene(next.sceneId);
+  return result;
+}
+
+/** @param {string} sceneId */
+async function chooseWordlessClosing(sceneId) {
+  if (!selectedPanel || currentTimingView?.scenes.at(-1)?.id !== sceneId || selectedAnimateLayerId)
+    return { ok: false, message: 'Only the last scene can have no words.' };
+  await panelSaveQueue.settled();
+  if (currentTimingView?.scenes.at(-1)?.id !== sceneId || selectedObjectSceneId !== sceneId || selectedAnimateLayerId)
+    return { ok: false, message: 'The selected item changed. Choose the word again.' };
+  return await selectedPanel.pick({ field: 'phrase', sceneId, raw: '' });
 }
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
@@ -717,6 +778,7 @@ function renderSelectedPanel(view) {
   selectedObjectSceneId = scene?.id ?? null;
   if (!scene?.layers.some((layer) => layer.id === selectedAnimateLayerId)) selectedAnimateLayerId = null;
   selectedPanel?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
+  renderWordPicker(view);
 }
 
 /**
@@ -746,6 +808,7 @@ function applyTimingView(view, options = {}) {
   if (sequenceNotice) renderSceneSequenceNotice(document, sequenceNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(); });
   if (options.preservePanel) selectedPanel?.refresh(view);
   else { selectedPanel?.reset(); renderSelectedPanel(view); }
+  renderWordPicker(view);
   renderTimelinePanel(view);
   renderNarrationControls(currentProjectSummary ?? view);
   renderMusicControls(currentProjectSummary ?? view);
@@ -1059,14 +1122,12 @@ async function onTimeToNarration() {
             },
           });
         }
-        // Leave the timing surface, timeline and phrase fields as they were.
+        if (result.sceneId) chooseAnimateScene(result.sceneId);
+        // A refusal keeps all saved timing unchanged.
         return;
       }
       setTimeToNarrationProgress('');
-      setAnimateTimeToNarrationStatus(
-        animateTimeToNarrationStatus,
-        'Timed the project to its narration.',
-      );
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
       if (animateTimeToNarrationResult) {
         renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
           project: result.project,
@@ -1128,6 +1189,7 @@ function renderTimelinePanel(view) {
       musicControls: animateMusicControls, musicStatus: animateMusicStatus,
       onAddVoice: () => { if (!narrationBusy && animateNarrationWavInput) { animateNarrationWavInput.value = ''; animateNarrationWavInput.click(); } },
       onAddMusic: () => { if (!musicBusy && animateMusicInput) { animateMusicInput.value = ''; animateMusicInput.click(); } },
+      onSelectWord: (index) => wordPicker?.select(index, false),
       onLoadWords: () => { if (!narrationBusy && animateNarrationWordsInput) { animateNarrationWordsInput.value = ''; animateNarrationWordsInput.click(); } },
     },
     onSeek: (frame) => { stopPlayback(); void showFrame(frame); },

@@ -42,3 +42,18 @@ test('waveforms are cached by saved content and stale replacements are refused',
   assert.equal(await loader.load('cut', 'voice', 'new'), fresh);
   assert.deepEqual(requests, ['/api/projects/cut/audio-waveform/voice', '/api/projects/cut/audio-waveform/voice']);
 });
+
+
+test('transcriber markers and punctuation are never offered as spoken timeline words', () => {
+  const marked = [
+    { index: 0, text: '[MUSIC]', startTicks: 0 },
+    { index: 1, text: '—', startTicks: 120 },
+    { index: 2, text: 'Hello', startTicks: 600 },
+    { index: 3, text: 'world', startTicks: 1200 },
+  ];
+  for (const mode of ['scene', 'custom', 'whole']) {
+    const labels = layoutVoiceWords(marked, [{ cueTicks: 0, phrase: null }], mode, 100, 500, measure);
+    assert.ok(labels.every((label) => label.index === null || label.index >= 2), mode + ' must exclude markers');
+    assert.ok(labels.every((label) => !label.text.includes('[MUSIC]') && !label.text.includes('—')));
+  }
+});
