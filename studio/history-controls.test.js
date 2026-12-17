@@ -746,7 +746,8 @@ test('the project top bar wires undo and redo without reloading the page', () =>
   assert.match(applyBody, /showComposeCuePreview/);
   assert.match(applyBody, /renderPreflight/);
   assert.match(applyBody, /history\.replaceState/);
-  assert.match(applyBody, /showFrame/);
+  assert.match(applyBody, /const picture = applyTimingView\(view\)/);
+  assert.match(applyBody, /await picture/);
   assert.match(applyBody, /focusComposeSceneRow/);
   assert.equal(/location\.reload/.test(applyBody), false);
   assert.equal(/location\.assign/.test(applyBody), false);

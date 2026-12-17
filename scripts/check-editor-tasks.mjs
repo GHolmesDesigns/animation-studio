@@ -11,6 +11,10 @@ import { createEditorTaskFixture, SCENE_IDS, SCENE_NAMES, SCENE_TICKS } from './
 import { openTaskBrowser, until } from './editor-task-browser.mjs';
 import { classifyEditorTask } from './editor-task-results.mjs';
 import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
+import { layerFinishedFrame, sceneFinishedBoundaryFrame, sceneTimingView } from '../studio/scene-timing.js';
+import { formatMoment } from '../studio/time.js';
+import { ProjectSession } from '../src/project/index.js';
+import { objectsScene } from '../src/project/testing/pen-wait-scenes.js';
 
 // Remove a task only when its controls become visible without scrolling.
 const KNOWN_VISIBILITY_FAILURES = new Set([]);
@@ -40,8 +44,19 @@ try {
   const before = fingerprint(originalRoot);
   const projects = join(root, 'projects');
   mkdirSync(projects);
+  process.env.STUDIO_PROJECTS_DIR = projects;
   const copy = join(projects, 'check');
   cpSync(original, copy, { recursive: true });
+  const boundaryArt = join(root, 'boundary-art');
+  mkdirSync(boundaryArt);
+  const boundaryScene = objectsScene(boundaryArt, [{ id: 'lyr_a', name: 'Line', ticks: 300 }],
+    { sceneId: 'scn_a', name: 'Boundary scene' });
+  const boundarySession = new ProjectSession();
+  assert.equal(boundarySession.create('boundary', 'Boundary', [{ scene: boundaryScene, cueTicks: 0 }]).ok, true);
+  const boundaryEnd = boundarySession.project.scenes[0].timeline.durationFrames;
+  const boundaryDir = join(projects, 'boundary');
+  assert.equal(boundarySession.save(boundaryDir).ok, true);
+  const boundaryBefore = fingerprint(boundaryDir);
   const disk = () => JSON.parse(readFileSync(join(copy, 'project.json'), 'utf8'));
   const readWhen = async (predicate, description) => until(() => {
     let project;
@@ -105,6 +120,24 @@ try {
     await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === " + JSON.stringify(SCENE_NAMES[index])),
       'selection of ' + SCENE_NAMES[index]);
   }
+  async function checkPicture(selector, frame, sceneId, projectId = 'check') {
+    const time = formatMoment(frame * 20);
+    await until(() => evaluate('(() => { const image = document.querySelector(' + JSON.stringify(selector) + ');'
+      + 'return !!image && !image.hidden && image.naturalWidth > 0 && image.alt.endsWith(' + JSON.stringify(time) + ')'
+      + ' && document.querySelector("#preview-updating")?.hidden; })()'), 'picture at ' + time);
+    const same = await evaluate('(async () => {'
+      + 'const shown = document.querySelector(' + JSON.stringify(selector) + ');'
+      + 'const response = await fetch("/api/projects/' + projectId + '/preview?frame=' + frame + '&format=png&scene=' + encodeURIComponent(sceneId) + '");'
+      + 'if (!response.ok) return false; const expected = await createImageBitmap(await response.blob());'
+      + 'const pixels = (image) => { const canvas = document.createElement("canvas");'
+      + 'canvas.width = image.naturalWidth || image.width; canvas.height = image.naturalHeight || image.height;'
+      + 'const ctx = canvas.getContext("2d"); ctx.drawImage(image, 0, 0);'
+      + 'return ctx.getImageData(0, 0, canvas.width, canvas.height).data; };'
+      + 'const a = pixels(shown), b = pixels(expected); expected.close();'
+      + 'return a.length === b.length && a.every((v, i) => v === b[i]); })()');
+    assert.equal(same, true, selector + ' must match the selected scene picture at ' + time);
+    return { frame, time, pixelsMatch: same };
+  }
   async function run(id, name, action) {
     task = { id, name, controls: [], clicks: 0, diagnosticClicks: 0, keys: [], saved: null, error: null };
     const start = performance.now();
@@ -114,6 +147,25 @@ try {
     Object.assign(task, classifyEditorTask(task, KNOWN_VISIBILITY_FAILURES));
     results.push(task);
   }
+
+  await browser.navigate(base + '/projects/boundary?mode=animate');
+  await until(() => evaluate('!!document.querySelector("#selected-layer-lyr_a")'), 'boundary layer');
+  await evaluate('document.querySelector("#selected-layer-lyr_a").click()');
+  await until(() => evaluate('Number(document.querySelector("#scrub").value) === ' + boundaryEnd
+    + ' && document.querySelector("#preview-scene-status").textContent.includes("Completed scene inspection")'), 'completed boundary');
+  const boundaryPicture = await checkPicture('#preview-frame', boundaryEnd, 'scn_a', 'boundary');
+  await evaluate('document.querySelector("#btn-step-back").click()');
+  await until(() => evaluate('Number(document.querySelector("#scrub").value) === ' + (boundaryEnd - 1)
+    + ' && document.querySelector("#preview-scene-status").hidden'), 'step back to video');
+  await checkPicture('#preview-frame', boundaryEnd - 1, 'scn_a', 'boundary');
+  await evaluate('document.querySelector("#selected-layer-lyr_a").click()');
+  await until(() => evaluate('Number(document.querySelector("#scrub").value) === ' + boundaryEnd), 'boundary again');
+  await evaluate('document.querySelector("#btn-play").click()');
+  await until(() => evaluate('document.querySelector("#preview-scene-status").hidden'
+    + ' && Number(document.querySelector("#scrub").value) < ' + boundaryEnd), 'play returns to video');
+  assert.deepEqual(fingerprint(boundaryDir), boundaryBefore, 'Boundary inspection must not write project files');
+  await browser.navigate(base + '/projects/check?mode=animate');
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'walkthrough restored');
 
   let beforeDrawing;
   await run(1, 'Say how long the video is', async () => {
@@ -210,15 +262,28 @@ try {
 
   await run(5, 'Make one drawing start 0.5 s later', async () => {
     await selectScene(0);
+    const beforeSelection = fingerprint(copy);
+    const response = await fetch(base + '/api/projects/check');
+    const { project: summary } = await response.json();
+    const view = sceneTimingView(summary);
+    const scene = view.scenes[0];
+    const layerFrame = layerFinishedFrame(scene, 'lyr_first');
+    const sceneFrame = sceneFinishedBoundaryFrame(scene);
+    assert.notEqual(layerFrame, null);
+    assert.notEqual(sceneFrame, null);
     await click('#selected-layer-lyr_first');
     await until(() => evaluate("!!document.querySelector('#selected-layer-cue-scn_001-lyr_first')"), 'drawing start field');
+    await until(() => evaluate('Number(document.querySelector("#scrub").value) === ' + layerFrame), 'layer drawing end');
+    const layerPicture = await checkPicture('#preview-frame', layerFrame, scene.id);
+    const scenePicture = await checkPicture('#selected-scene-picture', sceneFrame, scene.id);
+    assert.deepEqual(fingerprint(copy), beforeSelection, 'Selecting a layer or scene must leave project files unchanged');
     beforeDrawing = disk();
     const before = beforeDrawing.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks;
     const desired = before + 300;
     const absolute = beforeDrawing.scenes[0].cueTicks + desired;
     await edit('#selected-layer-cue-scn_001-lyr_first', (absolute / 600).toFixed(2));
     await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks === desired, 'saved drawing start');
-    return { beforeTicks: before, savedTicks: desired, delayTicks: 300 };
+    return { beforeTicks: before, savedTicks: desired, delayTicks: 300, layerPicture, scenePicture, selectionWrites: 0 };
   });
 
   await run(6, 'Undo the drawing change', async () => {
@@ -249,6 +314,8 @@ try {
   console.log('# Editor timing walkthrough');
   console.log('\nBrowser: ' + browser.browser + ', headless, 1440 × 900. Synthetic eight-scene project, 48 s. Audio: ' + audioKind + '.');
   console.log('\nSource fixture hashes unchanged: ' + Object.keys(before).length + ' files. External requests blocked: ' + browser.blocked.length + '.');
+  console.log('\nCompleted boundary check: ' + JSON.stringify(boundaryPicture)
+    + '. Step and Play returned to video. Boundary project files unchanged.');
   console.log('\nKnown visibility failures: ' + ([...KNOWN_VISIBILITY_FAILURES].join(', ') || 'none') + '.');
   console.log('\n| Task | Result | Clicks | Keys (count) | Elapsed | Saved value |\n| --- | --- | ---: | --- | ---: | --- |');
   for (const r of results) {

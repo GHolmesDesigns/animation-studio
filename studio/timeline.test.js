@@ -67,6 +67,18 @@ function mount(view, selection = 'scn_1') {
   return { doc, root, seeks, scenes };
 }
 
+test('the playhead can show a completed boundary and returns to the normal frame range', () => {
+  const view = project(6, 1);
+  const { doc } = mount(view);
+  setTimelinePlayhead(doc, view.durationFrames, false, true);
+  const ruler = doc.getElementById('timeline-playhead');
+  assert.equal(ruler.getAttribute('aria-valuetext'), '0:06.00');
+  assert.equal(ruler.getAttribute('aria-valuemax'), '6');
+  setTimelinePlayhead(doc, view.durationFrames);
+  assert.equal(ruler.getAttribute('aria-valuetext'), '0:05.97');
+  assert.notEqual(ruler.getAttribute('aria-valuemax'), '6');
+});
+
 test('the whole video fits the viewport for short, ordinary and long projects', () => {
   for (const duration of [6, 57, 1440]) {
     const { root } = mount(project(duration));
@@ -174,7 +186,7 @@ test('Animate routes scene choice to the picture and leaves edits in number fiel
   const js = readFileSync(new URL('./studio.js', import.meta.url), 'utf8');
   const timeline = readFileSync(new URL('./timeline.js', import.meta.url), 'utf8');
   assert.match(js, /function chooseAnimateScene[\s\S]*?void showFrame\(frame, sceneIsCovered\(currentTimingView, sceneId, frame\) \? sceneId : null\)/);
-  assert.match(js, /setTimelinePlayhead\(document, frame, playing\)/);
+  assert.match(js, /setTimelinePlayhead\(document, frame, playing, previewSceneBoundary && frame === durationFrames\)/);
   assert.doesNotMatch(timeline, /\bfetch\s*\(/);
 });
 

@@ -1800,7 +1800,8 @@ test('the project page mounts the selected panel and refreshes preview only afte
   assert.match(js, /from '\.\/object-timing\.js'/);
   assert.match(js, /saveObjectTiming\(/);
   assert.match(js, /if \(!result\.ok\) return \{ ok: false, message: result\.message/);
-  assert.match(js, /if \(result\.posted && result\.view\) \{[\s\S]*?applyTimingView\(result\.view, \{ preservePanel: true \}\)[\s\S]*?void showFrame\(currentFrame\)/);
+  assert.match(js, /if \(result\.posted && result\.view\) \{[\s\S]*?applyTimingView\(result\.view, \{ preservePanel: true \}\)/);
+  assert.match(js, /function applyTimingView\([\s\S]*?frameQueue\.invalidate\(\)[\s\S]*?return showFrame\(currentFrame\)/);
 });
 
 /**

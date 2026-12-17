@@ -51,6 +51,24 @@ export function cuePreviewFrame(cueFrames) {
   return cueFrames;
 }
 
+/** The scene's completed picture at its exclusive end, for read-only inspection.
+ * @param {SceneTimingRow} scene */
+export function sceneFinishedBoundaryFrame(scene) {
+  if (!Number.isInteger(scene.cueTicks) || !Number.isInteger(scene.durationTicks) || !scene.durationTicks || scene.durationTicks < 1) return null;
+  return Math.ceil((scene.cueTicks + scene.durationTicks) / TICKS_PER_FRAME);
+}
+
+/** The first project frame showing the completed layer, within its scene.
+ * @param {SceneTimingRow} scene @param {string} layerId */
+export function layerFinishedFrame(scene, layerId) {
+  if (!scene.layers.some((layer) => layer.id === layerId) || !scene.durationTicks || scene.durationTicks < 1) return null;
+  const cue = scene.objectCues.find((row) => row.layerId === layerId);
+  const end = Number.isFinite(cue?.drawEndTicks) ? cue.drawEndTicks
+    : (cue?.visibleFromTicks ?? cue?.cueTicks ?? 0) + (cue?.drawDurationTicks ?? cue?.normalDrawDurationTicks ?? 0);
+  const boundary = sceneFinishedBoundaryFrame(scene);
+  return boundary === null ? null : Math.min(boundary, Math.max(scene.cueFrames, Math.ceil((scene.cueTicks + end) / TICKS_PER_FRAME)));
+}
+
 /** Whether a later scene covers the selected scene at this video frame.
  * @param {SceneTimingView} view @param {string} sceneId @param {number} frame */
 export function sceneIsCovered(view, sceneId, frame) {
