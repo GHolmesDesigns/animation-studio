@@ -11,7 +11,7 @@ import { buildPcmWav, importPreparedScene, reorderObjectPaths, TICKS_PER_FRAME }
 import {
   DEFAULT_EXPORT_SETTINGS, PROJECT_FILE, RENDERS_DIR, SNAPSHOT_FILE,
   ProjectSession, createProject, engineIdentity, loadRenderSnapshot,
-  remasterScene,
+  remasterScene, migrateSnapshotDocument, validateSnapshotDocument,
 } from './index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -226,4 +226,45 @@ test('unsaved projects and empty font pins report clear preflight blockers', () 
   const freezeUnsaved = session.freeze('cut_unsaved');
   assert.equal(freezeUnsaved.ok, false);
   assert.ok(freezeUnsaved.errors.some((e) => e.code === 'snapshot.unsaved'));
+});
+
+test('frozen snapshots preserve picked movement and validate and migrate its provenance', () => {
+  const { session, dir } = savedApprovedProject();
+  try {
+    const words = join(dir, 'words.json');
+    writeFileSync(words, JSON.stringify({
+      narrationSha256: session.project.narration.sha256, engine: 'fixture', model: 'manual',
+      words: [{ text: 'mark', startSeconds: 0, endSeconds: 0.2 }],
+    }));
+    assert.equal(session.importNarrationWords(words).ok, true);
+    assert.equal(session.setObjectAnchor('scn_intro', 'lyr_desk', 0, { picked: true }).ok, true);
+    assert.equal(session.setObjectCue('scn_intro', 'lyr_desk', 20).ok, true);
+    assert.equal(session.save(dir).ok, true);
+    const frozen = session.freeze('cut_provenance');
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
+    const document = frozen.snapshot.document;
+    const cue = document.scenes[0].objectCues.find((item) => item.layerId === 'lyr_desk');
+    assert.equal(cue.anchorMoved, true);
+    assert.deepEqual(validateSnapshotDocument(document), []);
+    const loaded = loadRenderSnapshot(join(dir, RENDERS_DIR, 'cut_provenance'));
+    assert.equal(loaded.ok, true);
+    assert.equal(loaded.snapshot.scenes[0].objectCues.find((item) => item.layerId === 'lyr_desk').anchorMoved, true);
+    const invalid = structuredClone(document);
+    const bad = invalid.scenes[0].objectCues.find((item) => item.layerId === 'lyr_desk');
+    delete bad.anchorPicked;
+    bad.anchorMatchedTicks = -1;
+    assert.ok(validateSnapshotDocument(invalid).some((error) => error.path.endsWith('/anchorMoved')));
+    assert.ok(validateSnapshotDocument(invalid).some((error) => error.path.endsWith('/anchorMatchedTicks')));
+    const old = structuredClone(document);
+    old.schemaVersion = 5;
+    const oldCue = old.scenes[0].objectCues.find((item) => item.layerId === 'lyr_desk');
+    delete oldCue.anchorMoved;
+    const identity = old.inputIdentities.scenes[0];
+    identity.objectCuesSha256 = createHash('sha256').update(JSON.stringify(old.scenes[0].objectCues)).digest('hex');
+    const migrated = migrateSnapshotDocument(old);
+    assert.equal(migrated.ok, true);
+    assert.deepEqual(migrated.document.scenes, old.scenes);
+    assert.deepEqual(migrated.document.inputIdentities, old.inputIdentities);
+    assert.deepEqual(validateSnapshotDocument(migrated.document), []);
+  } finally { cleanup(dir); }
 });

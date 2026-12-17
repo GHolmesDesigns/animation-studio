@@ -519,23 +519,14 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
     return failed([{ code: 'scene.identity', path: '/scenes', message: `Revised scene id must stay "${sceneId}".` }]);
   }
   const previous = project.scenes[index];
-  // Keep cues that still name a layer in the revised scene; fill any new layers
-  // from the engine's natural starts so a draw-order edit does not wipe timing.
-  const natural = deriveObjectCues(scene, authorTiming(resolveTimeline(scene)));
-  const kept = new Map(previous.objectCues
-    .filter((c) => scene.layers.some((l) => l.id === c.layerId))
-    .map((c) => [c.layerId, c]));
-  const objectCues = natural.map((c) => {
-    const prior = kept.get(c.layerId);
-    if (!prior) return cloneObjectCue(c);
-    return {
-      layerId: c.layerId,
-      cueTicks: prior.cueTicks,
-      drawDurationTicks: prior.drawDurationTicks ?? null,
-      reveal: prior.reveal ? { ...prior.reveal } : cloneObjectCue(c).reveal,
-      anchor: prior.anchor ? { wordIndex: prior.anchor.wordIndex } : null,
-      ...(prior.anchor && prior.anchorPicked === true ? { anchorPicked: /** @type {const} */ (true) } : {}),
-    };
+  // Retain authored cues for every remaining layer, including pathless layers.
+  // New drawn layers get their natural starts. Removed layers have no cue.
+  const natural = new Map(deriveObjectCues(scene, authorTiming(resolveTimeline(scene)))
+    .map((cue) => [cue.layerId, cue]));
+  const kept = new Map(previous.objectCues.map((cue) => [cue.layerId, cue]));
+  const objectCues = scene.layers.flatMap((layer) => {
+    const cue = kept.get(layer.id) ?? natural.get(layer.id);
+    return cue ? [cloneObjectCue(cue)] : [];
   });
   const applied = applyCues(scene, objectCues, previous.holdTicks);
   if (!applied.ok) return failed(applied.errors);

@@ -189,6 +189,8 @@ export function studioProjectSummary(project, folderId) {
           reveal: cue.reveal?.mode ?? 'draw',
           anchor: cue.anchor == null ? null : { wordIndex: cue.anchor.wordIndex },
           ...(cue.anchor != null && cue.anchorPicked === true ? { anchorPicked: true } : {}),
+          ...(cue.anchorMoved === true ? { anchorMoved: true } : {}),
+          ...(cue.anchorMatchedTicks !== undefined ? { anchorMatchedTicks: cue.anchorMatchedTicks } : {}),
         })),
       };
     }),

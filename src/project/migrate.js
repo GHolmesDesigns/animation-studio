@@ -161,6 +161,19 @@ export const MIGRATIONS = Object.freeze({
     schemaVersion: 11,
     scenes: doc.scenes.map((scene) => ({ ...scene, transitionIn: /** @type {const} */ ('wipe') })),
   }),
+  /** Earlier projects cannot establish whether a picked drawing was moved.
+   * @param {ProjectDocument} doc */
+  12: (doc) => ({
+    ...doc,
+    schemaVersion: 12,
+    scenes: doc.scenes.map((scene) => ({
+      ...scene,
+      objectCues: scene.objectCues.map((cue) => {
+        const { anchorMoved: _moved, anchorMatchedTicks: _matched, ...prior } = cue;
+        return prior;
+      }),
+    })),
+  }),
 });
 
 /**

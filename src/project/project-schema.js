@@ -4,6 +4,7 @@
 // Schema 7 stores each scene's narration opening phrase (decision 0077 / C129).
 // Schema 8 records which word ties were picked by hand (decision 0089 / C154).
 // Schema 9 stores the project's frame size (decision 0100 / C168).
+// Schema 12 records the matched start and explicit movement of picked words (decision 0116).
 //
 // The project document is external input on open: nothing here trusts its shape.
 // Validation collects every problem it can find so an animator can fix the
@@ -13,7 +14,7 @@ import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 11;
+export const PROJECT_SCHEMA_VERSION = 12;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -53,6 +54,8 @@ const TICKS_PER_FRAME = 20;
  *   reveal: ObjectReveal,
  *   anchor: ObjectAnchor,
  *   anchorPicked?: true,
+ *   anchorMoved?: true,
+ *   anchorMatchedTicks?: number,
  *   visibleFromTicks?: number,
  * }} ObjectCue
  * @typedef {{
@@ -389,6 +392,7 @@ function validateSceneCues(scene, at, schemaVersion, narrationWords, fail) {
     }
     if (schemaVersion >= 6) {
       validateObjectAnchor(cue, cueAt, narrationWords, fail);
+      if (schemaVersion >= 12) validateAnchorProvenance(cue, cueAt, fail);
     }
     if (Object.prototype.hasOwnProperty.call(cue, 'visibleFromTicks')) {
       if (!Number.isInteger(cue.visibleFromTicks) || /** @type {number} */ (cue.visibleFromTicks) <= 0
@@ -397,6 +401,21 @@ function validateSceneCues(scene, at, schemaVersion, narrationWords, fail) {
       }
     }
   });
+}
+
+/** Validate the optional history of a picked word in projects and frozen snapshots.
+ * @param {Record<string, unknown>} cue @param {string} at
+ * @param {(code: string, path: string, message: string) => void} fail */
+export function validateAnchorProvenance(cue, at, fail) {
+  if (Object.prototype.hasOwnProperty.call(cue, 'anchorMoved')
+    && (cue.anchorMoved !== true || cue.anchorPicked !== true || !isObject(cue.anchor))) {
+    fail('anchor.invalid', `${at}/anchorMoved`, 'anchorMoved is true only for a picked word.');
+  }
+  if (Object.prototype.hasOwnProperty.call(cue, 'anchorMatchedTicks')
+    && (cue.anchorPicked !== true || !isObject(cue.anchor) || !Number.isSafeInteger(cue.anchorMatchedTicks)
+      || /** @type {number} */ (cue.anchorMatchedTicks) < 0)) {
+    fail('anchor.invalid', `${at}/anchorMatchedTicks`, 'The matched start must be a non-negative integer tick on a picked word.');
+  }
 }
 
 /**
