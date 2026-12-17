@@ -3,7 +3,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { measureVisibility } from './editor-task-visibility.mjs';
+import { measureVisibility, observeAnimateCounts, rawCountPairs } from './editor-task-visibility.mjs';
 
 export async function until(check, description, timeout = 15000) {
   const deadline = Date.now() + timeout;
@@ -86,7 +86,8 @@ export async function openTaskBrowser(root, base) {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source:
       'window.measureTaskVisibility = (selector) => { const el = document.querySelector(selector); return el ? (' +
-      measureVisibility.toString() + ')(el, {width: innerWidth, height: innerHeight}, getComputedStyle) : null; };'
+      measureVisibility.toString() + ')(el, {width: innerWidth, height: innerHeight}, getComputedStyle) : null; };' +
+      'const rawCountPairs = ' + rawCountPairs.toString() + '; (' + observeAnimateCounts.toString() + ')();'
     });
     const version = await send('Browser.getVersion');
     return { send, evaluate, blocked, browser: version.product,

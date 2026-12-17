@@ -471,6 +471,27 @@ try {
 
     return { wordPickByteIdenticalUndo: true, layerMatchByteIdenticalUndo: true, matchReceipt };
   });
+  // Keep the full walkthrough's visibility checks intact. Hold the status
+  // response at a known point to verify the live announcement independently
+  // of how quickly the local preview worker finishes.
+  const observedCounts = await evaluate("window.animateRawCounts || []");
+  assert.deepEqual(observedCounts, [], 'Visible Animate text must not expose raw counts');
+  const beforeProgress = fingerprint(copy);
+  await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
+    "(() => { const original = window.fetch.bind(window); window.fetch = (input, options) => " +
+    "String(input).endsWith('/preview-status') ? Promise.resolve(new Response(" +
+    "JSON.stringify({ready:360,total:1440}), {headers:{'Content-Type':'application/json'}})) : original(input, options); })();"
+  });
+  await browser.navigate(base + '/projects/check?mode=animate');
+  await until(() => evaluate("document.querySelector('#preview-image-status')?.textContent === 'Preview ready to 0:12 of 0:48.'"),
+    'video-time preview announcement');
+  const progress = await evaluate("(() => {const e=document.querySelector('#preview-image-status');return {" +
+    "text:e.textContent,role:e.getAttribute('role'),visibility:window.measureTaskVisibility('#preview-image-status')};})()");
+  assert.equal(progress.role, 'status', 'Preview progress must be announced to assistive technology');
+  assert.equal(progress.visibility.visible, true, 'Preview progress must be fully visible');
+  await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  assert.deepEqual(await evaluate("window.animateRawCounts || []"), [], 'The progress announcement must use video time');
+  assert.deepEqual(fingerprint(copy), beforeProgress, 'Reading preview progress must not write project files');
 
   assert.deepEqual(fingerprint(originalRoot), before, 'Generated source fixture changed');
   fixtureUnchanged = true;
@@ -483,6 +504,8 @@ try {
   console.log('\nCompleted boundary check: ' + JSON.stringify(boundaryPicture)
     + '. Step and Play returned to video. Boundary project files unchanged.');
   console.log('\nKnown visibility failures: ' + ([...KNOWN_VISIBILITY_FAILURES].join(', ') || 'none') + '.');
+  console.log('\nPreview progress: ' + progress.text + ' Visible, role=status. ' +
+    'No raw counts observed. Project files unchanged. Synthetic status response.');
   console.log('\n| Task | Result | Clicks | Keys (count) | Elapsed | Saved value |\n| --- | --- | ---: | --- | ---: | --- |');
   for (const r of results) {
     const status = r.pass ? 'Pass' : r.known ? 'Fail (known)' : 'Fail';

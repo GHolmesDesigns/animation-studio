@@ -98,7 +98,7 @@ import {
 import { applyFrameAspect } from './frame-size.js';
 import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
 import { hidePreviewPicture, previewClockMaximum, updatePreviewPictureStatus } from './preview-picture.js';
-import { formatExportProgress, formatLength, formatMoment, formatPlayhead, TICKS_PER_FRAME } from './time.js';
+import { formatExportProgress, formatLength, formatMoment, formatPlayhead, formatPreviewPreparation, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
   renderOutputMatrix,
@@ -702,8 +702,8 @@ async function updateSelectedSceneThumbnail(view) {
 }
 
 function updatePreviewPreparationStatus(ready, total) {
-  if (!previewImageStatus || !Number.isFinite(ready) || !Number.isFinite(total)) return;
-  previewImageStatus.textContent = ready < total ? `Preparing preview pictures: ${ready} of ${total}.` : '';
+  const label = formatPreviewPreparation(ready, total);
+  if (previewImageStatus && label !== null) previewImageStatus.textContent = label;
 }
 
 function stopPreviewStatusPolling() {

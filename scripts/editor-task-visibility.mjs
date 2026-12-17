@@ -33,3 +33,30 @@ export function measureVisibility(element, viewport, styleOf) {
   return { visible: rendered && inWindow && clips.every((clip) => clip.inside),
     rendered, inWindow, rect: box(rect), clips };
 }
+
+// Clock values contain colons or periods. Bare numeric pairs expose frame or
+// tick counts where Animate should show video time.
+export function rawCountPairs(text) {
+  return [...String(text).matchAll(/(?<![\d:.])\d+\s+of\s+\d+(?!\d|:\d|\.\d)(?!\s+words\b)/gi)]
+    .map((match) => match[0]);
+}
+
+// Observe rendered Animate text, including transient progress announcements.
+// This function and rawCountPairs are installed in the disposable browser.
+export function observeAnimateCounts() {
+  window.animateRawCounts = [];
+  let pending = false;
+  const check = () => {
+    pending = false;
+    const panel = document.getElementById('mode-panel-animate');
+    if (!panel || !panel.getClientRects().length || getComputedStyle(panel).visibility === 'hidden') return;
+    for (const pair of rawCountPairs(panel.innerText)) {
+      if (!window.animateRawCounts.includes(pair)) window.animateRawCounts.push(pair);
+    }
+  };
+  const observer = new MutationObserver(() => {
+    if (!pending) { pending = true; requestAnimationFrame(check); }
+  });
+  observer.observe(document, { subtree: true, childList: true, characterData: true,
+    attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+}

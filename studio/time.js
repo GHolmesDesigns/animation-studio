@@ -36,6 +36,16 @@ export function formatExportProgress(frame, frameCount) {
   return `Exporting ${formatClock(Math.min(frame, frameCount) * TICKS_PER_FRAME)} of ${formatClock(frameCount * TICKS_PER_FRAME)}…`;
 }
 
+/** Preview preparation counts frames internally and displays video time.
+ * @param {number} ready @param {number} total @returns {string | null}
+ */
+export function formatPreviewPreparation(ready, total) {
+  if (!Number.isSafeInteger(ready) || !Number.isSafeInteger(total) || ready < 0 || total < 0) return null;
+  return ready < total
+    ? `Preview ready to ${formatClock(ready * TICKS_PER_FRAME)} of ${formatClock(total * TICKS_PER_FRAME)}.`
+    : '';
+}
+
 /** Lengths under a minute are written in seconds.
  * @param {number} ticks
  */
