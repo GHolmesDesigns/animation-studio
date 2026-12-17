@@ -361,9 +361,9 @@ export function createStudioServer(options = {}) {
   const previewWorker = createPreviewWorkerRenderer(handStore);
   const thumbnailWorker = createPreviewWorkerRenderer(handStore, { omitPen: true });
   const previewPreparation = new PreviewPreparationCache({
-    render: (project, frame) => previewWorker.render(project, frame),
+    handStore,
+    render: (project, frame, hand) => previewWorker.render(project, frame, undefined, undefined, hand),
     cancelRender: () => previewWorker.cancel(),
-    identitySalt: (project) => JSON.stringify(handStore.describe(project.size)),
   });
 
   const server = createServer(async (req, res) => {
@@ -1197,7 +1197,7 @@ export function createStudioServer(options = {}) {
           if (req.destroyed || res.writableEnded) return;
           const encoded = sceneId === null && formatParsed.format === 'png'
             ? previewPreparation.renderAndStore(projectId, opened.project, frameParsed.frame,
-              (snapshot, frame) => encodeStudioPreviewFrame(snapshot, frame, 'png', { hand: handStore }))
+              (snapshot, frame, hand) => encodeStudioPreviewFrame(snapshot, frame, 'png', { hand: hand ? { resolve: () => hand } : handStore }))
             : encodeStudioPreviewFrame(opened.project, frameParsed.frame, formatParsed.format,
               sceneId === null ? { hand: handStore } : { hand: handStore, sceneId });
           if (!encoded.ok) {

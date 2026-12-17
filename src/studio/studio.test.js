@@ -2408,7 +2408,13 @@ test('the hand is loaded once and reused across preview frames, and reloaded whe
     const armPath = join(handDir, `${hand.id}-arm.png`);
     utimesSync(armPath, new Date(), new Date(Date.now() + 60000));
     assert.equal(renderStudioPreviewFrame(project, 0, { hand: store }).ok, true);
-    assert.equal(loads, 2);
+    assert.equal(loads, 1, 'a timestamp change alone keeps the loaded pixels');
+    const pixels = Uint8Array.from(hand.arm);
+    const pixel = (40 * hand.width + 20) * 4;
+    pixels[pixel] = 30;
+    writeFileSync(armPath, encodePng(pixels, hand.width, hand.height));
+    assert.equal(renderStudioPreviewFrame(project, 0, { hand: store }).ok, true);
+    assert.equal(loads, 2, 'changed pixels reload the hand');
   } finally {
     clearStudioProjectCache();
     cleanup(projectsDir);

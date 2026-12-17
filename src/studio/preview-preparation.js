@@ -9,6 +9,7 @@ import { completedRasterFrameInputs } from '../scene/render-frame.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { encodeStudioPreviewFrame } from './preview.js';
+import { handContentIdentity } from './hand.js';
 
 /** Temporary, bounded preview pictures. The directory is removed with the studio server. */
 export const DEFAULT_PREVIEW_CACHE_LIMIT = 128 * 1024 * 1024;
@@ -18,16 +19,24 @@ export const DEFAULT_PREVIEW_CACHE_LIMIT = 128 * 1024 * 1024;
  * renderer, so an external A→B→A replacement cannot change the rendered input.
  * @param {import('../project/io.js').ProjectScene} entry
  * @param {boolean} retain
+ * @param {Map<string, string>} [hashes] shared only within a scan
  */
-function readLayerSources(entry, retain) {
+function readLayerSources(entry, retain, hashes = undefined) {
   const files = [];
-  /** @type {Map<string, { bytes: Buffer, hash: string }>} */
+  /** @type {Map<string, { bytes?: Buffer, hash: string }>} */
   const contents = new Map();
   for (const layer of entry.scene.layers) {
     let content = contents.get(layer.file);
     if (!content) {
-      const bytes = readFileSync(join(entry.scene.source.directory, ...layer.file.split('/')));
-      content = { bytes, hash: createHash('sha256').update(bytes).digest('hex') };
+      const path = join(entry.scene.source.directory, ...layer.file.split('/'));
+      const known = retain ? undefined : hashes?.get(path);
+      if (known) content = { hash: known };
+      else {
+        const bytes = readFileSync(path);
+        const hash = createHash('sha256').update(bytes).digest('hex');
+        if (!retain) hashes?.set(path, hash);
+        content = retain ? { bytes, hash } : { hash };
+      }
       contents.set(layer.file, content);
     }
     files.push([layer.file, content.hash]);
@@ -56,20 +65,24 @@ export class PreviewPreparationCache {
   /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
   #latest = null;
   #cancelRender;
+  /** @type {{ resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution } | undefined} */
+  #handStore;
   /** @type {WeakMap<import('../project/io.js').ProjectScene, { assets: string, hash: string | null }>} */
   #endpointHashes = new WeakMap();
 
-  /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>, cancelRender?: () => void, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
+  /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number, hand?: import('./hand.js').HandResolution) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>, handStore?: { resolve: (size?: import('../scene/frame-sizes.js').FrameSize) => import('./hand.js').HandResolution }, cancelRender?: () => void, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
   constructor(options = {}) {
     this.#limit = options.limitBytes ?? DEFAULT_PREVIEW_CACHE_LIMIT;
     if (!Number.isInteger(this.#limit) || this.#limit < 1) throw new RangeError('Preview cache limit must be positive bytes.');
     this.#directory = options.directory ?? mkdtempSync(join(tmpdir(), 'animation-studio-preview-'));
-    this.renderFrame = options.render ?? ((project, frame) => encodeStudioPreviewFrame(project, frame, 'png'));
+    this.#handStore = options.handStore;
+    this.renderFrame = options.render ?? ((project, frame, hand) => encodeStudioPreviewFrame(project, frame, 'png',
+      hand ? { hand: { resolve: () => hand } } : {}));
     this.identitySalt = options.identitySalt ?? (() => '');
     this.#cancelRender = options.cancelRender;
   }
 
-  /** @type {(project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>} */
+  /** @type {(project: import('../project/io.js').Project, frame: number, hand?: import('./hand.js').HandResolution) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>} */
   renderFrame;
   /** @type {(project: import('../project/io.js').Project) => string} */
   identitySalt;
@@ -79,9 +92,10 @@ export class PreviewPreparationCache {
     if (this.#closed) return;
     const wasPaused = this.#paused;
     this.#paused = false;
-    const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, project.scenes.map((scene) => this.#assetHash(scene)), this.identitySalt(project)])).digest('hex')}`;
+    const scan = this.#scan(project);
+    const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, scan.assets, scan.salt])).digest('hex')}`;
     const total = ticksToFrame(videoDurationTicks(project));
-    this.#status = { ready: this.#countReady(projectId, project, total), total };
+    this.#status = { ready: this.#countReady(projectId, project, total, scan), total };
     if (jobKey !== this.#jobKey) {
       this.#cancelRender?.();
       this.#jobKey = jobKey;
@@ -101,7 +115,7 @@ export class PreviewPreparationCache {
     const generation = this.#generation;
     this.#latest = { projectId, project, total, generation };
     if (this.#running) return;
-    void this.#fill(generation, projectId, project, total);
+    void this.#fill(generation, projectId, project, total, scan);
   }
 
   /** Higher priority work pauses the next background frame. */
@@ -137,11 +151,11 @@ export class PreviewPreparationCache {
 
   /** Render a foreground picture from the same captured inputs used for its cache identity.
    * @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame
-   * @param {(project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame>} render */
+   * @param {(project: import('../project/io.js').Project, frame: number, hand?: import('./hand.js').HandResolution) => ReturnType<typeof encodeStudioPreviewFrame>} render */
   renderAndStore(projectId, project, frame, render) {
     const identity = this.#identity(project, frame);
     const snapshot = identity ? this.#snapshot(project, frame, identity) : null;
-    const encoded = render(snapshot ?? project, frame);
+    const encoded = render(snapshot?.project ?? project, frame, snapshot?.hand);
     if (snapshot && identity && encoded.ok) {
       const current = this.#identity(project, frame);
       if (current && current.sceneId === identity.sceneId && current.signature === identity.signature) {
@@ -169,7 +183,7 @@ export class PreviewPreparationCache {
 
   get directory() { return this.#directory; }
 
-  async #fill(generation, projectId, project, total) {
+  async #fill(generation, projectId, project, total, scan = this.#scan(project)) {
     this.#running = true;
     try {
       // Start near the requested frame, then wrap so earlier invalid ranges are prepared too.
@@ -180,18 +194,21 @@ export class PreviewPreparationCache {
         if (this.#closed || this.#paused || generation !== this.#generation) return;
         this.#cursor = frame + 1;
         const key = this.#key(projectId, frame);
-        const identity = this.#identity(project, frame);
+        const identity = this.#scannedIdentity(project, frame, scan);
         if (!identity) continue;
         const existing = this.#entries.get(key);
         if (existing && existing.sceneId === identity.sceneId && existing.signature === identity.signature) continue;
         const snapshot = this.#snapshot(project, frame, identity);
-        if (!snapshot) continue;
-        const encoded = await this.renderFrame(snapshot, frame);
+        if (!snapshot) { scan = this.#scan(project); continue; }
+        const encoded = await this.renderFrame(snapshot.project, frame, snapshot.hand);
         if (this.#closed || this.#paused || generation !== this.#generation) return;
         if (!encoded.ok) continue;
         // A source can change while a worker is rendering, even without another prepare call.
         const current = this.#identity(project, frame);
-        if (!current || current.sceneId !== identity.sceneId || current.signature !== identity.signature) continue;
+        if (!current || current.sceneId !== identity.sceneId || current.signature !== identity.signature) {
+          scan = this.#scan(project);
+          continue;
+        }
         this.#store(key, identity, encoded.body);
       }
       this.#cursor = total;
@@ -205,6 +222,38 @@ export class PreviewPreparationCache {
     }
   }
 
+  /** Capture the resolved pen once for both the cache identity and the render.
+   * @param {import('../project/io.js').Project} project */
+  #context(project) {
+    const hand = this.#handStore?.resolve(project.size);
+    return { hand, salt: JSON.stringify([this.identitySalt(project), handContentIdentity(hand)]) };
+  }
+
+  /** Hash each distinct source once per scan. Cache reads and newly rendered
+   * pictures still verify current bytes independently.
+   * @param {import('../project/io.js').Project} project */
+  #scan(project) {
+    /** @type {Map<string, string>} */
+    const hashes = new Map();
+    const assets = project.scenes.map((scene) => this.#assetHash(scene, hashes));
+    const salt = this.#context(project).salt;
+    const signatures = project.scenes.map((scene, index) => ({
+      base: this.#signature(project, scene, null, salt, { assets: assets[index], outgoingAssets: null }),
+      wipe: index > 0 ? this.#signature(project, scene, project.scenes[index - 1], salt,
+        { assets: assets[index], outgoingAssets: assets[index - 1] }) : null,
+    }));
+    return { assets, salt, signatures };
+  }
+
+  #scannedIdentity(project, frame, scan) {
+    const resolved = resolveSceneFrame(project.scenes, frame);
+    if (!resolved) return null;
+    const index = project.scenes.indexOf(resolved.scene);
+    const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, index, resolved.localFrame);
+    const signature = outgoing ? scan.signatures[index].wipe : scan.signatures[index].base;
+    return signature === null ? null : { sceneId: resolved.scene.scene.id, signature };
+  }
+
   /** @param {string} projectId @param {number} frame */
   #key(projectId, frame) { return `${createHash('sha256').update(projectId).digest('hex')}-${frame}`; }
 
@@ -214,7 +263,7 @@ export class PreviewPreparationCache {
     if (!resolved) return null;
     const scene = resolved.scene;
     const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, project.scenes.indexOf(scene), resolved.localFrame);
-    const signature = this.#signature(project, scene, outgoing, this.identitySalt(project));
+    const signature = this.#signature(project, scene, outgoing, this.#context(project).salt);
     return signature === null ? null : { sceneId: scene.scene.id, signature };
   }
 
@@ -229,7 +278,8 @@ export class PreviewPreparationCache {
     try {
       const current = readLayerSources(scene, true);
       const previous = outgoing ? readLayerSources(outgoing, true) : null;
-      const signature = this.#signature(project, scene, outgoing, this.identitySalt(project), {
+      const context = this.#context(project);
+      const signature = this.#signature(project, scene, outgoing, context.salt, {
         assets: current.hash, outgoingAssets: previous?.hash ?? null,
       });
       if (signature !== expected.signature || !current.bytes || (outgoing && !previous?.bytes)) return null;
@@ -237,7 +287,7 @@ export class PreviewPreparationCache {
         const bytes = entry === scene ? current.bytes : entry === outgoing ? previous?.bytes : null;
         return bytes ? { ...entry, scene: { ...entry.scene, source: { ...entry.scene.source, layerBytes: bytes } } } : entry;
       });
-      return { ...project, scenes };
+      return { project: { ...project, scenes }, hand: context.hand };
     } catch {
       // Unreadable or changing sources are never safe to cache.
       return null;
@@ -246,9 +296,9 @@ export class PreviewPreparationCache {
 
   /** Hash actual bytes on access, including changes that preserve file metadata.
    * @param {import('../project/io.js').ProjectScene} entry */
-  #assetHash(entry) {
+  #assetHash(entry, hashes = undefined) {
     try {
-      return readLayerSources(entry, false).hash;
+      return readLayerSources(entry, false, hashes).hash;
     } catch {
       return null;
     }
@@ -270,7 +320,7 @@ export class PreviewPreparationCache {
   /** @param {import('../project/io.js').Project} project
    * @param {import('../project/io.js').ProjectScene} scene
    * @param {import('../project/io.js').ProjectScene | null} outgoing @param {string} salt
-   * @param {{ assets: string, outgoingAssets: string | null }} [captured] */
+   * @param {{ assets: string | null, outgoingAssets: string | null }} [captured] */
   #signature(project, scene, outgoing, salt, captured = undefined) {
     const assets = captured ? captured.assets : this.#assetHash(scene);
     const outgoingAssets = captured ? captured.outgoingAssets : outgoing ? this.#assetHash(outgoing) : null;
@@ -281,13 +331,9 @@ export class PreviewPreparationCache {
   }
 
   /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} total */
-  #countReady(projectId, project, total) {
+  #countReady(projectId, project, total, scan = this.#scan(project)) {
     let count = 0;
-    const salt = this.identitySalt(project);
-    const signatures = project.scenes.map((scene, index) => ({
-      base: this.#signature(project, scene, null, salt),
-      wipe: index > 0 ? this.#signature(project, scene, project.scenes[index - 1], salt) : null,
-    }));
+    const { signatures } = scan;
     const prefix = createHash('sha256').update(projectId).digest('hex') + '-';
     for (const [key, entry] of this.#entries) {
       if (!key.startsWith(prefix)) continue;
