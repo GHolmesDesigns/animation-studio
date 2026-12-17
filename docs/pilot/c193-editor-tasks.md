@@ -19,12 +19,12 @@ Known visibility failures: 2, 3.
 | Task | Result | Clicks | Keys (count) | Elapsed | Saved value |
 | --- | --- | ---: | --- | ---: | --- |
 | 1. Say how long the video is | Pass | 0 | None (0) | 2 ms | {"readout":"0:00.00 of 0:48","durationTicks":28800} |
-| 2. Choose where each scene starts | Fail (known) | 24 | None (0) | 3246 ms | {"phrases":["Amber marks the","Violet marks the","Silver marks the","Copper marks the","Green marks the","Golden marks the","Purple marks the","Scarlet marks the"]} |
-| 3. Match to narration | Fail (known) | 1 | None (0) | 512 ms | {"sceneStartTicks":[0,3180,6780,10380,13980,17580,21180,24780]} |
-| 4. Play from scene 4 | Pass | 3 | None (0) | 502 ms | {"startFrame":519,"pausedFrame":528} |
-| 5. Make one drawing start 0.5 s later | Pass | 3 | Ctrl+a, 0, ., 5, 0, Enter (6) | 227 ms | {"beforeTicks":0,"savedTicks":300,"delayTicks":300} |
-| 6. Undo the drawing change | Pass | 1 | None (0) | 188 ms | {"restoredTicks":0,"projectRestored":true} |
-| 7. Make the end pause 1 s longer | Pass | 2 | Ctrl+a, 1, ., 0, 0, Enter (6) | 287 ms | {"beforeTicks":0,"savedTicks":600} |
+| 2. Choose where each scene starts | Fail (known) | 24 | None (0) | 3162 ms | {"phrases":["Amber marks the","Violet marks the","Silver marks the","Copper marks the","Green marks the","Golden marks the","Purple marks the","Scarlet marks the"]} |
+| 3. Match to narration | Fail (known) | 1 | None (0) | 503 ms | {"sceneTiming":[{"startTicks":0,"durationTicks":3180,"holdTicks":0},{"startTicks":3180,"durationTicks":3600,"holdTicks":0},{"startTicks":6780,"durationTicks":3600,"holdTicks":0},{"startTicks":10380,"durationTicks":3600,"holdTicks":0},{"startTicks":13980,"durationTicks":3600,"holdTicks":0},{"startTicks":17580,"durationTicks":3600,"holdTicks":0},{"startTicks":21180,"durationTicks":3600,"holdTicks":0},{"startTicks":24780,"durationTicks":4020,"holdTicks":0}],"narrationEndTicks":28800,"videoEndTicks":28800} |
+| 4. Play from scene 4 | Pass | 3 | None (0) | 516 ms | {"startFrame":519,"pausedFrame":528} |
+| 5. Make one drawing start 0.5 s later | Pass | 3 | Ctrl+a, 0, ., 5, 0, Enter (6) | 224 ms | {"beforeTicks":0,"savedTicks":300,"delayTicks":300} |
+| 6. Undo the drawing change | Pass | 1 | None (0) | 183 ms | {"restoredTicks":0,"projectRestored":true} |
+| 7. Make the end pause 1 s longer | Pass | 2 | Ctrl+a, 1, ., 0, 0, Enter (6) | 264 ms | {"beforeTicks":0,"savedTicks":600} |
 
 ## 1. Say how long the video is
 

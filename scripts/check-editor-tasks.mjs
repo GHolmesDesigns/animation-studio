@@ -9,6 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createStudioServer } from '../src/studio/http.js';
 import { createEditorTaskFixture, SCENE_IDS, SCENE_NAMES, SCENE_TICKS } from './editor-task-fixture.mjs';
 import { openTaskBrowser, until } from './editor-task-browser.mjs';
+import { classifyEditorTask } from './editor-task-results.mjs';
+import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
 
 // Remove a task only when its controls become visible without scrolling.
 const KNOWN_VISIBILITY_FAILURES = new Set([2, 3]);
@@ -106,11 +108,10 @@ try {
   async function run(id, name, action) {
     task = { id, name, controls: [], clicks: 0, diagnosticClicks: 0, keys: [], saved: null, error: null };
     const start = performance.now();
-    try { task.saved = await action(); } catch (error) { task.error = error.message; }
+    try { task.saved = await action(); } catch (error) { task.error = error instanceof Error ? error.message : String(error); }
     task.elapsedMs = Math.round(performance.now() - start);
     task.visibilityFailures = task.controls.filter((item) => !item.visible).length;
-    task.pass = !task.error && task.visibilityFailures === 0;
-    task.known = KNOWN_VISIBILITY_FAILURES.has(id);
+    Object.assign(task, classifyEditorTask(task, KNOWN_VISIBILITY_FAILURES));
     results.push(task);
   }
 
@@ -141,13 +142,13 @@ try {
   });
 
   await run(3, 'Match to narration', async () => {
+    const before = disk();
     await click('#animate-time-to-narration');
     await until(() => evaluate("!!document.querySelector('.animate-time-to-narration-summary')"), 'match summary');
-    const project = disk();
-    const starts = project.scenes.map((scene) => scene.cueTicks);
     // The matcher starts each later scene 21 frames before its opening word.
-    assert.deepEqual(starts, SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0));
-    return { sceneStartTicks: starts };
+    const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
+    return checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
+      before.scenes.map((scene) => scene.holdTicks));
   });
 
   await run(4, 'Play from scene 4', async () => {
@@ -198,8 +199,8 @@ try {
 
   assert.deepEqual(fingerprint(originalRoot), before, 'Generated source fixture changed');
   fixtureUnchanged = true;
-  const stale = results.filter((r) => r.known && r.visibilityFailures === 0).map((r) => r.id);
-  const unexpected = results.filter((r) => !r.known && !r.pass).map((r) => r.id);
+  const stale = results.filter((r) => r.stale).map((r) => r.id);
+  const unexpected = results.filter((r) => r.unexpected).map((r) => r.id);
   const failed = results.filter((r) => !r.pass).map((r) => r.id);
   console.log('# Editor timing walkthrough');
   console.log('\nBrowser: ' + browser.browser + ', headless, 1440 × 900. Synthetic eight-scene project, 48 s. Audio: ' + audioKind + '.');
@@ -222,7 +223,7 @@ try {
         (c.visible ? 'visible' : 'NOT visible') + ', ' + position +
         (clipped.length ? ', clipped by ' + clipped.join('; ') : '') + (!c.inWindow ? ', outside window' : ''));
     }
-    if (r.error) console.log('- Error: ' + r.error);
+    if (r.error !== null) console.log('- Error: ' + r.error);
   }
   console.log('\nFailed tasks: ' + (failed.join(', ') || 'none') + '. Unexpected failures: ' +
     (unexpected.join(', ') || 'none') + '. Stale known failures: ' + (stale.join(', ') || 'none') + '.');
