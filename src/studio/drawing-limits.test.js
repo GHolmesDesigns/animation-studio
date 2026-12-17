@@ -8,6 +8,9 @@ import { denseScene } from '../project/testing/dense-scenes.js';
 import { ProjectSession } from '../project/session.js';
 import { createStudioServer } from './http.js';
 import { clearStudioProjectCache } from './projects.js';
+import { saveObjectTiming } from '../../studio/object-timing.js';
+import { formatLength } from '../../studio/time.js';
+import { sceneTimingView } from '../../studio/scene-timing.js';
 
 test('shown drawing limits match saved boundaries and refusals leave history untouched', async () => {
   const root = mkdtempSync(join(tmpdir(), 'drawing-limits-'));
@@ -63,6 +66,62 @@ test('shown drawing limits match saved boundaries and refusals leave history unt
     assert.equal((await post('/history/undo', {})).status, 200);
     assert.deepEqual(read(), beforeStart);
     assert.equal(await history(), 1);
+  } finally {
+    if (studio) await studio.close();
+    clearStudioProjectCache();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('fade and wipe limits save and undo through the panel, and refused values leave no history', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'reveal-limits-'));
+  const projects = join(root, 'projects');
+  let studio;
+  try {
+    const scene = denseScene(root, [{ id: 'lyr_line', name: 'Line', lengths: Array(25).fill(100) }], 'scn_a');
+    for (const mode of /** @type {const} */ (['fade', 'wipe', 'pop'])) {
+      const session = new ProjectSession();
+      assert.equal(session.create('prj_' + mode, 'Limits', [{ scene, holdTicks: 600 }]).ok, true);
+      const reveal = mode === 'wipe' ? { mode, direction: /** @type {const} */ ('left-to-right'), durationTicks: 60 }
+        : { mode, durationTicks: 60 };
+      assert.equal(session.setObjectReveal('scn_a', 'lyr_line', reveal).ok, true);
+      assert.equal(session.save(join(projects, mode)).ok, true);
+    }
+    studio = createStudioServer({ host: '127.0.0.1', port: 0, projectsDir: projects,
+      handPath: null, handDir: join(root, 'no-hand') });
+    const { port } = await studio.listen({ port: 0 });
+    const base = 'http://127.0.0.1:' + port;
+    for (const mode of ['fade', 'wipe', 'pop']) {
+      const directory = join(projects, mode);
+      const read = () => readFileSync(join(directory, 'project.json'));
+      const initial = read();
+      const route = '/api/projects/' + mode;
+      const view = sceneTimingView((await (await fetch(base + route)).json()).project);
+      const cue = view.scenes[0].objectCues[0];
+      const history = async () => (await (await fetch(base + route + '/history')).json()).undoCount;
+      if (mode === 'pop') {
+        assert.equal(cue.minimumDrawDurationTicks, null);
+        assert.equal(await history(), 0);
+        continue;
+      }
+      const fetcher = (path, init) => fetch(base + path, init);
+      const tooLong = await saveObjectTiming(fetcher, mode, 'duration', 'scn_a', 'lyr_line',
+        formatLength(cue.maximumDrawDurationTicks + 20), view, { bounded: true });
+      assert.equal(tooLong.ok, false);
+      assert.equal(tooLong.suggestedTicks, cue.maximumDrawDurationTicks);
+      assert.match(tooLong.message, /Reveal time for Line must be at most/);
+      assert.deepEqual(read(), initial);
+      assert.equal(await history(), 0);
+      const saved = await saveObjectTiming(fetcher, mode, 'duration', 'scn_a', 'lyr_line',
+        formatLength(cue.minimumDrawDurationTicks), view, { bounded: true });
+      assert.equal(saved.ok, true, saved.message);
+      assert.equal(JSON.parse(read()).scenes[0].objectCues[0].reveal.durationTicks, cue.minimumDrawDurationTicks);
+      assert.equal(await history(), 1);
+      const undo = await fetch(base + route + '/history/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(undo.status, 200);
+      assert.deepEqual(read(), initial);
+      assert.equal(await history(), 0);
+    }
   } finally {
     if (studio) await studio.close();
     clearStudioProjectCache();

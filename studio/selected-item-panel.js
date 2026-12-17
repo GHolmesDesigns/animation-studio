@@ -1,5 +1,5 @@
 // @ts-check
-import { narrationWordRows } from './object-timing.js';
+import { displayedObjectDurationTicks, narrationWordRows } from './object-timing.js';
 import { formatLength, formatMoment, parseTime } from './time.js';
 
 export const MAX_SCENE_PHRASE_LENGTH = 200;
@@ -37,7 +37,10 @@ export function panelFieldValue(view, edit) {
   if (edit.field === 'phrase') return scene.phrase ?? '';
   const cue = scene.objectCues.find((row) => row.layerId === edit.layerId);
   if (edit.field === 'layer-cue') return formatMoment(scene.cueTicks + panelLayerStart(scene, edit.layerId));
-  if (edit.field === 'layer-duration') return typeof cue?.drawDurationTicks === 'number' ? formatLength(cue.drawDurationTicks) : '';
+  if (edit.field === 'layer-duration') {
+    const duration = displayedObjectDurationTicks(cue);
+    return typeof duration === 'number' ? formatLength(duration) : '';
+  }
   return Number.isInteger(cue?.anchor?.wordIndex) ? String(cue.anchor.wordIndex) : '';
 }
 
@@ -298,11 +301,12 @@ export function createSelectedItemPanel(doc, root, handlers) {
       field(fields, 'Starts at', edit('layer-cue'), {
         hint: typeof cue?.latestStartTicks === 'number' ? 'Latest start: ' + formatMoment(cue.latestStartTicks) + '.' : undefined,
       });
-      field(fields, 'Drawing time', edit('layer-duration'), {
+      const nonPen = cue?.reveal === 'fade' || cue?.reveal === 'wipe';
+      if (cue?.reveal !== 'pop') field(fields, nonPen ? 'Reveal time' : 'Drawing time', edit('layer-duration'), {
         readOnly: isPathlessDrawLayer(scene, layer.id),
         hint: isPathlessDrawLayer(scene, layer.id) ? 'This layer has no drawing strokes.'
           : typeof cue?.minimumDrawDurationTicks === 'number'
-            ? 'Shortest drawing time: ' + formatLength(cue.minimumDrawDurationTicks) + '.' : undefined,
+            ? (nonPen ? 'Shortest reveal time: ' : 'Shortest drawing time: ') + formatLength(cue.minimumDrawDurationTicks) + '.' : undefined,
       });
       const words = narrationWordRows(view);
       const linked = words.find((word) => word.index === cue?.anchor?.wordIndex);
@@ -384,7 +388,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
     const durationHint = doc.getElementById('selected-layer-duration-' + scene.id + '-' + selected.layerId + '-hint');
     if (startHint && typeof cue?.latestStartTicks === 'number') startHint.textContent = 'Latest start: ' + formatMoment(cue.latestStartTicks) + '.';
     if (durationHint && typeof cue?.minimumDrawDurationTicks === 'number') {
-      durationHint.textContent = 'Shortest drawing time: ' + formatLength(cue.minimumDrawDurationTicks) + '.';
+      durationHint.textContent = (cue.reveal === 'fade' || cue.reveal === 'wipe' ? 'Shortest reveal time: ' : 'Shortest drawing time: ')
+        + formatLength(cue.minimumDrawDurationTicks) + '.';
     }
   }
   return { render, reset, refresh, phrases, pick };

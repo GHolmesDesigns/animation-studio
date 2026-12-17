@@ -270,3 +270,25 @@ test('a refused drawing time offers its nearest value and saves only when clicke
   assert.equal(input.value, '0.07 s');
   assert.equal(button.hidden, true);
 });
+
+test('fade and wipe use the bounded duration and show their saved length; pop has no duration field', async () => {
+  for (const reveal of ['fade', 'wipe']) {
+    const { panel, view, field } = mount();
+    const cue = view.scenes[0].objectCues[0];
+    Object.assign(cue, { reveal, drawEndTicks: 720, minimumDrawDurationTicks: 20 });
+    panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+    assert.equal(field('layer-duration:scn_1:lyr_a').value, '0.2 s');
+    let request;
+    const result = await saveObjectTiming(async (path, init) => {
+      request = { path, body: JSON.parse(init.body) };
+      return Response.json({ ok: false, errors: [{ code: 'timeline.limit', message: 'At most 1 s.', suggestedTicks: 600 }] }, { status: 400 });
+    }, 'cut', 'duration', 'scn_1', 'lyr_a', '2 s', view, { bounded: true });
+    assert.equal(request.path, '/api/projects/cut/timing/timeline-drag');
+    assert.deepEqual(request.body, { kind: 'layer-duration', sceneId: 'scn_1', layerId: 'lyr_a', ticks: 1200 });
+    assert.equal(result.suggestedTicks, 600);
+  }
+  const { panel, view, field } = mount();
+  view.scenes[0].objectCues[0].reveal = 'pop';
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  assert.equal(field('layer-duration:scn_1:lyr_a'), undefined);
+});
