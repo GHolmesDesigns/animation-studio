@@ -49,6 +49,7 @@ export class PreviewPreparationCache {
   /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} startFrame */
   prepare(projectId, project, startFrame = 0) {
     if (this.#closed) return;
+    const wasPaused = this.#paused;
     this.#paused = false;
     const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, this.identitySalt(project)])).digest('hex')}`;
     const total = ticksToFrame(videoDurationTicks(project));
@@ -58,7 +59,13 @@ export class PreviewPreparationCache {
       this.#jobKey = jobKey;
       this.#cursor = Math.max(0, Math.min(total, startFrame));
       this.#generation++;
-    } else if (this.#cursor >= total) {
+    } else if (wasPaused) {
+      if (this.#status.ready >= total) {
+        this.#cursor = total;
+        return;
+      }
+      this.#cursor = Math.max(0, Math.min(total, startFrame));
+    } else if (!this.#running && this.#cursor >= total) {
       if (this.#status.ready >= total) return;
       this.#cursor = Math.max(0, Math.min(total, startFrame));
       this.#generation++;
@@ -121,7 +128,10 @@ export class PreviewPreparationCache {
   async #fill(generation, projectId, project, total) {
     this.#running = true;
     try {
-      for (let frame = this.#cursor; frame < total; frame++) {
+      // Start near the requested frame, then wrap so earlier invalid ranges are prepared too.
+      const start = total > 0 ? this.#cursor % total : 0;
+      for (let offset = 0; offset < total; offset++) {
+        const frame = (start + offset) % total;
         await yieldToRequests();
         if (this.#closed || this.#paused || generation !== this.#generation) return;
         this.#cursor = frame + 1;
@@ -136,6 +146,7 @@ export class PreviewPreparationCache {
         this.#store(key, identity, encoded.body);
         this.#status = { ready: this.#countReady(projectId, project, total), total };
       }
+      this.#cursor = total;
     } finally {
       this.#running = false;
       const latest = this.#latest;
