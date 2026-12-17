@@ -1221,7 +1221,8 @@ async function onNarrationWordsChosen(file) {
   }
 }
 
-async function onTimeToNarration() {
+/** @param {string[]} [cutSceneIds] @param {string} [cutProposalId] */
+async function onTimeToNarration(cutSceneIds, cutProposalId) {
   if (currentProjectId === null || timeToNarrationBusy || historyStepPending || currentTimingView === null) return;
   const projectId = currentProjectId;
   const generation = timingGeneration;
@@ -1246,6 +1247,8 @@ async function onTimeToNarration() {
           const scene = beforeSummary?.scenes?.find((item) => item.id === progress.scene);
           setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, scene?.name));
         },
+        cutSceneIds,
+        cutProposalId,
       );
       if (generation !== timingGeneration || currentProjectId !== projectId) return;
       if (!result.ok) {
@@ -1262,8 +1265,10 @@ async function onTimeToNarration() {
               code: result.code,
               sceneId: result.sceneId ?? null,
               candidates: result.candidates,
+              cutProposal: result.cutProposal,
+              cutProposalId: result.cutProposalId,
             },
-          });
+          }, (ids, proposalId) => { void onTimeToNarration(ids, proposalId); });
         }
         if (result.sceneId) chooseAnimateScene(result.sceneId);
         // A refusal keeps all saved timing unchanged.

@@ -8,7 +8,7 @@ import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const SNAPSHOT_SCHEMA_VERSION = 4;
+export const SNAPSHOT_SCHEMA_VERSION = 5;
 export const SNAPSHOT_FILE = 'snapshot.json';
 export const SNAPSHOT_KIND = 'animation-studio-render-snapshot';
 export const SNAPSHOT_FONTS_DIR = 'fonts';
@@ -76,6 +76,7 @@ const TICKS_PER_FRAME = 20;
  *     timingSha256: string,
  *     cueTicks: number,
  *     holdTicks: number,
+ *     transitionIn: 'wipe' | 'cut',
  *     objectCuesSha256: string,
  *   }>,
  *   narrationSha256: string | null,
@@ -96,6 +97,7 @@ const TICKS_PER_FRAME = 20;
  *   approval: Extract<SceneApproval, { status: 'approved' }>,
  *   cueTicks: number,
  *   holdTicks: number,
+ *   transitionIn: 'wipe' | 'cut',
  *   objectCues: ReadonlyArray<ObjectCue>,
  * }} SnapshotSceneRef
  * @typedef {{
@@ -403,6 +405,9 @@ function validateCues(scene, at, fail) {
     || /** @type {number} */ (scene.holdTicks) % TICKS_PER_FRAME !== 0) {
     fail('cue.invalid', `${at}/holdTicks`, 'holdTicks must be a non-negative multiple of one frame.');
   }
+  if (scene.transitionIn !== 'wipe' && scene.transitionIn !== 'cut') {
+    fail('transition.invalid', `${at}/transitionIn`, 'transitionIn must be wipe or cut.');
+  }
   if (!Array.isArray(scene.objectCues)) {
     fail('field.missing', `${at}/objectCues`, 'objectCues is required.');
     return;
@@ -540,6 +545,9 @@ function validateInputIdentities(identities, fail) {
     }
     if (!Number.isInteger(scene.cueTicks) || !Number.isInteger(scene.holdTicks)) {
       fail('field.invalid', at, 'cueTicks and holdTicks must be integers.');
+    }
+    if (scene.transitionIn !== 'wipe' && scene.transitionIn !== 'cut') {
+      fail('transition.invalid', `${at}/transitionIn`, 'transitionIn must be wipe or cut.');
     }
   });
   if (identities.narrationSha256 !== null

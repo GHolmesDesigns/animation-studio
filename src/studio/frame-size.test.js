@@ -269,7 +269,7 @@ test('a project saved before frame sizes opens as 1920×1080 with the same previ
   assert.equal(migrated.migratedFrom, 8);
   assert.equal(migrated.document.schemaVersion, PROJECT_SCHEMA_VERSION);
   assert.deepEqual(migrated.document.size, { width: 1920, height: 1080 });
-  assert.deepEqual(migrated.document.scenes, raw.scenes);
+  assert.deepEqual(migrated.document.scenes, raw.scenes.map((scene) => ({ ...scene, transitionIn: 'wipe' })));
 
   const dir = mkdtempSync(join(tmpdir(), 'frame-v8-'));
   try {

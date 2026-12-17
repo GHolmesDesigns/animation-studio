@@ -31,6 +31,8 @@ import { formatMoment } from './time.js';
  *   code?: string,
  *   sceneId?: string | null,
  *   candidates?: PhraseCandidate[],
+ *   cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>,
+ *   cutProposalId?: string,
  *   stoppedAt?: { step?: string, scene?: string | null },
  *   refused: true,
  * }} AnimateTimeToNarrationResult
@@ -294,9 +296,11 @@ async function readNdjson(reader, onEvent) {
  * @param {string} projectId
  * @param {ReadonlyArray<TimeScenePhrase>} scenes
  * @param {(progress: { step?: string, scene?: string | null }) => void} [onProgress]
+ * @param {string[]} [cutSceneIds]
+ * @param {string} [cutProposalId]
  * @returns {Promise<AnimateTimeToNarrationResult>}
  */
-export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, onProgress) {
+export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, onProgress, cutSceneIds, cutProposalId) {
   /** @type {Response} */
   let response;
   try {
@@ -308,7 +312,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
           Accept: 'application/x-ndjson',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ scenes }),
+        body: JSON.stringify({ scenes, ...(cutSceneIds ? { cutSceneIds, cutProposalId } : {}) }),
       },
     );
   } catch (error) {
@@ -387,6 +391,8 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
         message: animateTimeToNarrationErrorMessage(event),
         code: errors?.[0]?.code,
         candidates: errors?.[0]?.candidates,
+        cutProposal: Array.isArray(event.cutProposal) ? event.cutProposal : undefined,
+        cutProposalId: typeof event.cutProposalId === 'string' ? event.cutProposalId : undefined,
         sceneId: refusedTimingSceneId(event, scenes),
         stoppedAt,
       };
@@ -484,10 +490,13 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
  *     code?: string,
  *     sceneId?: string | null,
  *     candidates?: PhraseCandidate[],
+ *     cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>,
+ *     cutProposalId?: string,
  *   } | null,
  * } | null | undefined} result
+ * @param {(sceneIds: string[], proposalId: string) => void} [onAcceptCuts]
  */
-export function renderAnimateTimeToNarrationResult(doc, root, result) {
+export function renderAnimateTimeToNarrationResult(doc, root, result, onAcceptCuts) {
   if (!result) {
     root.replaceChildren();
     return;
@@ -508,8 +517,38 @@ export function renderAnimateTimeToNarrationResult(doc, root, result) {
     heading.textContent = 'Timing refused';
     const message = doc.createElement('p');
     message.className = 'type-body';
-    message.textContent = result.refusal.message;
+    const cuts = result.refusal.cutProposal ?? [];
+    message.textContent = cuts.length
+      ? 'The incoming wipe and pen lift cannot fit. Select each proposed cut to match the complete project. Nothing has been saved.'
+      : result.refusal.message;
     refusal.append(heading, message);
+    if (cuts.length && onAcceptCuts && result.refusal.cutProposalId) {
+      const proposalId = result.refusal.cutProposalId;
+      const selected = new Set();
+      const accept = actionButton(doc, 'Use cuts and match', 'animate-time-to-narration-action',
+        () => onAcceptCuts(cuts.map((cut) => cut.sceneId), proposalId), { disabled: true });
+      const list = doc.createElement('ul');
+      list.setAttribute('aria-label', 'Proposed cuts');
+      for (const cut of cuts) {
+        const item = doc.createElement('li');
+        const label = doc.createElement('label');
+        const checkbox = doc.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) selected.add(cut.sceneId);
+          else selected.delete(cut.sceneId);
+          accept.disabled = selected.size !== cuts.length;
+        });
+        const description = doc.createElement('span');
+        const drawing = cut.firstDrawTicks === null ? 'No pen drawing is visible in this scene.'
+          : `First drawing starts at ${formatMoment(cut.firstDrawTicks)} for the word at ${formatMoment(cut.wordStartTicks)}.`;
+        description.textContent = `${sceneName(cut.sceneId)} cuts in at ${formatMoment(cut.cueTicks)} after speech ends at ${formatMoment(cut.previousEndTicks)}. ${drawing} The incoming wipe is removed.`;
+        label.append(checkbox, description);
+        item.append(label);
+        list.append(item);
+      }
+      refusal.append(list, accept);
+    }
 
     const positions = nearestPhrasePositions(result.refusal.candidates);
     if (result.refusal.code === 'phrase.not-found' || positions.length > 0) {

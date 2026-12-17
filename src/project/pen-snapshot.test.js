@@ -154,7 +154,7 @@ test('snapshot schema v2 migrates with scale 1 and exports the same bytes', () =
     const migrated = migrateSnapshotDocument(JSON.parse(readFileSync(snapshotPath, 'utf8')));
     assert.equal(migrated.ok, true);
     if (!migrated.ok) return;
-    assert.equal(migrated.document.schemaVersion, 4);
+    assert.equal(migrated.document.schemaVersion, SNAPSHOT_SCHEMA_VERSION);
     assert.equal(migrated.document.pen?.scale, 1);
     assert.equal(migrated.document.pen?.shadowFile, null);
     assert.equal(migrated.document.pen?.shadowSha256, null);

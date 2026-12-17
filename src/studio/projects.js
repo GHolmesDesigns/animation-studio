@@ -120,6 +120,7 @@ export function studioProjectSummary(project, folderId) {
         cueTicks: scene.cueTicks,
         holdTicks: scene.holdTicks,
         phrase: scene.phrase,
+        transitionIn: scene.transitionIn,
         drawingOrder: (() => {
           const paths = new Map((entry?.scene.paths ?? []).map((path) => [path.id, path.layerId]));
           return [...new Set((entry?.scene.drawOrder ?? []).map((id) => paths.get(id)).filter((id) => id !== undefined))];

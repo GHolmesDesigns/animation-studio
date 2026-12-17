@@ -24,6 +24,40 @@ import { renderSceneTimingList, sceneTimingView, TICKS_PER_FRAME } from './scene
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+test('a cut proposal shows the timing before an explicit acceptance sends scene IDs', async () => {
+  const cuts = [{ sceneId: 'scn_next', cueTicks: 820, firstDrawTicks: 820, wordStartTicks: 810, previousEndTicks: 805 }];
+  const proposalId = 'a'.repeat(64);
+  const doc = timeDocument();
+  /** @type {string[][]} */
+  const accepted = [];
+  renderAnimateTimeToNarrationResult(doc, doc.resultRoot, {
+    project: { scenes: [{ id: 'scn_next', name: 'Next' }] },
+    refusal: { message: 'No gap', cutProposal: cuts, cutProposalId: proposalId },
+  }, (ids, id) => { assert.equal(id, proposalId); accepted.push(ids); });
+  const elements = walk(doc.resultRoot);
+  const text = elements.map((element) => element.textContent).join(' ');
+  assert.match(text, /Next cuts in at 0:01.37/);
+  assert.match(text, /First drawing starts at 0:01.37 for the word at 0:01.35/);
+  assert.deepEqual(accepted, []);
+  const button = elements.find((element) => element.textContent === 'Use cuts and match');
+  assert.ok(button);
+  assert.equal(button.disabled, true);
+  const checkbox = elements.find((element) => element.type === 'checkbox');
+  assert.ok(checkbox);
+  checkbox.checked = true;
+  checkbox.dispatch('change');
+  assert.equal(button.disabled, false);
+  button.click();
+  assert.deepEqual(accepted, [['scn_next']]);
+  const result = await postAnimateTimeToNarration(async (_path, init) => {
+    assert.deepEqual(JSON.parse(String(init?.body)).cutSceneIds, ['scn_next']);
+    assert.equal(JSON.parse(String(init?.body)).cutProposalId, proposalId);
+    return ndjsonResponse([JSON.stringify({ type: 'error', errors: [{ code: 'cue.drawing-no-gap', message: 'Gap' }], cutProposal: cuts })]);
+  }, 'lesson', [{ sceneId: 'scn_next', phrase: 'Next scene starts' }], undefined, ['scn_next'], proposalId);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.deepEqual(result.cutProposal, cuts);
+});
+
 /**
  * @returns {any}
  */

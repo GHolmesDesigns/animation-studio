@@ -285,9 +285,34 @@ function blendSceneWipe(outgoing, incoming, elapsed, duration) {
   return { width, height, data };
 }
 
+/** Find the outgoing picture needed by an active incoming wipe.
+ * @param {ReadonlyArray<ProjectScene>} scenes @param {number} sceneIndex @param {number} localFrame */
+export function incomingWipeSource(scenes, sceneIndex, localFrame) {
+  const scene = scenes[sceneIndex];
+  const previous = scenes[sceneIndex - 1];
+  if (!scene || !previous || scene.transitionIn === 'cut' || localFrame < 0
+    || localFrame >= DEFAULT_REVEAL_DURATION_TICKS / TICKS_PER_FRAME
+    || previous.timeline.canvas.width !== scene.timeline.canvas.width
+    || previous.timeline.canvas.height !== scene.timeline.canvas.height) return null;
+  return previous;
+}
+
+/** Render the same incoming transition for the studio and frozen export.
+ * @param {ReadonlyArray<ProjectScene>} scenes @param {number} sceneIndex @param {number} localFrame */
+export function renderIncomingWipe(scenes, sceneIndex, localFrame) {
+  const previous = incomingWipeSource(scenes, sceneIndex, localFrame);
+  const scene = scenes[sceneIndex];
+  if (!previous || !scene) return null;
+  const outgoing = renderFrame(createTarget(previous.timeline.canvas.width, previous.timeline.canvas.height),
+    previous.timeline, previous.timeline.durationFrames, layerRastersForScene(previous), null);
+  const incoming = renderFrame(createTarget(scene.timeline.canvas.width, scene.timeline.canvas.height),
+    scene.timeline, localFrame, layerRastersForScene(scene), null);
+  return blendSceneWipe(outgoing, incoming, localFrame * TICKS_PER_FRAME, DEFAULT_REVEAL_DURATION_TICKS);
+}
+
 /**
  * Render one project-absolute frame at the snapshot's export size.
- * The first 15 frames of every scene after the first are a left-to-right
+ * The first 15 frames of a scene with an incoming wipe are a left-to-right
  * wipe from the previous scene's finished picture, with the pen off
  * (decision 0064).
  * @param {RenderSnapshot} snapshot
@@ -315,28 +340,9 @@ export function composeExportFrame(snapshot, projectFrame) {
 
   const local = Math.min(resolved.localFrame, resolved.scene.timeline.durationFrames);
   const sceneIndex = snapshot.scenes.indexOf(resolved.scene);
-  const wipeFrames = DEFAULT_REVEAL_DURATION_TICKS / TICKS_PER_FRAME;
   if (sceneIndex > 0 && !resolved.held) {
-    const into = projectFrame - ticksToFrame(resolved.scene.cueTicks);
-    const previous = snapshot.scenes[sceneIndex - 1];
-    if (into >= 0 && into < wipeFrames
-      && previous.timeline.canvas.width === resolved.scene.timeline.canvas.width
-      && previous.timeline.canvas.height === resolved.scene.timeline.canvas.height) {
-      const outgoing = renderFrame(
-        createTarget(previous.timeline.canvas.width, previous.timeline.canvas.height),
-        previous.timeline,
-        previous.timeline.durationFrames,
-        layerRastersForScene(previous),
-        null,
-      );
-      const incoming = renderFrame(
-        createTarget(resolved.scene.timeline.canvas.width, resolved.scene.timeline.canvas.height),
-        resolved.scene.timeline,
-        local,
-        layerRastersForScene(resolved.scene),
-        null,
-      );
-      const source = blendSceneWipe(outgoing, incoming, into * TICKS_PER_FRAME, DEFAULT_REVEAL_DURATION_TICKS);
+    const source = renderIncomingWipe(snapshot.scenes, sceneIndex, projectFrame - ticksToFrame(resolved.scene.cueTicks));
+    if (source) {
       return {
         projectFrame,
         sceneId: resolved.scene.scene.id,

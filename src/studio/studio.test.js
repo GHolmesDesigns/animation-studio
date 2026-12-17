@@ -31,7 +31,7 @@ import {
 import { saveObjectTiming } from '../../studio/object-timing.js';
 import { clearStudioProposalCache } from './proposals.js';
 import { DEFAULT_PORT, resolveStudioConfig } from './config.js';
-import { fitToExportSize } from '../project/export-compose.js';
+import { composeExportFrame, fitToExportSize, rawFrameSha256 } from '../project/export-compose.js';
 import { exportStudioProject } from './export.js';
 import { createHandStore } from './hand.js';
 import { PreviewPreparationCache } from './preview-preparation.js';
@@ -363,7 +363,7 @@ test('project list rows keep scene count and narration status, and a broken fold
   }
 });
 
-test('preview frame pixels hash-match ProjectPreview for the same project frame', async () => {
+test('scene inspection matches ProjectPreview and the project clock matches the frozen wipe', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-preview-'));
   clearStudioProjectCache();
   try {
@@ -371,7 +371,10 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
     const session = new ProjectSession();
     assert.equal(session.open(join(projectsDir, 'preview_cut')).ok, true);
     const project = /** @type {any} */ (session.project);
-    const sampleFrames = [0, 5, 15];
+    const frozen = session.freeze('preview_parity', { penManifest: null });
+    assert.equal(frozen.ok, true, JSON.stringify(frozen.ok ? null : frozen.errors));
+    if (!frozen.ok) return;
+    const sampleFrames = [0, 5, 15, 20];
     for (const frame of sampleFrames) {
       const studioFrame = renderStudioPreviewFrame(project, frame);
       assert.equal(studioFrame.ok, true, JSON.stringify(studioFrame));
@@ -381,7 +384,16 @@ test('preview frame pixels hash-match ProjectPreview for the same project frame'
       assert.ok(bitmap);
       const fitted = fitStudioPreviewBitmap(bitmap);
       const expected = createHash('sha256').update(fitted.data).digest('hex');
-      assert.equal(studioFrame.sha256, expected);
+      const inspected = renderStudioPreviewFrame(project, frame, { sceneId: studioFrame.sceneId });
+      assert.equal(inspected.ok, true);
+      assert.equal(inspected.sha256, expected, `scene inspection at frame ${frame}`);
+      const exported = composeExportFrame(frozen.snapshot, frame);
+      const fittedExport = fitStudioPreviewBitmap(exported.source);
+      const exportHash = rawFrameSha256(fittedExport);
+      const penlessClock = renderStudioPreviewFrame(project, frame, { omitPen: true });
+      assert.equal(penlessClock.ok, true);
+      assert.equal(penlessClock.sha256, exportHash, `project clock at frame ${frame}`);
+      if (frame === 15) assert.equal(studioFrame.sceneId, 'scn_b');
     }
 
     await withStudio({ projectsDir }, async (port) => {

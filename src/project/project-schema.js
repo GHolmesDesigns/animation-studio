@@ -13,7 +13,7 @@ import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
 
-export const PROJECT_SCHEMA_VERSION = 10;
+export const PROJECT_SCHEMA_VERSION = 11;
 export const PROJECT_FILE = 'project.json';
 export const PROJECT_KIND = 'animation-studio-project';
 export const SCENES_DIR = 'scenes';
@@ -88,6 +88,7 @@ const TICKS_PER_FRAME = 20;
  *   holdTicks: number,
  *   objectCues: ReadonlyArray<ObjectCue>,
  *   phrase: string | null,
+ *   transitionIn: 'wipe' | 'cut',
  * }} ProjectSceneRef
  * @typedef {{
  *   schemaVersion: number,
@@ -324,6 +325,9 @@ function validateMusic(music, fail) {
  * @param {(code: string, path: string, message: string) => void} fail
  */
 function validateSceneCues(scene, at, schemaVersion, narrationWords, fail) {
+  if (schemaVersion >= 11 && scene.transitionIn !== 'wipe' && scene.transitionIn !== 'cut') {
+    fail('transition.invalid', `${at}/transitionIn`, 'transitionIn must be wipe or cut.');
+  }
   if (!Number.isInteger(scene.cueTicks) || /** @type {number} */ (scene.cueTicks) < 0
     || /** @type {number} */ (scene.cueTicks) % TICKS_PER_FRAME !== 0) {
     fail('cue.invalid', `${at}/cueTicks`, 'cueTicks must be a non-negative multiple of one frame.');

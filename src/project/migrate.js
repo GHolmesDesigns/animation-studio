@@ -154,6 +154,13 @@ export const MIGRATIONS = Object.freeze({
     schemaVersion: 10,
     music: null,
   }),
+  /** Older projects used the scene wipe at every incoming boundary.
+   * @param {ProjectDocument} doc */
+  11: (doc) => ({
+    ...doc,
+    schemaVersion: 11,
+    scenes: doc.scenes.map((scene) => ({ ...scene, transitionIn: /** @type {const} */ ('wipe') })),
+  }),
 });
 
 /**

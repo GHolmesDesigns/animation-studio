@@ -50,6 +50,15 @@ export const SNAPSHOT_MIGRATIONS = Object.freeze({
       ? { ...doc.inputIdentities, musicSha256: null }
       : doc.inputIdentities,
   }),
+  /** Older frozen scenes always used the incoming wipe. */
+  5: (doc) => ({
+    ...doc,
+    schemaVersion: 5,
+    scenes: Array.isArray(doc.scenes) ? doc.scenes.map((scene) => isObject(scene) ? { ...scene, transitionIn: 'wipe' } : scene) : doc.scenes,
+    inputIdentities: isObject(doc.inputIdentities) && Array.isArray(doc.inputIdentities.scenes)
+      ? { ...doc.inputIdentities, scenes: doc.inputIdentities.scenes.map((scene) => isObject(scene) ? { ...scene, transitionIn: 'wipe' } : scene) }
+      : doc.inputIdentities,
+  }),
 });
 
 /**

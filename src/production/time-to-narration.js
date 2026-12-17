@@ -35,6 +35,7 @@ import { layersInDrawOrder, proposeTimings } from './propose.js';
  *   projectSceneId?: (planSceneId: string) => string,
  *   projectDir?: string | null,
  *   keepPicks?: boolean,
+ *   cutSceneIds?: ReadonlySet<string>,
  *   onStep?: (event: TimingStepEvent) => void,
  *   runStep?: (
  *     step: string,
@@ -182,6 +183,10 @@ export async function applyTimeToNarration(session, input) {
   const projectDir = input.projectDir ?? null;
   const wordsSha256 = input.wordsSha256 ?? null;
   const keepPicks = input.keepPicks === true;
+  const cutSceneIds = new Set(input.cutSceneIds ?? []);
+  for (const entry of session.project?.scenes ?? []) {
+    if (entry.transitionIn === 'cut') cutSceneIds.add(entry.scene.id);
+  }
   /** @type {Map<string, string[]>} */
   const sceneWipeNames = input.sceneWipeNames ?? new Map();
 
@@ -234,13 +239,14 @@ export async function applyTimeToNarration(session, input) {
       }),
       wordsSha256,
       narrationTicks: session.project?.narration?.durationTicks ?? null,
+      cutSceneIds: new Set(plan.scenes.filter((s) => cutSceneIds.has(projectSceneId(s.id))).map((s) => s.id)),
     });
     if (!r.ok) return { ok: false, errors: r.errors };
     // A shortened lead can leave an anchored drawing inside the wipe and lift.
     // Refuse before changing the session or writing any part of the project.
     const words = project.narration?.words ?? [];
     const conflicts = r.proposal.scenes.flatMap((scene, i) => {
-      if (scene.cue.step !== 'previous-end') return [];
+      if (scene.cue.step !== 'previous-end' || cutSceneIds.has(projectSceneId(scene.id))) return [];
       const entry = project.scenes.find((item) => item.scene.id === projectSceneId(scene.id));
       const planned = plan.scenes.find((item) => item.id === scene.id);
       if (!entry) return [];
@@ -302,6 +308,10 @@ export async function applyTimeToNarration(session, input) {
     /** @type {Array<{ scene: string, cueTicks: number, cueFrame: number, set: string, step: string, setByHand: boolean }>} */
     const set = [];
     for (const p of proposedScenes) {
+      if (cutSceneIds.has(projectSceneId(p.id))) {
+        const transition = session.setSceneTransition(projectSceneId(p.id), 'cut');
+        if (!transition.ok) return { ok: false, errors: transition.errors };
+      }
       const r = session.setSceneCue(projectSceneId(p.id), p.cue.ticks);
       if (!r.ok) {
         return {
@@ -421,11 +431,11 @@ export async function applyTimeToNarration(session, input) {
     const windowTicks = end - cue.cueTicks;
     const fitted = await run('fit', cue.scene, () => {
       const sceneId = projectSceneId(cue.scene);
-      const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
+      const lead = i === 0 || cutSceneIds.has(sceneId) ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
       const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
       const ruled = proposed?.cue.step === 'lead' || proposed?.cue.step === 'previous-end';
       const wordLead = ruled && proposed?.cue.openingStartFrame !== undefined
-        ? Math.floor(proposed.cue.openingStartFrame) * TICKS_PER_FRAME - cue.cueTicks : 0;
+        ? Math.max(0, Math.floor(proposed.cue.openingStartFrame) * TICKS_PER_FRAME - cue.cueTicks) : 0;
       if (ruled) {
         const atWord = session.setSceneCue(sceneId, cue.cueTicks + wordLead);
         if (!atWord.ok) {
@@ -548,6 +558,10 @@ export async function applyTimeToNarration(session, input) {
           }
           if (wordLead > 0) heldUntilWord.push(name);
         }
+      }
+      if (cutSceneIds.has(sceneId)) {
+        const aligned = session.alignCutOpeningDrawing(sceneId);
+        if (!aligned.ok) return { ok: false, errors: aligned.errors };
       }
       if (projectDir !== null) {
         const saved = session.save(projectDir);

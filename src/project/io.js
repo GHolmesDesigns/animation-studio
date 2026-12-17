@@ -44,6 +44,7 @@ import { authorTiming, timelineFromAuthored } from './timing.js';
  *   holdTicks: number,
  *   objectCues: ReadonlyArray<ObjectCue>,
  *   phrase: string | null,
+ *   transitionIn: 'wipe' | 'cut',
  * }} ProjectScene
  * @typedef {{
  *   schemaVersion: number,
@@ -129,6 +130,7 @@ export function createProject(id, name, entries, options = {}) {
       holdTicks,
       objectCues,
       phrase: entry.phrase ?? null,
+      transitionIn: entry.transitionIn ?? 'wipe',
     });
   }
   return {
@@ -203,6 +205,7 @@ export function saveProject(directory, project) {
         holdTicks: entry.holdTicks,
         objectCues: entry.objectCues.map((c) => cloneObjectCue(c)),
         phrase: entry.phrase,
+        transitionIn: entry.transitionIn,
       });
     }
 
@@ -425,6 +428,7 @@ export function loadProject(directory) {
       holdTicks: ref.holdTicks,
       objectCues,
       phrase: ref.phrase ?? null,
+      transitionIn: ref.transitionIn ?? 'wipe',
     });
   }
 
@@ -550,6 +554,7 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
       holdTicks: previous.holdTicks,
       objectCues,
       phrase: previous.phrase,
+      transitionIn: previous.transitionIn,
     }
     : entry));
   return {
