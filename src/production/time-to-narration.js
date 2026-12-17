@@ -243,9 +243,15 @@ export async function applyTimeToNarration(session, input) {
       const entry = project.scenes.find((item) => item.scene.id === projectSceneId(scene.id));
       const planned = plan.scenes.find((item) => item.id === scene.id);
       if (!entry) return [];
+      // Let the normal anchor validation name a pick before this cue.
+      if (scene.objects.some((object) => object.set === 'plan' && object.word !== null
+        && words[object.word]?.startTicks < scene.cue.ticks)) return [];
       const earliest = scene.cue.ticks + SCENE_WIPE_PEN_LEAD_TICKS;
       const gap = ((scene.cue.openingStartFrame ?? 0) - (scene.cue.previousEndFrame ?? 0))
         * TICKS_PER_FRAME / TICKS_PER_SECOND;
+      // Check the same stroke and visibility rules used by the pen renderer.
+      // A planned reveal can still replace the current reveal during matching.
+      const penLayers = new Set(penStrokes({ ...entry.timeline, reveals: [] }).map((stroke) => stroke.layerId));
       return scene.objects.flatMap((object) => {
         if (object.word === null) return [];
         const word = words[object.word];
@@ -253,7 +259,7 @@ export async function applyTimeToNarration(session, input) {
         if (!word || !layer || earliest - word.startTicks <= MAX_WORD_START_ERROR_TICKS) return [];
         const reveal = planned?.objects?.[object.layer]?.reveal?.mode
           ?? entry.objectCues.find((cue) => cue.layerId === layer.id)?.reveal?.mode ?? 'draw';
-        const hasPenPath = entry.scene.paths.some((path) => path.layerId === layer.id && path.pass !== 'fill');
+        const hasPenPath = penLayers.has(layer.id);
         if (reveal !== 'draw' || !hasPenPath) return [];
         return [{ code: 'cue.drawing-no-gap', path: `/scenes/${i}/phrase`,
           message: `Scene ${scene.id}: the gap before the opening word is ${gap.toFixed(3)} s. The wipe and pen lift leave no time for "${object.layer}" to start within 0.10 s of its word. The timing was left unchanged.` }];
@@ -516,7 +522,6 @@ export async function applyTimeToNarration(session, input) {
               }],
             };
           }
-          if (wordLead === 0) continue;
           const held = session.setObjectVisibleFrom(sceneId, layer.id, wordLead);
           if (!held.ok) {
             return {
@@ -527,7 +532,7 @@ export async function applyTimeToNarration(session, input) {
               })),
             };
           }
-          heldUntilWord.push(name);
+          if (wordLead > 0) heldUntilWord.push(name);
         }
       }
       if (projectDir !== null) {

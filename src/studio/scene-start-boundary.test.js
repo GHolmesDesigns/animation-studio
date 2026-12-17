@@ -36,8 +36,8 @@ function fingerprint(root) {
   return hash.digest('hex');
 }
 
-/** @param {string} root @param {number} previousEnd @param {number} nextStart @param {boolean} [laterAnchor] */
-function fixture(root, previousEnd, nextStart, laterAnchor = false) {
+/** @param {string} root @param {number} previousEnd @param {number} nextStart @param {boolean} [laterAnchor] @param {boolean} [pathless] @param {boolean} [hidden] */
+function fixture(root, previousEnd, nextStart, laterAnchor = false, pathless = false, hidden = false) {
   const first = objectsScene(join(root, 'first'), [{ id: 'lyr_a', name: 'A', ticks: 40 }]);
   const second = objectsScene(join(root, 'second'), [{ id: 'lyr_b', name: 'B', ticks: 40 }], { sceneId: 'scn_next', name: 'Next' });
   const words = [
@@ -48,7 +48,8 @@ function fixture(root, previousEnd, nextStart, laterAnchor = false) {
     { text: 'scene', startTicks: nextStart + 100, endTicks: nextStart + 200 },
     { text: 'starts', startTicks: nextStart + 200, endTicks: nextStart + 300 },
   ];
-  const session = sessionWithWords(root, words, [{ scene: first }, { scene: second }]);
+  const next = pathless ? { ...second, paths: [], drawOrder: [] } : second;
+  const session = sessionWithWords(root, words, [{ scene: first }, { scene: next }]);
   assert.ok(session.project?.narration);
   const path = join(root, 'timed-words.json');
   writeFileSync(path, JSON.stringify({
@@ -57,7 +58,12 @@ function fixture(root, previousEnd, nextStart, laterAnchor = false) {
   }));
   assert.equal(session.importNarrationWords(path).ok, true);
   assert.equal(session.setSceneCue('scn_next', laterAnchor ? 600 : 1000).ok, true);
+  if (pathless) {
+    assert.equal(session.setSceneHold('scn_next', 1000).ok, true);
+    assert.equal(session.setObjectVisibleFrom('scn_next', 'lyr_b', 40).ok, true);
+  }
   if (laterAnchor) assert.equal(session.setObjectAnchor('scn_next', 'lyr_b', 5, { picked: true }).ok, true);
+  if (hidden) assert.equal(session.setLayerHidden('scn_next', 'lyr_b', true).ok, true);
   const directory = join(root, 'cut');
   assert.equal(session.save(directory).ok, true);
   return { words, directory };
@@ -167,6 +173,45 @@ test('opening an existing overlapping scene marks Voice and leaves even old hist
     assert.equal(fingerprint(directory), before);
   } finally {
     if (studio) await studio.close();
+    clearStudioProjectCache();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('matching a zero-lead scene clears an old hold on a pathless layer', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'scene-start-hold-'));
+  try {
+    const { directory } = fixture(root, 600, 600, false, true);
+    const before = new ProjectSession();
+    assert.equal(before.open(directory).ok, true);
+    assert.equal(before.project?.scenes[1].objectCues.find((cue) => cue.layerId === 'lyr_b')?.visibleFromTicks, 40);
+    const result = await timeStudioToNarration(root, 'cut', { scenes });
+    assert.equal(result.ok, true, JSON.stringify(result.ok ? null : result.errors));
+    const after = new ProjectSession();
+    assert.equal(after.open(directory).ok, true);
+    assert.equal(after.project?.scenes[1].cueTicks, 600);
+    assert.equal(after.project?.scenes[1].objectCues.find((cue) => cue.layerId === 'lyr_b')?.visibleFromTicks ?? null, null);
+  } finally {
+    clearStudioProjectCache();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a hidden pen path does not prevent matching a short gap', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'scene-start-hidden-'));
+  try {
+    const { directory } = fixture(root, 600, 810, false, false, true);
+    const before = new ProjectSession();
+    assert.equal(before.open(directory).ok, true);
+    assert.ok(before.project?.scenes[1].scene.layers.find((layer) => layer.id === 'lyr_b')?.hidden);
+    assert.equal(penStrokes(/** @type {NonNullable<typeof before.project>} */ (before.project).scenes[1].timeline).length, 0);
+    const result = await timeStudioToNarration(root, 'cut', { scenes });
+    assert.equal(result.ok, true, JSON.stringify(result.ok ? null : result.errors));
+    const after = new ProjectSession();
+    assert.equal(after.open(directory).ok, true);
+    assert.equal(after.project?.scenes[1].cueTicks, 600);
+    assert.ok(after.project?.scenes[1].scene.layers.find((layer) => layer.id === 'lyr_b')?.hidden);
+  } finally {
     clearStudioProjectCache();
     rmSync(root, { recursive: true, force: true });
   }
