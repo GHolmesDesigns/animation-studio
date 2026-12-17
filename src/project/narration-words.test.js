@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { buildPcmWav, importPreparedScene, TICKS_PER_FRAME } from '../scene/index.js';
 import {
   PROJECT_FILE, PROJECT_SCHEMA_VERSION, ProjectPreview, ProjectSession,
-  loadProject, migrateProjectDocument, remasterScene, secondsToTicks,
+  loadProject, migrateProjectDocument, remasterScene, saveProject, secondsToTicks,
 } from './index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -243,28 +243,43 @@ test('overlapping, out-of-order, out-of-range and empty-text words are refused w
   }
 });
 
-test('every archived project, including schema 4, opens with words null', () => {
+test('archived projects preserve existing narration words and leave absent words null', () => {
   const versions = readdirSync(ARCHIVED).filter((name) => name.startsWith('v'));
   assert.ok(versions.includes('v1'));
   assert.ok(versions.includes('v4'));
+  assert.ok(versions.includes('v11'));
 
   for (const version of versions) {
     const folder = join(ARCHIVED, version);
     const raw = JSON.parse(readFileSync(join(folder, PROJECT_FILE), 'utf8'));
+    const words = raw.narration?.words ?? null;
+    const wordsSource = raw.narration?.wordsSource ?? null;
     const migrated = migrateProjectDocument(raw);
     assert.equal(migrated.ok, true, version);
     assert.equal(migrated.document.schemaVersion, PROJECT_SCHEMA_VERSION);
-    if (migrated.document.narration === null) {
-      assert.equal(migrated.document.narration, null);
+    if (raw.narration == null) {
+      assert.equal(migrated.document.narration, null, version);
     } else {
-      assert.equal(migrated.document.narration.words, null);
-      assert.equal(migrated.document.narration.wordsSource, null);
+      assert.deepEqual(migrated.document.narration.words, words, version);
+      assert.deepEqual(migrated.document.narration.wordsSource, wordsSource, version);
     }
 
     const opened = loadProject(folder);
     assert.equal(opened.ok, true, `${version}: ${JSON.stringify(opened.errors)}`);
     assert.equal(opened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
-    assert.equal(opened.project.narration?.words ?? null, null);
+    assert.deepEqual(opened.project.narration?.words ?? null, words, version);
+    assert.deepEqual(opened.project.narration?.wordsSource ?? null, wordsSource, version);
+    const roundTrip = mkdtempSync(join(tmpdir(), 'words-archive-'));
+    try {
+      const saved = saveProject(roundTrip, opened.project);
+      assert.equal(saved.ok, true, `${version}: ${JSON.stringify(saved.errors)}`);
+      const reopened = loadProject(roundTrip);
+      assert.equal(reopened.ok, true, `${version}: ${JSON.stringify(reopened.errors)}`);
+      assert.deepEqual(reopened.project.narration?.words ?? null, words, version);
+      assert.deepEqual(reopened.project.narration?.wordsSource ?? null, wordsSource, version);
+    } finally {
+      cleanup(roundTrip);
+    }
     assert.deepEqual(
       opened.project.scenes.map((entry) => entry.scene.id),
       raw.scenes.map((entry) => entry.id),
