@@ -289,7 +289,7 @@ test('produce fit recovery: propose, apply, record proposal.json, then fit succe
       kind: 'animation-studio.produce-proposal',
       schemaVersion: 2,
       decision: '0047',
-      cueRule: '0069',
+      cueRule: '0112',
       planId: 'dense_cut',
       wordsSha256: null,
       scenes: [{

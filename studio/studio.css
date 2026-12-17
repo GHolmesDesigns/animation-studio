@@ -2286,6 +2286,23 @@ textarea:focus-visible {
   cursor: pointer;
 }
 .timeline-voice-linked { border: 2px solid var(--ink); font-weight: 700; }
+.timeline-voice-scene-overlap {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  border-left: 2px dashed var(--ink);
+  pointer-events: none;
+}
+.timeline-voice-scene-overlap::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 6px;
+  height: 6px;
+  background: var(--ink);
+  transform: rotate(45deg);
+}
 .timeline-audio-note, .timeline-video-end {
   position: absolute;
   top: 3px;

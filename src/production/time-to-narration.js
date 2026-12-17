@@ -4,9 +4,10 @@
 // 0067, and 0069). Used by `produce` and by POST /time-to-narration.
 
 import { penStrokes } from '../scene/pen.js';
-import { PEN_LIFT_TICKS, TICKS_PER_FRAME } from '../scene/timeline.js';
+import { PEN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND } from '../scene/timeline.js';
 import { DEFAULT_REVEAL_DURATION_TICKS } from '../project/reveal.js';
-import { CUE_LEAD_FRAMES, layersInDrawOrder, proposeTimings } from './propose.js';
+import { setObjectReveal } from '../project/cues.js';
+import { layersInDrawOrder, proposeTimings } from './propose.js';
 
 /**
  * @typedef {import('./plan.js').ProductionPlan} ProductionPlan
@@ -51,8 +52,8 @@ const SCENE_WIPE_TICKS = DEFAULT_REVEAL_DURATION_TICKS;
  * every frame of the wipe.
  */
 const SCENE_WIPE_PEN_LEAD_TICKS = SCENE_WIPE_TICKS + PEN_LIFT_TICKS;
-/** Decision 0069 cues a scene this far before its opening word. */
-const CUE_LEAD_TICKS = CUE_LEAD_FRAMES * TICKS_PER_FRAME;
+/** Word-level drawing starts must remain within 100 ms of the word (TL-04). */
+const MAX_WORD_START_ERROR_TICKS = TICKS_PER_SECOND / 10;
 
 /** @param {string} id */
 const defaultProjectSceneId = (id) => `scn_${id}`;
@@ -235,6 +236,50 @@ export async function applyTimeToNarration(session, input) {
       narrationTicks: session.project?.narration?.durationTicks ?? null,
     });
     if (!r.ok) return { ok: false, errors: r.errors };
+    // A shortened lead can leave an anchored drawing inside the wipe and lift.
+    // Refuse before changing the session or writing any part of the project.
+    const words = project.narration?.words ?? [];
+    const conflicts = r.proposal.scenes.flatMap((scene, i) => {
+      if (scene.cue.step !== 'previous-end') return [];
+      const entry = project.scenes.find((item) => item.scene.id === projectSceneId(scene.id));
+      const planned = plan.scenes.find((item) => item.id === scene.id);
+      if (!entry) return [];
+      // Let the normal anchor validation name a pick before this cue.
+      if (scene.objects.some((object) => object.set === 'plan' && object.word !== null
+        && words[object.word]?.startTicks < scene.cue.ticks)) return [];
+      const earliest = scene.cue.ticks + SCENE_WIPE_PEN_LEAD_TICKS;
+      const gap = ((scene.cue.openingStartFrame ?? 0) - (scene.cue.previousEndFrame ?? 0))
+        * TICKS_PER_FRAME / TICKS_PER_SECOND;
+      // Resolve planned reveals first. A wipe collapses its strokes, so merely
+      // removing the reveal marker would still hide a planned draw.
+      let effective = project;
+      for (const [name, settings] of Object.entries(planned?.objects ?? {})) {
+        const layer = entry.scene.layers.find((item) => item.name === name);
+        if (!settings.reveal || !layer) continue;
+        const hasStrokes = entry.scene.paths.some((path) => path.layerId === layer.id);
+        if (settings.reveal.mode === 'draw' && !hasStrokes) continue;
+        const changed = setObjectReveal(effective, entry.scene.id, layer.id, settings.reveal);
+        // The normal object validation will report an invalid planned reveal.
+        if (!changed.ok) return [];
+        effective = changed.project;
+      }
+      const timeline = effective.scenes.find((item) => item.scene.id === entry.scene.id)?.timeline;
+      if (!timeline) return [];
+      const penLayers = new Set(penStrokes(timeline).map((stroke) => stroke.layerId));
+      return scene.objects.flatMap((object) => {
+        if (object.word === null) return [];
+        const word = words[object.word];
+        const layer = entry.scene.layers.find((item) => item.name === object.layer);
+        if (!word || !layer || earliest - word.startTicks <= MAX_WORD_START_ERROR_TICKS) return [];
+        const reveal = planned?.objects?.[object.layer]?.reveal?.mode
+          ?? entry.objectCues.find((cue) => cue.layerId === layer.id)?.reveal?.mode ?? 'draw';
+        const hasPenPath = penLayers.has(layer.id);
+        if (reveal !== 'draw' || !hasPenPath) return [];
+        return [{ code: 'cue.drawing-no-gap', path: `/scenes/${i}/phrase`,
+          message: `Scene ${scene.id}: the gap before the opening word is ${gap.toFixed(3)} s. The wipe and pen lift leave no time for "${object.layer}" to start within 0.10 s of its word. The timing was left unchanged.` }];
+      });
+    });
+    if (conflicts.length > 0) return { ok: false, errors: conflicts };
     const fromHook = input.onProposal?.(r.proposal);
     const objects = r.proposal.scenes.flatMap((s) => s.objects);
     return {
@@ -378,9 +423,11 @@ export async function applyTimeToNarration(session, input) {
       const sceneId = projectSceneId(cue.scene);
       const lead = i === 0 ? 0 : SCENE_WIPE_PEN_LEAD_TICKS;
       const tail = i + 1 < cues.value.length ? SCENE_WIPE_TICKS : 0;
-      const ruled = proposed?.cue.step === 'lead';
+      const ruled = proposed?.cue.step === 'lead' || proposed?.cue.step === 'previous-end';
+      const wordLead = ruled && proposed?.cue.openingStartFrame !== undefined
+        ? Math.floor(proposed.cue.openingStartFrame) * TICKS_PER_FRAME - cue.cueTicks : 0;
       if (ruled) {
-        const atWord = session.setSceneCue(sceneId, cue.cueTicks + CUE_LEAD_TICKS);
+        const atWord = session.setSceneCue(sceneId, cue.cueTicks + wordLead);
         if (!atWord.ok) {
           return {
             ok: false,
@@ -420,12 +467,9 @@ export async function applyTimeToNarration(session, input) {
       if (pen.length > 0 && lead > 0) {
         const first = Math.min(...pen.map((stroke) => stroke.startTicks));
         delay = penDelayTicks(lead, first);
-        // The scene is fitted from its opening word and then cued CUE_LEAD_TICKS
-        // earlier (decision 0069). The delay is what puts every drawing back on its
-        // word, so a ruled scene always takes the whole lead, not only the part the
-        // first stroke is short of the wipe. Otherwise a first drawing tied to a
-        // later word leaves the whole scene 21 frames early.
-        if (ruled) delay = Math.max(delay, CUE_LEAD_TICKS);
+        // Fit at the opening word, then account for the actual scene lead.
+        // The pen stays off during the wipe and lift when the gap is short.
+        if (ruled) delay = Math.max(delay, wordLead);
       }
       if (pen.length > 0) {
         const last = Math.max(...pen.map((stroke) => stroke.endTicks)) + delay;
@@ -492,7 +536,7 @@ export async function applyTimeToNarration(session, input) {
               }],
             };
           }
-          const held = session.setObjectVisibleFrom(sceneId, layer.id, CUE_LEAD_TICKS);
+          const held = session.setObjectVisibleFrom(sceneId, layer.id, wordLead);
           if (!held.ok) {
             return {
               ok: false,
@@ -502,7 +546,7 @@ export async function applyTimeToNarration(session, input) {
               })),
             };
           }
-          heldUntilWord.push(name);
+          if (wordLead > 0) heldUntilWord.push(name);
         }
       }
       if (projectDir !== null) {

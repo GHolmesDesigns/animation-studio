@@ -1066,7 +1066,7 @@ test('undo still works after a restart for a step younger than 24 hours', async 
   }
 });
 
-test('history keeps 100 steps and prunes steps 24 hours old when the project opens', async () => {
+test('history keeps 100 steps and hides expired steps on read without writing', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-history-limits-'));
   const ticks = { value: 0 };
   try {
@@ -1094,7 +1094,9 @@ test('history keeps 100 steps and prunes steps 24 hours old when the project ope
       ticks.value = HISTORY_KEEP_TICKS + HISTORY_STEP_CAP;
       const opened = await fetchJson(port, '/api/projects/limits');
       assert.equal(opened.response.status, 200);
+      const beforeRead = fingerprintAll(dir);
       const pruned = await historyOf(port, 'limits');
+      assert.equal(fingerprintAll(dir), beforeRead);
       assert.equal(pruned.body.undoCount, 0);
       assert.equal(pruned.body.undoLabel, null);
       const refused = await step(port, 'limits', 'undo');

@@ -89,7 +89,7 @@ async function withStudio(projectsDir, run) {
  * @param {string} projectsDir
  * @param {string} folderId
  */
-function saveTimedProject(projectsDir, folderId) {
+function saveTimedProject(projectsDir, folderId, words = WORDS_DOC.words) {
   const projectDir = join(projectsDir, folderId);
   const staging = mkdtempSync(join(tmpdir(), 'studio-time-stage-'));
   try {
@@ -116,7 +116,7 @@ function saveTimedProject(projectsDir, folderId) {
       narrationSha256: session.project.narration.sha256,
       engine: WORDS_DOC.engine,
       model: WORDS_DOC.model,
-      words: WORDS_DOC.words,
+      words,
     })}\n`);
     assert.equal(session.importNarrationWords(wordsPath).ok, true);
     assert.equal(session.save(projectDir).ok, true);
@@ -549,7 +549,11 @@ test('a project with no picks is timed as before: every drawing on its scene ope
 test('a pick that no longer fits its scene is refused by name and the project folder is byte-identical', async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-refuse-pick-'));
   try {
-    const projectDir = saveTimedProject(projectsDir, 'refuse');
+    // Leave a whole frame before the next word so this exercises the picked-word refusal.
+    const words = WORDS_DOC.words.map((/** @type {{ endSeconds: number }} */ word, /** @type {number} */ index) => (
+      index === 22 ? { ...word, endSeconds: 16.0 } : word
+    ));
+    const projectDir = saveTimedProject(projectsDir, 'refuse', words);
     await withStudio(projectsDir, async (port) => {
       assert.equal((await timeProject(port, 'refuse')).events.at(-1)?.type, 'done');
       assert.equal((await pickWord(port, 'refuse', 'lyr_laptop', 19)).response.status, 200);

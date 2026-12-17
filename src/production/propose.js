@@ -53,7 +53,7 @@ import { isMarker, matchPhrase, PHRASE_MIN_WORDS, phraseTokens, spokenWords } fr
  *   kind: 'animation-studio.produce-proposal',
  *   schemaVersion: 2,
  *   decision: '0047',
- *   cueRule: '0069',
+ *   cueRule: '0112',
  *   planId: string,
  *   wordsSha256: string | null,
  *   scenes: ProposedScene[],
@@ -97,9 +97,9 @@ export function layersInDrawOrder(scene) {
 }
 
 /**
- * Decision 0069: CUE_LEAD_FRAMES before the opening word, rounded down to a
- * whole frame. The previous spoken word's end is recorded and is not a floor.
- * The caller refuses the cue when it would not fall after the previous scene.
+ * Keep the usual lead where silence permits it. Otherwise start on the first
+ * frame at or after the end of all earlier spoken words (decision 0112).
+ * The caller refuses a gap with no frame between the words.
  * @param {ReadonlyArray<NarrationWord>} words
  * @param {ReadonlyArray<import('./phrase.js').SpokenWord>} spoken
  * @param {number} opening
@@ -107,23 +107,22 @@ export function layersInDrawOrder(scene) {
  */
 function leadCue(words, spoken, opening) {
   const openingStartFrame = frameOf(words[opening].startTicks);
-  const previous = spoken.filter((w) => w.index < opening).at(-1);
-  const previousEndFrame = previous === undefined ? 0 : frameOf(words[previous.index].endTicks);
-  const frame = Math.floor(openingStartFrame - CUE_LEAD_FRAMES);
+  const previousEndFrame = Math.max(0, ...spoken.filter((w) => w.index < opening)
+    .map((w) => frameOf(words[w.index].endTicks)));
+  const leadFrame = Math.floor(openingStartFrame - CUE_LEAD_FRAMES);
+  const frame = Math.max(leadFrame, Math.ceil(previousEndFrame));
   return {
     ticks: frame * TICKS_PER_FRAME,
     set: 'rule',
-    step: 'lead',
+    step: frame === leadFrame ? 'lead' : 'previous-end',
     openingStartFrame,
     previousEndFrame,
   };
 }
 
 /**
- * Decision 0048: a closing scene with no words of its own (`phrase: null`)
- * starts where the narration's last spoken word ends, rounded down to a whole
- * frame as cue E is. It is cue E's "never before the previous spoken word
- * ends", with no opening word to lead.
+ * A closing scene with no words of its own starts at the first whole frame
+ * at or after the end of the spoken narration.
  * @param {ReadonlyArray<NarrationWord>} words
  * @param {ReadonlyArray<import('./phrase.js').SpokenWord>} spoken
  * @returns {Omit<ProposedCue, 'frame' | 'setByHand'> | null} null when nothing is spoken
@@ -131,8 +130,8 @@ function leadCue(words, spoken, opening) {
 function afterNarrationCue(words, spoken) {
   const last = spoken.at(-1);
   if (last === undefined) return null;
-  const previousEndFrame = frameOf(words[last.index].endTicks);
-  return { ticks: Math.floor(previousEndFrame) * TICKS_PER_FRAME, set: 'rule', step: 'after-narration', previousEndFrame };
+  const previousEndFrame = Math.max(...spoken.map((word) => frameOf(words[word.index].endTicks)));
+  return { ticks: Math.ceil(previousEndFrame) * TICKS_PER_FRAME, set: 'rule', step: 'after-narration', previousEndFrame };
 }
 
 /**
@@ -157,10 +156,9 @@ function phraseError(scene, path, match, of, after) {
 /**
  * Propose each scene's cue and each object's word by decisions 0047 and 0069:
  * 1. a `phrase` is matched after the previous scene's opening word;
- * 2. the first scene starts at tick 0, a later one 21 frames before its opening
- *    word (decision 0069). A cue that would not fall after the previous scene's
- *    cue is refused. Cue E's "never before the previous spoken word ends" is
- *    not applied;
+ * 2. the first scene starts at tick 0. Later scenes lead their opening word by
+ *    21 frames when possible, and never start before earlier speech ends.
+ *    A gap without an available frame or an unordered cue is refused;
  * 3. every object without a `word` in the plan takes the scene's opening word.
  * A last scene with `phrase: null` has no words of its own: it starts where the
  * narration's last spoken word ends, and its objects are untied (decision 0048).
@@ -240,6 +238,15 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
 
     if (s.phrase !== undefined && s.phrase !== null && i > 0) {
       const previous = proposed.at(-1);
+      if (cue.openingStartFrame !== undefined && cue.previousEndFrame !== undefined
+        && cue.ticks > Math.floor(cue.openingStartFrame) * TICKS_PER_FRAME) {
+        const gap = (cue.openingStartFrame - cue.previousEndFrame) * TICKS_PER_FRAME / 600;
+        errors.push({
+          code: 'cue.no-word-gap', path: `${at}/phrase`,
+          message: `Scene ${s.id}: the gap between the previous spoken word and the opening word is ${gap.toFixed(3)} s. No frame fits between them, so the scene timing was left unchanged.`,
+        });
+        return;
+      }
       if (cue.ticks < 0 || (previous !== undefined && cue.ticks <= previous.cue.ticks)) {
         const afterCue = previous === undefined
           ? 'frame 0'
@@ -247,7 +254,7 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
         errors.push({
           code: 'cue.not-after-previous',
           path: `${at}/phrase`,
-          message: `Scene ${s.id} would start at frame ${frameOf(cue.ticks)}, ${CUE_LEAD_FRAMES} frames before its opening word. That is not after ${afterCue}, so it is refused (decision 0069).`,
+          message: `Scene ${s.id} would start at frame ${frameOf(cue.ticks)} before its opening word. That is not after ${afterCue}, so it is refused (decision 0112).`,
         });
         return;
       }
@@ -300,7 +307,7 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
       kind: 'animation-studio.produce-proposal',
       schemaVersion: PROPOSAL_SCHEMA_VERSION,
       decision: '0047',
-      cueRule: '0069',
+      cueRule: '0112',
       planId: plan.id,
       wordsSha256,
       scenes: proposed,
@@ -314,8 +321,8 @@ const f1 = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 /** @type {Record<CueStep, string>} */
 const CUE_SET_BY = {
   'first-scene': 'rule: first scene, at 0',
-  lead: `rule: ${CUE_LEAD_FRAMES} frames before the opening word (decision 0069)`,
-  'previous-end': 'rule: where the previous spoken word ends',
+  lead: `rule: ${CUE_LEAD_FRAMES} frames before the opening word when silence permits (decision 0112)`,
+  'previous-end': 'rule: at or after the previous spoken word ends',
   'after-narration': 'rule: after the last spoken word (no words)',
   cueWord: 'plan: cueWord',
   cueTicks: 'plan: cueTicks, set by hand',

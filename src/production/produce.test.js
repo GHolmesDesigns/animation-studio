@@ -695,15 +695,15 @@ test('two scenes wipe left to right for 15 frames with the pen off, after a hold
 
 test('a scene that cannot finish its pen draws and still hold 15 frames stops and does not wipe a layer', async (t) => {
   const dir = temp(t);
-  // Scene 002 starts at frame 20, so scene 001's window cannot leave a 15-frame hold.
+  // Scene 002 starts at frame 21, leaving too little time for the first scene and its hold.
   const words = [
     { text: '[MUSIC]', startSeconds: 0, endSeconds: 0.2 },
     { text: 'alpha', startSeconds: 0.3, endSeconds: 0.4 },
     { text: 'beta', startSeconds: 0.4, endSeconds: 0.5 },
     { text: 'gamma', startSeconds: 0.5, endSeconds: 2 / 3 },
-    { text: 'delta', startSeconds: 1, endSeconds: 1.1 },
-    { text: 'epsilon', startSeconds: 1.1, endSeconds: 1.2 },
-    { text: 'zeta', startSeconds: 1.2, endSeconds: 1.3 },
+    { text: 'delta', startSeconds: 1.4, endSeconds: 1.5 },
+    { text: 'epsilon', startSeconds: 1.5, endSeconds: 1.6 },
+    { text: 'zeta', startSeconds: 1.6, endSeconds: 1.7 },
   ];
   const planPath = twoScenePlan(dir, 3, words, false);
   const out = join(dir, 'out');

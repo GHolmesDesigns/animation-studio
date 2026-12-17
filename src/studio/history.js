@@ -534,14 +534,15 @@ function openedLog(directory, nowTicks) {
 
 /**
  * Labels of the next undo and redo, and how many steps are kept.
- * Opening history prunes steps older than 24 hours.
+ * Expired steps are hidden on read and removed on the next history action or edit.
  * @param {string} directory
  * @param {number} nowTicks
  */
 export function readStudioHistory(directory, nowTicks) {
-  const opened = openedLog(directory, nowTicks);
-  if (!opened.ok) return opened;
-  return { ok: /** @type {const} */ (true), ...historyView(opened.log) };
+  const loaded = loadLog(directory);
+  if (!loaded.ok) return loaded;
+  pruneLog(loaded.log, studioNowTicks(nowTicks));
+  return { ok: /** @type {const} */ (true), ...historyView(loaded.log) };
 }
 
 /**

@@ -1069,7 +1069,7 @@ export function createStudioServer(options = {}) {
         const action = projectMatch[2] ?? null;
 
         if (method === 'GET' && action === null) {
-          const opened = openStudioProject(config.projectsDir, projectId, { nowTicks: studioTicks() });
+          const opened = openStudioProject(config.projectsDir, projectId);
           if (!opened.ok) {
             const notFound = opened.errors.some((e) => e.code === 'project.not-found'
               || e.code === 'projects.missing');
@@ -1126,7 +1126,7 @@ export function createStudioServer(options = {}) {
         }
 
         if (method === 'GET' && action === 'preview-status') {
-          const opened = openStudioProject(config.projectsDir, projectId, { nowTicks: studioTicks() });
+          const opened = openStudioProject(config.projectsDir, projectId);
           if (!opened.ok) {
             sendErrors(res, 404, opened.errors);
             return;
@@ -1146,7 +1146,7 @@ export function createStudioServer(options = {}) {
             sendErrors(res, 400, formatParsed.errors);
             return;
           }
-          const opened = openStudioProject(config.projectsDir, projectId, { nowTicks: studioTicks() });
+          const opened = openStudioProject(config.projectsDir, projectId);
           if (!opened.ok) {
             const notFound = opened.errors.some((e) => e.code === 'project.not-found'
               || e.code === 'projects.missing');

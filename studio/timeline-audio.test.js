@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWaveformLoader, layoutVoiceWords, musicTrackTiming, waveformPath } from './timeline-audio.js';
+import { createWaveformLoader, layoutVoiceWords, musicTrackTiming, sceneWordOverlaps, waveformPath } from './timeline-audio.js';
 
 const words = [
   { index: 0, text: 'First', startTicks: 0 },
@@ -56,4 +56,21 @@ test('transcriber markers and punctuation are never offered as spoken timeline w
     assert.ok(labels.every((label) => label.index === null || label.index >= 2), mode + ' must exclude markers');
     assert.ok(labels.every((label) => !label.text.includes('[MUSIC]') && !label.text.includes('—')));
   }
+});
+
+test('saved scene starts strictly inside speech are marked on Voice without changing any times', () => {
+  const words = [
+    { index: 0, text: 'hello', startTicks: 100, endTicks: 300 },
+    { index: 1, text: '[MUSIC]', startTicks: 300, endTicks: 500 },
+    { index: 2, text: 'world', startTicks: 500, endTicks: 700 },
+  ];
+  const scenes = [
+    { id: 'a', name: 'A', cueTicks: 100 },
+    { id: 'b', name: 'B', cueTicks: 200 },
+    { id: 'c', name: 'C', cueTicks: 400 },
+    { id: 'd', name: 'D', cueTicks: 700 },
+  ];
+  const original = JSON.stringify({ words, scenes });
+  assert.deepEqual(sceneWordOverlaps(words, scenes), [{ sceneId: 'b', sceneName: 'B', ticks: 200, word: 'hello' }]);
+  assert.equal(JSON.stringify({ words, scenes }), original);
 });

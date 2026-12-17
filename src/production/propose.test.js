@@ -97,7 +97,7 @@ test('a phrase sets its scene cue by decision 0047', () => {
   // Cue E recorded 0 / 402 / 738 (15 frames before). Decision 0069 moves the
   // later cues six frames earlier, to 21 frames before the same words.
   assert.equal(r.proposal.schemaVersion, 2);
-  assert.equal(r.proposal.cueRule, '0069');
+  assert.equal(r.proposal.cueRule, '0112');
   assert.deepEqual(scenes.map((s) => s.openingWord?.index), [1, 17, 41]);
   assert.deepEqual(scenes.map((s) => s.cue.frame), [0, 396, 732]);
   assert.deepEqual(scenes.map((s) => s.cue.ticks), [0, 396 * 20, 732 * 20]);
@@ -193,7 +193,10 @@ test('a missing or ambiguous phrase is refused with candidates', () => {
     words: WORDS,
     scenes: SCENES,
   });
-  assert.equal(four.ok && four.proposal.scenes[3].openingWord?.index, 48);
+  assert.equal(four.ok, false);
+  if (four.ok) return;
+  assert.equal(four.errors[0].code, 'cue.no-word-gap');
+  assert.match(four.errors[0].message, /gap.*0\.000 s/);
 });
 
 test('a plan value overrides the proposal for that item only', () => {
@@ -249,7 +252,7 @@ test('the proposal prints as a short table naming what set each cue', () => {
   assert.match(lines[1], /^ {2}scene +cue frame +cue set by +opening word +phrase +objects by the rule$/);
   assert.match(lines[2], /^ {2}003 +0 +rule: first scene, at 0 +1 "The" \(frame 142\.8\) +5 of 5 words +8 on word 1$/);
   assert.match(lines[3], /^ {2}004 +405 +plan: cueTicks, set by hand +17 "So" \(frame 417\.6\) +6 on word 17$/);
-  assert.match(lines[4], /^ {2}005 +732 +rule: 21 frames before the opening word \(decision 0069\) +41 "The" \(frame 753\.6\) +5 of 5 words +10 on word 41$/);
+  assert.match(lines[4], /^ {2}005 +732 +rule: 21 frames before the opening word when silence permits \(decision 0112\) +41 "The" \(frame 753\.6\) +5 of 5 words +10 on word 41$/);
   assert.equal(lines[5], '  004 objects set in the plan: 03-torso word 17, 01-head untied');
 });
 
@@ -295,7 +298,7 @@ test('a last scene with phrase null starts when the last spoken word ends, by th
   if (!r.ok) return;
   const closing = r.proposal.scenes[3];
   assert.deepEqual(closing.cue, {
-    ticks: Math.floor(endFrame) * 20, frame: Math.floor(endFrame), set: 'rule', step: 'after-narration', setByHand: false, previousEndFrame: endFrame,
+    ticks: Math.ceil(endFrame) * 20, frame: Math.ceil(endFrame), set: 'rule', step: 'after-narration', setByHand: false, previousEndFrame: endFrame,
   });
   assert.equal(closing.phrase, null);
   assert.equal(closing.openingWord, null);
@@ -315,7 +318,7 @@ test('a last scene with phrase null starts when the last spoken word ends, by th
 
   // The table says what set the cue, in words.
   const lines = formatProposal(r.proposal);
-  assert.match(lines[5], /^ {2}007 +980 +rule: after the last spoken word \(no words\) +none +2 untied \(no opening word\)$/);
+  assert.match(lines[5], /^ {2}007 +981 +rule: after the last spoken word \(no words\) +none +2 untied \(no opening word\)$/);
 });
 
 test('markers after the last spoken word are skipped by the closing scene rule', () => {
@@ -328,20 +331,20 @@ test('markers after the last spoken word are skipped by the closing scene rule',
 
 test('a closing scene with no time left, starting at or before the previous cue, or after no speech is refused', () => {
   // No time left: the narration ends where the closing scene would start.
-  const noTime = proposeClosing(closingPlan(), { narrationTicks: 980 * 20 });
+  const noTime = proposeClosing(closingPlan(), { narrationTicks: 981 * 20 });
   assert.equal(noTime.ok, false);
   assert.deepEqual(!noTime.ok && noTime.errors.map((e) => [e.code, e.path]), [['cue.no-words-no-time', '/scenes/3/phrase']]);
-  assert.match(!noTime.ok ? noTime.errors[0].message : '', /Scene 007 .*frame 980.*narration ends at frame 980/);
+  assert.match(!noTime.ok ? noTime.errors[0].message : '', /Scene 007 .*frame 981.*narration ends at frame 981/);
   // One frame left is allowed: the fit decides whether it is enough.
-  assert.equal(proposeClosing(closingPlan(), { narrationTicks: 981 * 20 }).ok, true);
+  assert.equal(proposeClosing(closingPlan(), { narrationTicks: 982 * 20 }).ok, true);
 
   // The previous scene's hand-set cue is at the closing scene's start.
-  const order = proposeClosing(closingPlan({}, { '005': { phrase: undefined, cueTicks: 980 * 20 } }));
+  const order = proposeClosing(closingPlan({}, { '005': { phrase: undefined, cueTicks: 981 * 20 } }));
   assert.equal(order.ok, false);
   assert.deepEqual(!order.ok && order.errors.map((e) => e.code), ['cue.no-words-order']);
-  assert.match(!order.ok ? order.errors[0].message : '', /Scene 007 .*not after scene 005's cue \(frame 980\)/);
+  assert.match(!order.ok ? order.errors[0].message : '', /Scene 007 .*not after scene 005's cue \(frame 981\)/);
   // One frame earlier, it is after the previous cue.
-  assert.equal(proposeClosing(closingPlan({}, { '005': { phrase: undefined, cueTicks: 979 * 20 } })).ok, true);
+  assert.equal(proposeClosing(closingPlan({}, { '005': { phrase: undefined, cueTicks: 980 * 20 } })).ok, true);
 
   // A narration of markers only has no last spoken word.
   const markers = [{ text: '[MUSIC]', startTicks: 0, endTicks: 19000 }];
@@ -355,9 +358,8 @@ test('a closing scene with no time left, starting at or before the previous cue,
   assert.deepEqual(!silent.ok && silent.errors.map((e) => e.code), ['cue.no-words-no-speech']);
 });
 
-// Decision 0069. Cue E held a cue at the previous spoken word's end. The new
-// rule does not: it is 21 frames before the opening word, or it is refused.
-test('a later scene is cued 21 frames before its word even when the previous word ends later', () => {
+// The scene lead stops at the previous spoken word's end.
+test('a later scene waits for the previous spoken word to finish', () => {
   const words = [
     { text: 'one', startTicks: 0, endTicks: 10 * 20 },
     { text: 'two', startTicks: 10 * 20, endTicks: 30 * 20 },
@@ -390,10 +392,8 @@ test('a later scene is cued 21 frames before its word even when the previous wor
   assert.deepEqual(r.proposal.scenes[0].cue, {
     ticks: 0, frame: 0, set: 'rule', step: 'first-scene', setByHand: false,
   });
-  // Cue E would have used frame 32, where "three" ends, because that is after
-  // frame 19. The new rule stays at frame 19.
-  assert.equal(r.proposal.scenes[1].cue.frame, 19);
-  assert.equal(r.proposal.scenes[1].cue.step, 'lead');
+  assert.equal(r.proposal.scenes[1].cue.frame, 32);
+  assert.equal(r.proposal.scenes[1].cue.step, 'previous-end');
   assert.equal(r.proposal.scenes[1].cue.setByHand, false);
   assert.equal(r.proposal.scenes[1].cue.previousEndFrame, 32);
   assert.equal(r.proposal.scenes[1].cue.openingStartFrame, 40);
@@ -431,8 +431,7 @@ test('a hand-set cue is kept and a cue that would not clear the previous scene i
   assert.equal(hand.proposal.scenes[1].cue.setByHand, false);
   assert.equal(hand.proposal.scenes[1].cue.ticks, words[4].startTicks);
 
-  // Opening word at frame 115, so the 21-frame lead is frame 94, which is not
-  // after the previous scene's cue at frame 100.
+  // The prior word ends at frame 107, before the hand-set cue at frame 110.
   const refused = proposeTimings({
     plan: /** @type {any} */ ({
       schemaVersion: 1,
@@ -441,17 +440,16 @@ test('a hand-set cue is kept and a cue that would not clear the previous scene i
       psd: 'a.psd',
       cells: 'cells',
       narration: 'vo.wav',
-      scenes: [{ id: '001', cueTicks: 100 * 20 }, { id: '002', phrase: 'late one two' }],
+      scenes: [{ id: '001', cueTicks: 110 * 20 }, { id: '002', phrase: 'late one two' }],
     }),
     words,
     scenes: [{ id: '001', layers: [] }, { id: '002', layers: [] }],
   });
   assert.equal(refused.ok, false);
   if (refused.ok) return;
-  assert.deepEqual(refused.errors.map((e) => e.code), ['cue.not-after-previous']);
+  assert.deepEqual(refused.errors.map((e) => e.code), ['phrase.out-of-order']);
   assert.equal(refused.errors[0].path, '/scenes/1/phrase');
-  assert.match(refused.errors[0].message, /Scene 002 would start at frame 94/);
-  assert.match(refused.errors[0].message, /not after scene 001's cue \(frame 100\)/);
+  assert.match(refused.errors[0].message, /Scene 002.*out of order/);
 
   // The opening word itself is within 21 frames of the previous cue.
   const close = proposeTimings({
@@ -477,10 +475,10 @@ test('a hand-set cue is kept and a cue that would not clear the previous scene i
     ],
     scenes: [{ id: '001', layers: [] }, { id: '002', layers: [] }],
   });
-  assert.equal(close.ok, false);
-  if (close.ok) return;
-  assert.equal(close.errors[0].code, 'cue.not-after-previous');
-  assert.match(close.errors[0].message, /Scene 002 would start at frame -11/);
+  assert.equal(close.ok, true);
+  if (!close.ok) return;
+  assert.equal(close.proposal.scenes[1].cue.frame, 6);
+  assert.equal(close.proposal.scenes[1].cue.step, 'previous-end');
 });
 
 test('Brightwell windows: the first scene loses 21 frames and the last gains them', () => {
