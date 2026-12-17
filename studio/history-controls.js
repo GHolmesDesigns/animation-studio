@@ -74,10 +74,11 @@ function paintHistoryButton(button, direction, stepLabel) {
   const name = historyControlName(direction, stepLabel);
   const enabled = stepLabel !== null;
   button.disabled = !enabled;
-  button.textContent = name;
+  button.textContent = direction === 'redo' ? 'Redo' : 'Undo';
+  const tooltip = name + (direction === 'redo' ? ' (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)' : ' (Ctrl+Z / Cmd+Z)');
   if (typeof button.setAttribute === 'function') {
     button.setAttribute('aria-label', name);
-    button.setAttribute('title', name);
+    button.setAttribute('title', tooltip);
     button.setAttribute(
       'aria-keyshortcuts',
       direction === 'redo'
@@ -87,7 +88,7 @@ function paintHistoryButton(button, direction, stepLabel) {
     if (enabled) button.removeAttribute('disabled');
     else button.setAttribute('disabled', '');
   }
-  button.title = name;
+  button.title = tooltip;
 }
 
 /**

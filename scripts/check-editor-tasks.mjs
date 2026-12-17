@@ -168,6 +168,9 @@ try {
   await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'walkthrough restored');
 
   let beforeDrawing;
+  let beforeDrawingBytes;
+  let beforeLayerName;
+  let historyWidths;
   await run(1, 'Say how long the video is', async () => {
     await control('#frame-readout', 'read');
     const text = await evaluate("document.querySelector('#frame-readout').textContent");
@@ -267,6 +270,7 @@ try {
     const { project: summary } = await response.json();
     const view = sceneTimingView(summary);
     const scene = view.scenes[0];
+    beforeLayerName = scene.layers.find((layer) => layer.id === 'lyr_first').name;
     const layerFrame = layerFinishedFrame(scene, 'lyr_first');
     const sceneFrame = sceneFinishedBoundaryFrame(scene);
     assert.notEqual(layerFrame, null);
@@ -285,6 +289,7 @@ try {
     const suggestion = '#selected-layer-cue-scn_001-lyr_first-suggestion';
     await until(() => evaluate('!document.querySelector(' + JSON.stringify(suggestion) + ')?.hidden'), 'nearest start offer');
     assert.deepEqual(disk(), original, 'Refused start must leave the project untouched');
+    assert.equal(await evaluate("!!document.querySelector('.timing-receipt')"), false, 'A refused edit must have no Undo receipt');
     if (process.env.EDITOR_TASK_ARTIFACT_DIR) {
       mkdirSync(process.env.EDITOR_TASK_ARTIFACT_DIR, { recursive: true });
       const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
@@ -296,12 +301,16 @@ try {
     await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo nearest start');
     await click('#history-undo');
     await readWhen((p) => JSON.stringify(p) === JSON.stringify(original), 'restored after nearest start');
+    await until(() => evaluate("document.querySelector('#selected-item-panel')?.getAttribute('aria-busy') !== 'true' && document.querySelector('#selected-layer-cue-scn_001-lyr_first')?.value === '0:00.00'"), 'history preview and panel restored');
     beforeDrawing = disk();
+    beforeDrawingBytes = readFileSync(join(copy, 'project.json'));
+    historyWidths = await evaluate("['#history-undo','#history-redo'].map(s => document.querySelector(s).getBoundingClientRect().width)");
     const before = beforeDrawing.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks;
     const desired = before + 300;
     const absolute = beforeDrawing.scenes[0].cueTicks + desired;
     await edit('#selected-layer-cue-scn_001-lyr_first', (absolute / 600).toFixed(2));
     await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks === desired, 'saved drawing start');
+    await until(() => evaluate("!!document.querySelector('.timing-receipt-undo')"), 'saved timing receipt');
     return { beforeTicks: before, savedTicks: desired, delayTicks: 300, layerPicture, scenePicture, selectionWrites: 0, nearestStartVerified: true,
       minimumTicks: limits.minimumDrawDurationTicks, latestStartTicks: limits.latestStartTicks };
   });
@@ -309,10 +318,23 @@ try {
   await run(6, 'Undo the drawing change', async () => {
     assert.ok(beforeDrawing, 'Drawing edit must have a prior saved state');
     await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo enabled');
-    await click('#history-undo');
+    const receipt = await evaluate("({text:document.querySelector('.timing-receipt')?.querySelector('span')?.textContent, target:document.querySelector('.timing-receipt')?.parentElement?.id, announcement:document.querySelector('#timing-announcement')?.textContent, label:document.querySelector('.timing-receipt-undo')?.getAttribute('aria-label')})");
+    assert.equal(receipt.text, beforeLayerName + ' now starts at ' + formatMoment(beforeDrawing.scenes[0].cueTicks + beforeDrawing.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks + 300) + '.');
+    assert.equal(receipt.target, 'selected-layer-cue-scn_001-lyr_first-field');
+    assert.ok(receipt.announcement.includes(receipt.text) && receipt.label.includes(receipt.text), 'Receipt must be announced and its Undo named');
+    const widthsAfter = await evaluate("['#history-undo','#history-redo'].map(s => document.querySelector(s).getBoundingClientRect().width)");
+    assert.deepEqual(widthsAfter, historyWidths, 'History buttons must retain their width');
+    if (process.env.EDITOR_TASK_ARTIFACT_DIR) {
+      const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(process.env.EDITOR_TASK_ARTIFACT_DIR, 'c202-saved-timing.png'), Buffer.from(shot.data, 'base64'));
+    }
+    await click('.timing-receipt-undo');
     const project = await readWhen((p) => JSON.stringify(p) === JSON.stringify(beforeDrawing), 'restored project');
     assert.deepEqual(project, beforeDrawing);
-    return { restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks,
+    assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeDrawingBytes, 'Undo must restore exact project bytes');
+    await until(() => evaluate("!document.querySelector('.timing-receipt')"), 'receipt cleared after Undo');
+    assert.deepEqual(await evaluate("['#history-undo','#history-redo'].map(s => document.querySelector(s).getBoundingClientRect().width)"), historyWidths, 'History buttons must retain their width after Undo');
+    return { receipt: receipt.text, historyWidths, byteIdentical: true, restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks,
       projectRestored: true };
   });
 
@@ -324,6 +346,51 @@ try {
     await edit('#selected-scene-hold-scn_008-', (desired / 600).toFixed(2));
     const project = await readWhen((p) => p.scenes[7].holdTicks === desired, 'saved end pause');
     return { beforeTicks: before, savedTicks: project.scenes[7].holdTicks };
+  });
+
+  await run('C202', 'Check word picks and layer-only Match', async () => {
+    // These additional checks allow scrolling to fields. The seven C193 tasks above
+    // retain their independent visibility checks without scrolling.
+    async function reveal(selector) {
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'nearest',inline:'nearest'})");
+    }
+    await reveal('#timeline-scene-scn_001');
+    await selectScene(0);
+    await reveal('#selected-layer-lyr_first');
+    await click('#selected-layer-lyr_first');
+    await until(() => evaluate("!!document.querySelector('#selected-layer-cue-scn_001-lyr_first')"), 'selected first layer');
+    await until(() => evaluate("document.querySelector('#selected-item-panel')?.getAttribute('aria-busy') !== 'true'"), 'Undo completion');
+    const beforePickBytes = readFileSync(join(copy, 'project.json'));
+    await click('[data-word-index="1"]');
+    await click('.word-picker-action');
+    await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').anchor?.wordIndex === 1, 'saved layer word');
+    await until(() => evaluate("!!document.querySelector('#selected-layer-anchor-scn_001-lyr_first option[value=\"1\"]')"), 'updated layer word field');
+    const pickReceipt = await evaluate("({text:document.querySelector('.timing-receipt')?.textContent, target:document.querySelector('.timing-receipt')?.parentElement?.id})");
+    assert.ok(pickReceipt.text?.includes(beforeLayerName), 'Picking a layer word must show a named receipt');
+    assert.equal(pickReceipt.target, 'selected-layer-anchor-scn_001-lyr_first-field');
+    await reveal('.timing-receipt-undo');
+    await click('.timing-receipt-undo');
+    await until(() => readFileSync(join(copy, 'project.json')).equals(beforePickBytes), 'exact bytes after undoing word pick');
+    await until(() => evaluate("document.querySelector('#selected-item-panel')?.getAttribute('aria-busy') !== 'true'"), 'word Undo completion');
+
+    const originalCue = beforeDrawing.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks;
+    await reveal('#selected-layer-cue-scn_001-lyr_first');
+    await edit('#selected-layer-cue-scn_001-lyr_first', ((beforeDrawing.scenes[0].cueTicks + originalCue + 300) / 600).toFixed(2));
+    await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks === originalCue + 300, 'moved layer before matching');
+    const beforeMatch = disk();
+    const beforeMatchBytes = readFileSync(join(copy, 'project.json'));
+    await click('#animate-time-to-narration');
+    const afterMatch = await readWhen((p) => p.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks !== originalCue + 300, 'layer-only Match');
+    assert.deepEqual(afterMatch.scenes.map((s) => s.cueTicks), beforeMatch.scenes.map((s) => s.cueTicks), 'Scene starts must remain unchanged');
+    await until(() => evaluate("!!document.querySelector('.timing-receipt-undo')"), 'layer-only Match receipt');
+    const matchReceipt = await evaluate("document.querySelector('.timing-receipt')?.textContent");
+    assert.ok(matchReceipt.includes(beforeLayerName), 'Layer-only Match must name the changed layer');
+    await reveal('.timing-receipt-undo');
+    await click('.timing-receipt-undo');
+    await until(() => readFileSync(join(copy, 'project.json')).equals(beforeMatchBytes), 'exact bytes after undoing layer-only Match');
+    await until(() => evaluate("document.querySelector('#selected-item-panel')?.getAttribute('aria-busy') !== 'true'"), 'Match Undo completion');
+
+    return { wordPickByteIdenticalUndo: true, layerMatchByteIdenticalUndo: true, matchReceipt };
   });
 
   assert.deepEqual(fingerprint(originalRoot), before, 'Generated source fixture changed');
