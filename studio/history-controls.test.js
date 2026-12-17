@@ -261,15 +261,19 @@ test('undo and redo buttons name the next step and disable when that stack is em
   });
   assert.equal(historyControlName('undo', 'Move layer 01-head'), 'Undo Move layer 01-head');
   assert.equal(undo.disabled, false);
-  assert.equal(undo.textContent, 'Undo Move layer 01-head');
+  assert.equal(undo.textContent, 'Undo');
   assert.equal(undo.getAttribute('aria-label'), 'Undo Move layer 01-head');
-  assert.equal(undo.getAttribute('title'), 'Undo Move layer 01-head');
-  assert.equal(undo.title, 'Undo Move layer 01-head');
+  assert.equal(undo.getAttribute('title'), 'Undo Move layer 01-head (Ctrl+Z / Cmd+Z)');
+  assert.equal(undo.title, 'Undo Move layer 01-head (Ctrl+Z / Cmd+Z)');
   assert.equal(redo.disabled, true);
   assert.equal(redo.textContent, 'Redo');
   assert.equal(redo.getAttribute('aria-label'), 'Redo');
   assert.equal(redo.getAttribute('disabled'), '');
 
+  applyHistoryButtons(undo, redo, { undoLabel: null, redoLabel: 'Move layer 01-head' });
+  assert.equal(redo.textContent, 'Redo');
+  assert.equal(redo.getAttribute('aria-label'), 'Redo Move layer 01-head');
+  assert.equal(redo.getAttribute('title'), 'Redo Move layer 01-head (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)');
   applyHistoryButtons(undo, redo, { undoLabel: null, redoLabel: '  ' });
   assert.equal(undo.disabled, true);
   assert.equal(undo.getAttribute('aria-label'), 'Undo');
@@ -811,6 +815,6 @@ test('a saved edit during an undo refreshes the history buttons after the step',
   release();
   await undo;
   assert.equal(buttons.undo.disabled, false);
-  assert.equal(buttons.undo.textContent, 'Undo Hide layer Play symbol');
+  assert.equal(buttons.undo.textContent, 'Undo');
   assert.equal(buttons.redo.disabled, true);
 });

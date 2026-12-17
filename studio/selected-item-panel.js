@@ -150,6 +150,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
     const state = draft;
     const wrap = doc.createElement('div');
     wrap.className = 'selected-item-field';
+    wrap.id = id + '-field';
     const label = doc.createElement('label');
     label.className = 'type-label';
     label.htmlFor = id;

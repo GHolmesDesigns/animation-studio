@@ -380,9 +380,10 @@ body {
 }
 
 .history-actions .control {
-  max-width: 18rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  box-sizing: border-box;
+  width: 5.5rem;
+  min-width: 5.5rem;
+  flex: 0 0 5.5rem;
   white-space: nowrap;
 }
 
@@ -1905,7 +1906,6 @@ textarea:focus-visible {
 }
 .project-topbar .mode-nav,
 .project-topbar .history-controls { flex: 0 0 auto; }
-.project-topbar .history-actions .control { max-width: 7rem; white-space: nowrap; }
 .project-topbar .project-status:not([hidden]),
 .project-topbar .history-status:not([hidden]) {
   position: absolute;
@@ -2264,6 +2264,28 @@ textarea:focus-visible {
   padding: var(--space-2) var(--space-3);
 }
 .selected-item-field p { margin: 0; }
+.timing-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.timing-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-left: 2px solid var(--brand);
+  font-size: 0.875rem;
+}
+.timing-receipt > span { flex: 1 1 8rem; }
+.timing-receipt-undo { flex: 0 0 auto; }
 .selected-item-inputs { display: flex; align-items: stretch; gap: var(--space-1); }
 .selected-item-inputs > input, .selected-item-inputs > select { flex: 1 1 0; }
 .selected-item-inputs > .selected-item-suggestion { flex: 0 0 auto; }

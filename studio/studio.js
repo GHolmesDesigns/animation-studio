@@ -25,6 +25,7 @@ import { createWaveformLoader } from './timeline-audio.js';
 import { createWordPicker } from './word-picker.js';
 import { closingSceneId, createOpeningWordList } from './opening-word-list.js';
 import { createPanelSaveQueue } from './panel-save-queue.js';
+import { createTimingReceipt, matchedTimingChanges, timingChangeMessage, timingFieldId } from './timing-receipt.js';
 import { createTimingWriteBarrier } from './timing-write-barrier.js';
 import {
   applyEditorMode,
@@ -236,7 +237,20 @@ const composeTraceWipeByScene = new Map();
 /** @type {ReturnType<typeof bindHistoryControls> | null} */
 let historyControls = null;
 
+const timingReceipt = createTimingReceipt(document, async (isCurrent) => {
+  if (!historyControls) return;
+  await historyControls.noteEdit();
+  if (isCurrent()) await historyControls.request('undo');
+});
+
+/** @param {import('./scene-timing.js').SceneTimingView} view @param {import('./selected-item-panel.js').PanelEdit} edit */
+function showSavedTiming(view, edit) {
+  const target = document.getElementById(timingFieldId(edit)) ?? timelineStatus;
+  timingReceipt.show(target, timingChangeMessage(view, edit));
+}
+
 function noteStudioHistory() {
+  timingReceipt.clear();
   if (!historyControls) return;
   void historyControls.noteEdit();
 }
@@ -256,7 +270,7 @@ const projectError = document.getElementById('project-error');
 const sceneTimingStatus = document.getElementById('scene-timing-status');
 const selectedItemRoot = document.getElementById('selected-item-panel');
 selectedItemRoot?.addEventListener('focusin', () => { animateSelectionRevision += 1; });
-selectedItemRoot?.addEventListener('input', () => { animateSelectionRevision += 1; });
+selectedItemRoot?.addEventListener('input', () => { animateSelectionRevision += 1; timingReceipt.clear(); });
 const selectedPanel = selectedItemRoot ? createSelectedItemPanel(document, selectedItemRoot, {
   onSelectScene: (id) => { chooseAnimateScene(id); document.getElementById('selected-scene-' + id)?.focus(); },
   onSelectLayer: (id) => { chooseAnimateLayer(id); document.getElementById('selected-layer-' + id)?.focus(); },
@@ -779,6 +793,8 @@ let scenePlacementPending = false;
 
 async function onPlaceScenes(fromTimeline = false, fromCompose = false) {
   if (currentProjectId === null || scenePlacementPending) return;
+  timingReceipt.clear();
+  const beforeView = currentTimingView;
   scenePlacementPending = true;
   const id = currentProjectId;
   const generation = timingGeneration;
@@ -802,6 +818,17 @@ async function onPlaceScenes(fromTimeline = false, fromCompose = false) {
   }
   else { setSceneTimingStatus(message); sceneTimingStatus?.focus(); }
   noteStudioHistory();
+  const afterView = sceneTimingView(result.project);
+  const changed = afterView.scenes.filter((scene) => beforeView?.scenes.some((before) =>
+    before.id === scene.id && (before.cueTicks !== scene.cueTicks || before.holdTicks !== scene.holdTicks)));
+  const target = fromTimeline ? timelineStatus : fromCompose ? composeSceneStatus : sceneTimingStatus;
+  if (changed.length) {
+    const first = changed[0];
+    const old = beforeView?.scenes.find((scene) => scene.id === first.id);
+    const message = timingChangeMessage(afterView, { field: old?.cueTicks !== first.cueTicks ? 'scene-cue' : 'scene-hold', sceneId: first.id, raw: '' })
+      + (changed.length > 1 ? ' ' + (changed.length - 1) + (changed.length === 2 ? ' other scene changed.' : ' other scenes changed.') : '');
+    timingReceipt.show(target, message);
+  }
 }
 
 function setTimelineStatus(text) {
@@ -867,11 +894,17 @@ async function choosePickedWord(sceneId, layerId, index, phrase) {
     return { ok: false, message: 'Choose a spoken narration word.' };
   }
   const selectionAtStart = animateSelectionRevision;
+  const beforeWord = currentTimingView.scenes.find((scene) => scene.id === sceneId)?.objectCues.find((cue) => cue.layerId === layerId)?.anchor?.wordIndex ?? null;
   const result = await selectedPanel.pick(layerId
     ? { field: 'layer-anchor', sceneId, layerId, raw: String(index) }
     : { field: 'phrase', sceneId, raw: phrase ?? '' });
   if (!result.ok || !currentTimingView || selectionAtStart !== animateSelectionRevision) return result;
-  if (layerId) { renderSelectedPanel(currentTimingView); return result; }
+  if (layerId) {
+    renderSelectedPanel(currentTimingView);
+    const afterWord = currentTimingView.scenes.find((scene) => scene.id === sceneId)?.objectCues.find((cue) => cue.layerId === layerId)?.anchor?.wordIndex ?? null;
+    if (beforeWord !== afterWord) showSavedTiming(currentTimingView, { field: 'layer-anchor', sceneId, layerId, raw: '' });
+    return result;
+  }
   if (chosenClosingSceneId === sceneId) chosenClosingSceneId = null;
   const scenes = currentScenePhrases(currentProjectSummary ?? currentTimingView);
   const at = scenes.findIndex((scene) => scene.sceneId === sceneId);
@@ -899,6 +932,7 @@ async function chooseWordlessClosing(sceneId) {
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
 function renderSelectedPanel(view) {
+  timingReceipt.clear();
   const scene = view.scenes.find((row) => row.id === selectedObjectSceneId) ?? view.scenes[0];
   selectedObjectSceneId = scene?.id ?? null;
   if (!scene?.layers.some((layer) => layer.id === selectedAnimateLayerId)) selectedAnimateLayerId = null;
@@ -1226,6 +1260,7 @@ async function onTimeToNarration(cutSceneIds, cutProposalId) {
   if (currentProjectId === null || timeToNarrationBusy || historyStepPending || currentTimingView === null) return;
   const projectId = currentProjectId;
   const generation = timingGeneration;
+  timingReceipt.clear();
   timeToNarrationBusy = true;
   try {
     await timingWriteBarrier.run(generation, async () => {
@@ -1275,11 +1310,15 @@ async function onTimeToNarration(cutSceneIds, cutProposalId) {
         return;
       }
       setTimeToNarrationProgress('');
-      const moved = (result.project.scenes ?? []).filter((scene) => {
-        const before = beforeView.scenes.find((row) => row.id === scene.id);
-        return before && before.cueTicks !== scene.cueTicks;
-      }).length;
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, moved + (moved === 1 ? ' scene moved.' : ' scenes moved.'));
+      const afterView = sceneTimingView(result.project);
+      const changes = matchedTimingChanges(beforeView, afterView);
+      const scenesChanged = changes.filter((change) => change.field === 'scene-cue' || change.field === 'scene-hold').length;
+      const layersChanged = changes.length - scenesChanged;
+      const sceneStatus = scenesChanged + (scenesChanged === 1 ? ' scene' : ' scenes');
+      const layerStatus = layersChanged + (layersChanged === 1 ? ' layer' : ' layers');
+      const countStatus = scenesChanged && layersChanged ? sceneStatus + ' and ' + layerStatus
+        : scenesChanged ? sceneStatus : layerStatus;
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, changes.length ? countStatus + ' updated.' : 'No timing changed.');
       if (animateTimeToNarrationResult) {
         renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
           project: result.project,
@@ -1288,6 +1327,15 @@ async function onTimeToNarration(cutSceneIds, cutProposalId) {
         });
       }
       applyNarrationProject(result.project, { preservePanel: true });
+      if (changes.length) {
+        const change = changes.find((item) => item.sceneId === selectedObjectSceneId && item.layerId === selectedAnimateLayerId)
+          ?? changes[0];
+        const other = changes.length - 1;
+        const message = timingChangeMessage(afterView, change)
+          + (other ? ' ' + other + (other === 1 ? ' other timing change.' : ' other timing changes.') : '');
+        const target = document.getElementById(timingFieldId(change)) ?? animateTimeToNarrationStatus;
+        timingReceipt.show(target, message);
+      }
     });
   } finally {
     if (generation === timingGeneration && currentProjectId === projectId) {
@@ -1368,6 +1416,7 @@ function renderTimelinePanel(view) {
 
 /** @param {import('../src/project/timeline-drag.js').DragTarget} target @param {number} ticks */
 function onTimelineDrag(target, ticks) {
+  timingReceipt.clear();
   timelineDragQueue.enqueue(target, ticks);
 }
 
@@ -1400,8 +1449,13 @@ async function saveTimelineDrag(target, ticks) {
     const view = sceneTimingView(result.project);
     applyTimingView(view, { preservePanel: true });
     if (sceneChanged) renderSelectedPanel(view);
-    setTimelineStatus('Timing saved.');
+    setTimelineStatus('');
     noteStudioHistory();
+    /** @type {import('./selected-item-panel.js').PanelEdit} */
+    const edit = { field: target.kind === 'scene-boundary' ? 'scene-cue' : target.kind === 'scene-end' ? 'scene-hold'
+      : target.kind === 'layer-start' ? 'layer-cue' : 'layer-duration',
+      sceneId: target.sceneId, layerId: target.layerId, raw: '' };
+    showSavedTiming(view, edit);
     return true;
   } catch {
     if (generation === timingGeneration && currentProjectId === projectId) setTimelineStatus('Could not save timing. Reload to check the saved project.');
@@ -1422,6 +1476,7 @@ function queueSelectedItemSave(edit) {
 
 /** @param {import('./selected-item-panel.js').PanelEdit} edit @param {string | null} id @param {number} generation */
 async function saveSelectedItem(edit, id, generation) {
+  timingReceipt.clear();
   const view = currentTimingView;
   if (!id || !view || id !== currentProjectId || generation !== timingGeneration) {
     return { ok: false, message: 'The project is no longer open.' };
@@ -1469,8 +1524,9 @@ async function saveSelectedItem(edit, id, generation) {
   if (result.posted && result.view) {
     currentProjectSummary = result.view;
     applyTimingView(result.view, { preservePanel: true });
-    setSceneTimingStatus('Saved.');
+    setSceneTimingStatus(edit.field === 'phrase' ? 'Saved.' : '');
     noteStudioHistory();
+    if (edit.field !== 'phrase') showSavedTiming(result.view, edit);
   }
   return { ok: true, value: panelFieldValue(result.view ?? view, edit) };
 }
@@ -3181,12 +3237,14 @@ if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 historyControls = bindHistoryControls(document, window, {
   fetchImpl: projectFetch,
   async beforeStep() {
+    timingReceipt.clear();
     historyStepPending = true;
+    selectedItemRoot?.setAttribute('aria-busy', 'true');
     const hadPending = timelineDragQueue.pending() || panelSaveQueue.pending() || timingWriteBarrier.isActive(timingGeneration);
     await Promise.all([timelineDragQueue.settled(), panelSaveQueue.settled(), timingWriteBarrier.settled(timingGeneration)]);
     if (hadPending && currentProjectId !== null) await historyControls?.load(currentProjectId);
   },
-  afterStep() { historyStepPending = false; },
+  afterStep() { historyStepPending = false; selectedItemRoot?.setAttribute('aria-busy', 'false'); },
   canRequest: (direction) => direction === 'undo' && (timelineDragQueue.pending() || panelSaveQueue.pending() || timingWriteBarrier.isActive(timingGeneration)),
   isActive() {
     return currentProjectId !== null && !!projectView && !projectView.hasAttribute('hidden');
