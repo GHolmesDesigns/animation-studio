@@ -7,8 +7,9 @@
 import { frameSizeChoices, isFrameSize } from '../scene/frame-sizes.js';
 import { narrationWordErrors } from './narration-words.js';
 import { normalizeObjectReveal } from './reveal.js';
+import { validateAnchorProvenance } from './project-schema.js';
 
-export const SNAPSHOT_SCHEMA_VERSION = 5;
+export const SNAPSHOT_SCHEMA_VERSION = 6;
 export const SNAPSHOT_FILE = 'snapshot.json';
 export const SNAPSHOT_KIND = 'animation-studio-render-snapshot';
 export const SNAPSHOT_FONTS_DIR = 'fonts';
@@ -446,6 +447,7 @@ function validateCues(scene, at, fail) {
       && (cue.anchorPicked !== true || !isObject(cue.anchor))) {
       fail('anchor.invalid', `${cueAt}/anchorPicked`, 'anchorPicked is true on a tied object and omitted otherwise.');
     }
+    validateAnchorProvenance(cue, cueAt, fail);
     if (Object.prototype.hasOwnProperty.call(cue, 'visibleFromTicks')) {
       if (!Number.isInteger(cue.visibleFromTicks) || /** @type {number} */ (cue.visibleFromTicks) <= 0
         || /** @type {number} */ (cue.visibleFromTicks) % TICKS_PER_FRAME !== 0) {

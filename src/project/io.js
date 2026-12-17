@@ -535,6 +535,8 @@ export function reviseProjectScene(project, sceneId, scene, approval) {
       reveal: prior.reveal ? { ...prior.reveal } : cloneObjectCue(c).reveal,
       anchor: prior.anchor ? { wordIndex: prior.anchor.wordIndex } : null,
       ...(prior.anchor && prior.anchorPicked === true ? { anchorPicked: /** @type {const} */ (true) } : {}),
+      ...(prior.anchor && prior.anchorPicked === true && prior.anchorMoved === true ? { anchorMoved: /** @type {const} */ (true) } : {}),
+      ...(prior.anchor && prior.anchorPicked === true && prior.anchorMatchedTicks !== undefined ? { anchorMatchedTicks: prior.anchorMatchedTicks } : {}),
     };
   });
   const applied = applyCues(scene, objectCues, previous.holdTicks);

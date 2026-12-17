@@ -5,6 +5,7 @@
 // pin; v2 adds `pen` and `inputIdentities.penSha256`. v3 adds pen scale and an
 // optional shadow pin. Existing pens migrate with scale 1 and no shadow.
 
+import { createHash } from 'node:crypto';
 import { SNAPSHOT_SCHEMA_VERSION } from './snapshot-schema.js';
 
 /**
@@ -59,7 +60,36 @@ export const SNAPSHOT_MIGRATIONS = Object.freeze({
       ? { ...doc.inputIdentities, scenes: doc.inputIdentities.scenes.map((scene) => isObject(scene) ? { ...scene, transitionIn: 'wipe' } : scene) }
       : doc.inputIdentities,
   }),
+  /** Earlier snapshots have no known movement history for picked words. */
+  6: (doc) => {
+    if (!Array.isArray(doc.scenes)) return { ...doc, schemaVersion: 6 };
+    const changed = new Map();
+    const scenes = doc.scenes.map((scene) => {
+      if (!isObject(scene) || !Array.isArray(scene.objectCues)) return scene;
+      let dirty = false;
+      const objectCues = scene.objectCues.map((cue) => {
+        if (!isObject(cue)) return cue;
+        if (Object.hasOwn(cue, 'anchorMoved') || Object.hasOwn(cue, 'anchorMatchedTicks')) dirty = true;
+        const { anchorMoved, anchorMatchedTicks, ...prior } = cue;
+        return prior;
+      });
+      if (!dirty) return scene;
+      changed.set(scene.id, { before: scene.objectCues, after: objectCues });
+      return { ...scene, objectCues };
+    });
+    const identities = isObject(doc.inputIdentities) && Array.isArray(doc.inputIdentities.scenes)
+      ? { ...doc.inputIdentities, scenes: doc.inputIdentities.scenes.map((identity) => {
+        if (!isObject(identity)) return identity;
+        const change = changed.get(identity.id);
+        if (!change || identity.objectCuesSha256 !== sha256(JSON.stringify(change.before))) return identity;
+        return { ...identity, objectCuesSha256: sha256(JSON.stringify(change.after)) };
+      }) } : doc.inputIdentities;
+    return { ...doc, schemaVersion: 6, scenes, inputIdentities: identities };
+  },
 });
+
+/** @param {string} value */
+function sha256(value) { return createHash('sha256').update(value).digest('hex'); }
 
 /**
  * Bring a parsed snapshot document up to SNAPSHOT_SCHEMA_VERSION.

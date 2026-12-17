@@ -25,6 +25,7 @@ import {
   withTimelineReveals,
 } from './reveal.js';
 import { authorTiming, timelineFromAuthored } from './timing.js';
+import { objectStartTicks, withWordMovement } from './word-movement.js';
 
 /** An explicit cut can begin just after an off-grid word, within TL-04's tolerance.
  * @param {import('./io.js').ProjectScene} entry
@@ -535,8 +536,9 @@ export function setSceneHold(project, sceneId, holdTicks) {
  * @param {string} sceneId
  * @param {string} layerId
  * @param {number} cueTicks
+ * @param {{ source?: 'user' | 'rule' }} [options]
  */
-export function setObjectCue(project, sceneId, layerId, cueTicks) {
+export function setObjectCue(project, sceneId, layerId, cueTicks, options = {}) {
   const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
   if (index < 0) {
     return {
@@ -569,7 +571,9 @@ export function setObjectCue(project, sceneId, layerId, cueTicks) {
     ? entry.objectCues.map((c) => {
       const cloned = cloneObjectCue(c);
       if (c.layerId !== layerId) return cloned;
-      return { ...cloned, cueTicks };
+      const next = { ...cloned, cueTicks };
+      const marked = withWordMovement(cloned, entry, project.narration?.words, objectStartTicks(entry, next), options.source ?? 'user');
+      return { ...marked, cueTicks };
     })
     : [...entry.objectCues.map((c) => cloneObjectCue(c)), {
       layerId,
@@ -599,9 +603,10 @@ export function setObjectCue(project, sceneId, layerId, cueTicks) {
  * @param {string} sceneId
  * @param {string} layerId
  * @param {number | null} visibleFromTicks
+ * @param {{ source?: 'user' | 'rule' }} [options]
  * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }}
  */
-export function setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks) {
+export function setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks, options = {}) {
   const index = project.scenes.findIndex((s) => s.scene.id === sceneId);
   if (index < 0) {
     return {
@@ -653,7 +658,13 @@ export function setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks
     };
   }
   const objectCues = existing
-    ? entry.objectCues.map((c) => cloneObjectCue(c.layerId === layerId ? { ...c, visibleFromTicks: hold } : c))
+    ? entry.objectCues.map((c) => {
+      const cloned = cloneObjectCue(c);
+      if (c.layerId !== layerId) return cloned;
+      const next = { ...cloned, visibleFromTicks: hold ?? undefined };
+      const marked = withWordMovement(cloned, entry, project.narration?.words, objectStartTicks(entry, next), options.source ?? 'user');
+      return cloneObjectCue({ ...marked, visibleFromTicks: hold });
+    })
     : [...entry.objectCues.map((c) => cloneObjectCue(c)), cloneObjectCue({
       layerId,
       cueTicks: 0,
@@ -1003,7 +1014,7 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex, options = 
     ? entry.objectCues.map((cue) => {
       const cloned = cloneObjectCue(cue);
       if (cue.layerId !== layerId) return cloned;
-      const { anchorPicked: _before, ...unmarked } = cloned;
+      const { anchorPicked: _before, anchorMoved: _moved, anchorMatchedTicks: _matched, ...unmarked } = cloned;
       return { ...unmarked, anchor, ...(picked ? { anchorPicked: /** @type {const} */ (true) } : {}) };
     })
     : [...entry.objectCues.map((cue) => cloneObjectCue(cue)), {
@@ -1017,6 +1028,23 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex, options = 
   const scenes = project.scenes.map((scene, sceneIndex) => (
     sceneIndex === index ? { ...scene, objectCues } : scene
   ));
+  return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/** Record the start chosen by the completed fit for each picked word. This
+ * changes provenance only and leaves the fitted timing untouched.
+ * @param {Project} project @param {string} sceneId
+ * @returns {{ ok: true, project: Project } | { ok: false, errors: CueError[] }} */
+export function recordMatchedObjectAnchors(project, sceneId) {
+  const index = project.scenes.findIndex((entry) => entry.scene.id === sceneId);
+  if (index < 0) return { ok: false, errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }] };
+  const entry = project.scenes[index];
+  const objectCues = entry.objectCues.map((cue) => {
+    if (!cue.anchorPicked || !cue.anchor) return cloneObjectCue(cue);
+    const { anchorMoved: _moved, ...rest } = cloneObjectCue(cue);
+    return { ...rest, anchorMatchedTicks: objectStartTicks(entry, cue) };
+  });
+  const scenes = project.scenes.map((scene, i) => i === index ? { ...scene, objectCues } : scene);
   return { ok: true, project: freezeProject({ ...project, scenes }) };
 }
 

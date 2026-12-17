@@ -546,7 +546,7 @@ export async function applyTimeToNarration(session, input) {
               }],
             };
           }
-          const held = session.setObjectVisibleFrom(sceneId, layer.id, wordLead);
+          const held = session.setObjectVisibleFrom(sceneId, layer.id, wordLead, { source: 'rule' });
           if (!held.ok) {
             return {
               ok: false,
@@ -563,6 +563,8 @@ export async function applyTimeToNarration(session, input) {
         const aligned = session.alignCutOpeningDrawing(sceneId);
         if (!aligned.ok) return { ok: false, errors: aligned.errors };
       }
+      const recorded = session.recordMatchedObjectAnchors(sceneId);
+      if (!recorded.ok) return { ok: false, errors: recorded.errors };
       if (projectDir !== null) {
         const saved = session.save(projectDir);
         if (!saved.ok) return { ok: false, errors: saved.errors };

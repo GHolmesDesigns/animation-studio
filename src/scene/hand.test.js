@@ -354,7 +354,7 @@ test('a frozen hand stays byte-identical after the source file changes', () => {
     const frozen = session.freeze('cut_hand', { penManifest: armPath });
     assert.equal(frozen.ok, true, JSON.stringify(frozen.errors));
     if (!frozen.ok) return;
-    assert.equal(frozen.snapshot.document.schemaVersion, 5);
+    assert.equal(frozen.snapshot.document.schemaVersion, 6);
     assert.equal(frozen.snapshot.document.pen?.scale, 0.5);
     assert.ok(frozen.snapshot.document.pen?.shadowSha256);
     const timeline = frozen.snapshot.scenes[0].timeline;

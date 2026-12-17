@@ -1,7 +1,7 @@
 // @ts-check
 import { join } from 'node:path';
 import {
-  alignCutOpeningDrawing, delayScenePlayback, fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
+  alignCutOpeningDrawing, delayScenePlayback, fitSceneDrawWindow, recordMatchedObjectAnchors, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
   setObjectVisibleFrom, setSceneCue, setSceneHold, setScenePhrase, setSceneTransition,
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
@@ -232,9 +232,10 @@ export class ProjectSession {
    * @param {string} sceneId
    * @param {string} layerId
    * @param {number} cueTicks
+   * @param {{ source?: 'user' | 'rule' }} [options]
    */
-  setObjectCue(sceneId, layerId, cueTicks) {
-    return this.#editProject((project) => setObjectCue(project, sceneId, layerId, cueTicks));
+  setObjectCue(sceneId, layerId, cueTicks, options = {}) {
+    return this.#editProject((project) => setObjectCue(project, sceneId, layerId, cueTicks, options));
   }
 
   /**
@@ -243,9 +244,10 @@ export class ProjectSession {
    * @param {string} sceneId
    * @param {string} layerId
    * @param {number | null} visibleFromTicks
+   * @param {{ source?: 'user' | 'rule' }} [options]
    */
-  setObjectVisibleFrom(sceneId, layerId, visibleFromTicks) {
-    return this.#editProject((project) => setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks));
+  setObjectVisibleFrom(sceneId, layerId, visibleFromTicks, options = {}) {
+    return this.#editProject((project) => setObjectVisibleFrom(project, sceneId, layerId, visibleFromTicks, options));
   }
 
   /**
@@ -271,6 +273,11 @@ export class ProjectSession {
    */
   setObjectReveal(sceneId, layerId, reveal) {
     return this.#editProject((project) => setObjectReveal(project, sceneId, layerId, reveal));
+  }
+
+  /** @param {string} sceneId */
+  recordMatchedObjectAnchors(sceneId) {
+    return this.#editProject((project) => recordMatchedObjectAnchors(project, sceneId));
   }
 
   /**
