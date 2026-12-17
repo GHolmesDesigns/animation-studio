@@ -1195,21 +1195,17 @@ export function createStudioServer(options = {}) {
             return;
           }
           if (req.destroyed || res.writableEnded) return;
-          const encoded = encodeStudioPreviewFrame(
-            opened.project,
-            frameParsed.frame,
-            formatParsed.format,
-            sceneId === null ? { hand: handStore } : { hand: handStore, sceneId },
-          );
+          const encoded = sceneId === null && formatParsed.format === 'png'
+            ? previewPreparation.renderAndStore(projectId, opened.project, frameParsed.frame,
+              (snapshot, frame) => encodeStudioPreviewFrame(snapshot, frame, 'png', { hand: handStore }))
+            : encodeStudioPreviewFrame(opened.project, frameParsed.frame, formatParsed.format,
+              sceneId === null ? { hand: handStore } : { hand: handStore, sceneId });
           if (!encoded.ok) {
             sendErrors(res, 400, encoded.errors);
             return;
           }
           // Client moved on (scrub/play); skip the body so sockets do not linger in CLOSE_WAIT.
           if (req.destroyed || res.writableEnded) return;
-          if (sceneId === null && formatParsed.format === 'png') {
-            previewPreparation.store(projectId, opened.project, frameParsed.frame, encoded.body);
-          }
           const preparationStatus = previewPreparation.status(projectId, opened.project);
           res.writeHead(200, {
             'Content-Type': encoded.contentType,

@@ -13,6 +13,31 @@ import { encodeStudioPreviewFrame } from './preview.js';
 /** Temporary, bounded preview pictures. The directory is removed with the studio server. */
 export const DEFAULT_PREVIEW_CACHE_LIMIT = 128 * 1024 * 1024;
 
+/**
+ * Read and hash the same layer bytes. A snapshot carries these bytes to the
+ * renderer, so an external A→B→A replacement cannot change the rendered input.
+ * @param {import('../project/io.js').ProjectScene} entry
+ * @param {boolean} retain
+ */
+function readLayerSources(entry, retain) {
+  const files = [];
+  /** @type {Map<string, { bytes: Buffer, hash: string }>} */
+  const contents = new Map();
+  for (const layer of entry.scene.layers) {
+    let content = contents.get(layer.file);
+    if (!content) {
+      const bytes = readFileSync(join(entry.scene.source.directory, ...layer.file.split('/')));
+      content = { bytes, hash: createHash('sha256').update(bytes).digest('hex') };
+      contents.set(layer.file, content);
+    }
+    files.push([layer.file, content.hash]);
+  }
+  return {
+    hash: createHash('sha256').update(JSON.stringify(files)).digest('hex'),
+    bytes: retain ? Object.fromEntries([...contents].map(([file, content]) => [file, content.bytes])) : null,
+  };
+}
+
 /** @typedef {{ path: string, bytes: number, sceneId: string, signature: string, used: number }} CacheEntry */
 
 export class PreviewPreparationCache {
@@ -31,12 +56,8 @@ export class PreviewPreparationCache {
   /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
   #latest = null;
   #cancelRender;
-  /** @type {WeakMap<import('../project/io.js').ProjectScene, { files: string, hash: string }>} */
-  #assetHashes = new WeakMap();
   /** @type {WeakMap<import('../project/io.js').ProjectScene, { assets: string, hash: string | null }>} */
   #endpointHashes = new WeakMap();
-  /** @type {Map<string, { stamp: string, hash: string }>} */
-  #fileHashes = new Map();
 
   /** @param {{ limitBytes?: number, directory?: string, render?: (project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame> | Promise<ReturnType<typeof encodeStudioPreviewFrame>>, cancelRender?: () => void, identitySalt?: (project: import('../project/io.js').Project) => string }} [options] */
   constructor(options = {}) {
@@ -114,6 +135,22 @@ export class PreviewPreparationCache {
     return { ...this.#status, ready: this.#countReady(projectId, project, total), total };
   }
 
+  /** Render a foreground picture from the same captured inputs used for its cache identity.
+   * @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame
+   * @param {(project: import('../project/io.js').Project, frame: number) => ReturnType<typeof encodeStudioPreviewFrame>} render */
+  renderAndStore(projectId, project, frame, render) {
+    const identity = this.#identity(project, frame);
+    const snapshot = identity ? this.#snapshot(project, frame, identity) : null;
+    const encoded = render(snapshot ?? project, frame);
+    if (snapshot && identity && encoded.ok) {
+      const current = this.#identity(project, frame);
+      if (current && current.sceneId === identity.sceneId && current.signature === identity.signature) {
+        this.#store(this.#key(projectId, frame), identity, encoded.body);
+      }
+    }
+    return encoded;
+  }
+
   /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame @param {Buffer} data */
   store(projectId, project, frame, data) {
     const identity = this.#identity(project, frame);
@@ -147,7 +184,9 @@ export class PreviewPreparationCache {
         if (!identity) continue;
         const existing = this.#entries.get(key);
         if (existing && existing.sceneId === identity.sceneId && existing.signature === identity.signature) continue;
-        const encoded = await this.renderFrame(project, frame);
+        const snapshot = this.#snapshot(project, frame, identity);
+        if (!snapshot) continue;
+        const encoded = await this.renderFrame(snapshot, frame);
         if (this.#closed || this.#paused || generation !== this.#generation) return;
         if (!encoded.ok) continue;
         // A source can change while a worker is rendering, even without another prepare call.
@@ -179,30 +218,38 @@ export class PreviewPreparationCache {
     return signature === null ? null : { sceneId: scene.scene.id, signature };
   }
 
-  /** Recheck file metadata on access. Hash file bytes only when metadata changes.
+  /** Capture only the scenes the shared renderer can read for this frame.
+   * @param {import('../project/io.js').Project} project @param {number} frame
+   * @param {{ sceneId: string, signature: string }} expected */
+  #snapshot(project, frame, expected) {
+    const resolved = resolveSceneFrame(project.scenes, frame);
+    if (!resolved) return null;
+    const scene = resolved.scene;
+    const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, project.scenes.indexOf(scene), resolved.localFrame);
+    try {
+      const current = readLayerSources(scene, true);
+      const previous = outgoing ? readLayerSources(outgoing, true) : null;
+      const signature = this.#signature(project, scene, outgoing, this.identitySalt(project), {
+        assets: current.hash, outgoingAssets: previous?.hash ?? null,
+      });
+      if (signature !== expected.signature || !current.bytes || (outgoing && !previous?.bytes)) return null;
+      const scenes = project.scenes.map((entry) => {
+        const bytes = entry === scene ? current.bytes : entry === outgoing ? previous?.bytes : null;
+        return bytes ? { ...entry, scene: { ...entry.scene, source: { ...entry.scene.source, layerBytes: bytes } } } : entry;
+      });
+      return { ...project, scenes };
+    } catch {
+      // Unreadable or changing sources are never safe to cache.
+      return null;
+    }
+  }
+
+  /** Hash actual bytes on access, including changes that preserve file metadata.
    * @param {import('../project/io.js').ProjectScene} entry */
   #assetHash(entry) {
     try {
-      const files = entry.scene.layers.map((layer) => {
-        const path = join(entry.scene.source.directory, ...layer.file.split('/'));
-        const stat = statSync(path, { bigint: true });
-        const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String).join(':');
-        let cached = this.#fileHashes.get(path);
-        if (!cached || cached.stamp !== stamp) {
-          cached = { stamp, hash: createHash('sha256').update(readFileSync(path)).digest('hex') };
-          if (this.#fileHashes.size >= 4096) this.#fileHashes.clear();
-          this.#fileHashes.set(path, cached);
-        }
-        return [layer.file, cached.hash];
-      });
-      const key = JSON.stringify(files);
-      const previous = this.#assetHashes.get(entry);
-      if (previous?.files === key) return previous.hash;
-      const hash = createHash('sha256').update(key).digest('hex');
-      this.#assetHashes.set(entry, { files: key, hash });
-      return hash;
+      return readLayerSources(entry, false).hash;
     } catch {
-      // An unreadable source cannot safely reuse a picture.
       return null;
     }
   }
@@ -222,10 +269,11 @@ export class PreviewPreparationCache {
 
   /** @param {import('../project/io.js').Project} project
    * @param {import('../project/io.js').ProjectScene} scene
-   * @param {import('../project/io.js').ProjectScene | null} outgoing @param {string} salt */
-  #signature(project, scene, outgoing, salt) {
-    const assets = this.#assetHash(scene);
-    const outgoingAssets = outgoing ? this.#assetHash(outgoing) : null;
+   * @param {import('../project/io.js').ProjectScene | null} outgoing @param {string} salt
+   * @param {{ assets: string, outgoingAssets: string | null }} [captured] */
+  #signature(project, scene, outgoing, salt, captured = undefined) {
+    const assets = captured ? captured.assets : this.#assetHash(scene);
+    const outgoingAssets = captured ? captured.outgoingAssets : outgoing ? this.#assetHash(outgoing) : null;
     if (assets === null || (outgoing && outgoingAssets === null)) return null;
     const endpoint = outgoing && outgoingAssets ? this.#endpointHash(outgoing, outgoingAssets) : null;
     const dependency = outgoing ? (endpoint ? ['endpoint', endpoint] : ['scene', outgoing, outgoingAssets]) : null;

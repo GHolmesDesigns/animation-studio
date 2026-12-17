@@ -14,6 +14,7 @@ import { completedRasterFrameInputs } from '../scene/render-frame.js';
 import { encodePng } from '../scene/testing/png-encode.js';
 import { encodeStudioPreviewFrame } from './preview.js';
 import { PreviewPreparationCache } from './preview-preparation.js';
+import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 
 function fixture(root) {
   const art = objectsScene(root, [{ id: 'lyr_a', name: 'Line', ticks: 40 }]);
@@ -320,4 +321,88 @@ test('a source changed during rendering cannot store its old picture without a n
     release(); await second;
     assert.equal(cache.read('cut', project, 0), null, 'the stale render was never stored');
   } finally { release?.(); cache.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an in-flight A to B to A source change cannot cache B pixels under A', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-source-aba-'));
+  let started, release, calls = 0;
+  const first = new Promise((resolve) => { started = resolve; });
+  const cache = new PreviewPreparationCache({ render(project, frame) {
+    if (++calls !== 1) return { ok: false, errors: [] };
+    started();
+    return new Promise((resolve) => { release = () => resolve(encodeStudioPreviewFrame(project, frame, 'png')); });
+  } });
+  try {
+    const { session, span } = fixture(root);
+    const project = session.project;
+    const path = paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    const original = readFileSync(path);
+    const frame = ticksToFrame(span) - 1;
+    const fresh = encodeStudioPreviewFrame(project, frame, 'png');
+    assert.equal(fresh.ok, true);
+    cache.prepare('cut', project, frame);
+    await first;
+    paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+    const changed = encodeStudioPreviewFrame(project, frame, 'png');
+    assert.notDeepEqual(changed.body, fresh.body, 'the temporary source changes pixels');
+    release();
+    writeFileSync(path, original);
+    const deadline = Date.now() + 5000;
+    let retained;
+    while (Date.now() < deadline && !(retained = cache.read('cut', project, frame))) await yieldToWork();
+    assert.ok(retained, 'the unchanged source can still be prepared');
+    assert.deepEqual(retained, fresh.body, 'the cached picture must match the original source');
+  } finally { cache.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a foreground picture is cached only from its captured source bytes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-foreground-aba-'));
+  const cache = new PreviewPreparationCache();
+  try {
+    const { session, span } = fixture(root);
+    const project = session.project;
+    const path = paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    const original = readFileSync(path);
+    const frame = ticksToFrame(span) - 1;
+    const fresh = encodeStudioPreviewFrame(project, frame, 'png');
+    const result = cache.renderAndStore('cut', project, frame, (snapshot, at) => {
+      paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+      try { return encodeStudioPreviewFrame(snapshot, at, 'png'); }
+      finally { writeFileSync(path, original); }
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.body, fresh.body);
+    assert.deepEqual(cache.read('cut', project, frame), fresh.body);
+  } finally { cache.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the preview worker renders captured bytes after the source changes', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-worker-source-'));
+  const worker = createPreviewWorkerRenderer({ resolve: () => ({ ok: true, hand: null }) });
+  let project, path, original, finished, calls = 0;
+  const done = new Promise((resolve) => { finished = resolve; });
+  const cache = new PreviewPreparationCache({ render(snapshot, frame) {
+    if (++calls !== 1) return { ok: false, errors: [] };
+    paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+    return worker.render(snapshot, frame).then((result) => {
+      writeFileSync(path, original);
+      finished();
+      return result;
+    });
+  } });
+  try {
+    const setup = fixture(root);
+    project = setup.session.project;
+    path = paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    original = readFileSync(path);
+    const frame = ticksToFrame(setup.span) - 1;
+    const fresh = encodeStudioPreviewFrame(project, frame, 'png');
+    cache.prepare('cut', project, frame);
+    await done;
+    const deadline = Date.now() + 5000;
+    let retained;
+    while (Date.now() < deadline && !(retained = cache.read('cut', project, frame))) await yieldToWork();
+    assert.ok(retained, 'the worker result was cached');
+    assert.deepEqual(retained, fresh.body, 'worker pixels match the captured original');
+  } finally { cache.close(); worker.close(); rmSync(root, { recursive: true, force: true }); }
 });
