@@ -1,47 +1,35 @@
-// The Compose columns give the scene frame room to be arranged on.
-
+// @ts-check
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { composeSceneFinishedFrame } from './compose-preview.js';
 
-const ROOT = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(join(ROOT, 'studio.css'), 'utf8').replaceAll('\r\n', '\n');
-const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+const root = dirname(fileURLToPath(import.meta.url));
+const css = readFileSync(join(root, 'studio.css'), 'utf8').replaceAll('\r\n', '\n');
+const html = readFileSync(join(root, 'index.html'), 'utf8');
 
-/** @param {string} selector the first rule that starts a line with it */
-function rule(selector) {
-  const start = css.indexOf(`\n${selector} {`);
-  assert.ok(start >= 0, `no rule for ${selector}`);
-  return css.slice(start, css.indexOf('\n}', start));
-}
-
-test('the frame takes what two side columns leave, in a wider page', () => {
-  const layout = rule('.compose-layout');
-  assert.match(layout, /grid-template-columns: minmax\(16rem, 18rem\) minmax\(0, 1fr\) minmax\(11rem, 14rem\);/);
-  assert.match(layout, /"scenes preview facts"\n\s+"dock preview facts";/);
-  assert.match(
-    rule('#mode-panel-compose:not([hidden])'),
-    /max-width: 80rem;/,
-  );
+test('Compose assigns dock, canvas, inspector and bottom strip to a window-sized grid', () => {
+  const layout = css.slice(css.indexOf('/* Compose uses the full window'));
+  assert.match(layout, /grid-template-areas: "dock preview facts" "scenes scenes scenes"/);
+  assert.match(layout, /grid-template-rows: minmax\(0, 1fr\) auto/);
+  assert.match(layout, /height: 100dvh/);
+  assert.match(layout, /\.compose-strip-track[\s\S]*?overflow-x: auto/);
+  for (const id of ['compose-dock', 'compose-preview', 'compose-facts', 'compose-scene-list', 'compose-scene-add']) {
+    assert.ok(html.includes('id="' + id + '"'), id);
+  }
+  assert.ok(html.indexOf('id="compose-scene-list"') < html.indexOf('id="compose-scene-add"'));
 });
 
-test('the parts are marked up in the order they are read', () => {
-  const at = [
-    'class="compose-scenes-pane"',
-    'id="compose-dock"',
-    'id="compose-preview"',
-    'id="compose-facts"',
-  ].map((marker) => html.indexOf(marker));
-  assert.ok(at.every((index) => index > 0));
-  assert.deepEqual(at, [...at].sort((a, b) => a - b));
-});
-
-test('a narrow window stacks the parts in one column in the same order', () => {
-  const narrow = css.slice(css.indexOf('@media (max-width: 52rem) {\n  .compose-layout'));
-  assert.match(
-    narrow.slice(0, narrow.indexOf('\n}')),
-    /grid-template-areas:\s+"scenes"\s+"dock"\s+"preview"\s+"facts";/,
-  );
+test('scene inspection uses the final available frame and never requests an empty scene', () => {
+  const project = { scenes: [
+    { id: 'a', cueTicks: 1200, durationTicks: 3600 },
+    { id: 'empty', cueTicks: 0, durationTicks: 0 },
+    { id: 'short', cueTicks: 1, durationTicks: 2 },
+  ] };
+  assert.equal(composeSceneFinishedFrame(project, 'a'), 239);
+  assert.equal(composeSceneFinishedFrame(project, 'empty'), null);
+  assert.equal(composeSceneFinishedFrame(project, 'short'), null);
+  assert.equal(composeSceneFinishedFrame(project, 'unknown'), null);
 });

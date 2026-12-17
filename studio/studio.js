@@ -41,12 +41,11 @@ import {
   parseComposeScene,
   focusComposeSceneRow,
   postComposeSceneWrite,
-  renderComposeSceneList,
   resolveComposeSceneId,
   setComposeSceneStatus,
 } from './compose-scenes.js';
 import {
-  composeSceneCueFrame,
+  composeSceneFinishedFrame,
   fetchComposePreviewPng,
   setComposePreviewStatus,
 } from './compose-preview.js';
@@ -77,6 +76,7 @@ import {
 import { bindComposeCanvasPointer } from './compose-canvas.js';
 import { bindComposeKeyboardShortcuts } from './compose-keyboard.js';
 import { renderComposeFacts } from './compose-facts.js';
+import { renderComposeSceneStrip } from './compose-scene-strip.js';
 import {
   renderComposeArrange,
   showComposeArrangeError,
@@ -667,7 +667,7 @@ function setSceneTimingStatus(text) {
 
 let scenePlacementPending = false;
 
-async function onPlaceScenes(fromTimeline = false) {
+async function onPlaceScenes(fromTimeline = false, fromCompose = false) {
   if (currentProjectId === null || scenePlacementPending) return;
   scenePlacementPending = true;
   const id = currentProjectId;
@@ -677,6 +677,7 @@ async function onPlaceScenes(fromTimeline = false) {
   if (generation !== timingGeneration || currentProjectId !== id) return;
   if (!result.ok) {
     if (fromTimeline) { setTimelineStatus(result.message); timelineStatus?.focus(); }
+    else if (fromCompose) setComposeSceneStatus(composeSceneStatus, result.message);
     else setSceneTimingStatus(result.message);
     return;
   }
@@ -684,6 +685,11 @@ async function onPlaceScenes(fromTimeline = false) {
   applyTimingView(sceneTimingView(result.project));
   const message = result.notice ?? 'Scenes placed one after another.';
   if (fromTimeline) { setTimelineStatus(message); timelineStatus?.focus(); }
+  else if (fromCompose) {
+    applyComposeScenes(selectedComposeSceneId);
+    setComposeSceneStatus(composeSceneStatus, message);
+    void showComposeCuePreview(selectedComposeSceneId);
+  }
   else { setSceneTimingStatus(message); sceneTimingStatus?.focus(); }
   void showFrame(currentFrame);
   noteStudioHistory();
@@ -734,6 +740,8 @@ function applyTimingView(view, options = {}) {
   }
   const timelineNotice = document.getElementById('timeline-sequence-notice');
   if (timelineNotice) renderSceneSequenceNotice(document, timelineNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(true); });
+  const composeNotice = document.getElementById('compose-sequence-notice');
+  if (composeNotice) renderSceneSequenceNotice(document, composeNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(false, true); });
   const sequenceNotice = document.getElementById('scene-sequence-notice');
   if (sequenceNotice) renderSceneSequenceNotice(document, sequenceNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(); });
   if (options.preservePanel) selectedPanel?.refresh(view);
@@ -1305,7 +1313,12 @@ async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
     return;
   }
 
-  const frame = composeSceneCueFrame(currentProjectSummary, wanted);
+  const frame = composeSceneFinishedFrame(currentProjectSummary, wanted);
+  if (frame === null) {
+    clearComposePreview();
+    setComposePreviewStatus(composePreviewStatus, 'This scene has no preview frames yet.');
+    return;
+  }
   if (composePreviewAbort) composePreviewAbort.abort();
   const controller = new AbortController();
   composePreviewAbort = controller;
@@ -1316,6 +1329,7 @@ async function showComposeCuePreview(sceneId = selectedComposeSceneId) {
     const result = await fetchComposePreviewPng({
       projectId: currentProjectId,
       frame,
+      sceneId: wanted,
       signal: controller.signal,
     });
     if (token !== composePreviewToken) return;
@@ -1373,15 +1387,23 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
     applyComposeFacts();
     return null;
   }
-  selectedComposeSceneId = renderComposeSceneList(
+  selectedComposeSceneId = renderComposeSceneStrip(
     document,
     composeSceneList,
     composeSceneEmpty,
     currentProjectSummary,
     wantedSceneId,
     {
+      projectId: currentProjectId,
+      menuRoot: document.getElementById('compose-scene-menu'),
+      traceDisabled: Boolean(composeTraceDisabledReason(currentProjectSummary,
+        resolveComposeSceneId(composeScenesFromSummary(currentProjectSummary), wantedSceneId))),
+      traceReason: composeTraceDisabledReason(currentProjectSummary,
+        resolveComposeSceneId(composeScenesFromSummary(currentProjectSummary), wantedSceneId)) ?? '',
+      onTrace() { btnComposeSceneTrace?.click(); },
       onSelect(sceneId) {
         selectComposeScene(sceneId);
+        focusComposeStripButton(sceneId);
       },
       onDuplicate(sceneId) {
         void onComposeSceneWrite('scene-duplicate', { sceneId });
@@ -1389,8 +1411,8 @@ function applyComposeScenes(wantedSceneId = selectedComposeSceneId) {
       onDelete(sceneId) {
         void onComposeSceneWrite('scene-delete', { sceneId });
       },
-      onReorder(sceneIds) {
-        void onComposeSceneWrite('scene-reorder', { sceneIds });
+      onReorder(sceneIds, source) {
+        void onComposeSceneWrite('scene-reorder', { sceneIds }, source);
       },
     },
   );
@@ -1514,7 +1536,7 @@ async function onComposeSceneTrace() {
  * @param {import('./compose-scenes.js').ComposeSceneAction} action
  * @param {Record<string, unknown>} body
  */
-async function onComposeSceneWrite(action, body) {
+async function onComposeSceneWrite(action, body, focusSceneId = null) {
   if (currentProjectId === null || composeSceneSaveInFlight) return;
   const generation = timingGeneration;
   const projectId = currentProjectId;
@@ -1550,6 +1572,7 @@ async function onComposeSceneWrite(action, body) {
       const copied = composeSceneIdAfterDuplicate(before, result.project, body.sceneId);
       if (copied) wanted = copied;
     }
+    if (focusSceneId) wanted = focusSceneId;
     selectedComposeSceneId = wanted;
     selectedComposeSceneId = applyComposeScenes(selectedComposeSceneId);
     const urlScene = parseComposeScene(window.location.search);
@@ -1562,6 +1585,8 @@ async function onComposeSceneWrite(action, body) {
     void showComposeCuePreview(selectedComposeSceneId);
     if (action === 'scene-delete') {
       focusComposeSceneRow(composeSceneList, selectedComposeSceneId);
+    } else if (action === 'scene-reorder' && focusSceneId) {
+      focusComposeStripButton(focusSceneId);
     }
   } finally {
     composeSceneSaveInFlight = false;
@@ -1594,10 +1619,12 @@ function applyComposeLayers(wantedLayerId = selectedComposeLayerId) {
     wantedLayerId,
     {
       allowEmptySelection: allowEmpty,
+      projectId: currentProjectId,
       wipeLayerNames: wipeNames,
       layerTraceMark: composeLayerTraceMark,
       onSelect(layerId) {
         selectComposeLayer(layerId);
+        focusComposeLayerControl(layerId);
       },
       onStackOrder(layerIds) {
         void onComposeLayerWrite('stack-order', {
@@ -1791,6 +1818,9 @@ async function onComposePsdImport(groupName) {
  */
 async function onComposeLayerWrite(action, body) {
   if (currentProjectId === null || composeLayerSaveInFlight) return;
+  const focused = document.activeElement;
+  const restoreLayerFocus = Boolean(focused && composeLayerList?.contains(focused));
+  const focusedLayerId = focused?.closest('.compose-layer-item')?.getAttribute('data-layer-id') ?? null;
   const sceneId = typeof body.sceneId === 'string' ? body.sceneId.trim() : '';
   if (sceneId === '') return;
   const generation = timingGeneration;
@@ -1817,7 +1847,8 @@ async function onComposeLayerWrite(action, body) {
     currentProjectSummary = result.project;
     const view = sceneTimingView(result.project);
     applyTimingView(view);
-    selectedComposeLayerId = applyComposeLayers(selectedComposeLayerId);
+    applyComposeScenes(selectedComposeSceneId);
+    if (restoreLayerFocus) focusComposeLayerControl(focusedLayerId ?? selectedComposeLayerId);
     setComposeLayerStatus(composeLayerStatus, '');
     showComposeArrangeError(document, '');
     noteStudioHistory();
@@ -1866,6 +1897,22 @@ function applyComposeFacts() {
  * Keep Compose selection in the URL. Does not load or write the project.
  * @param {string} sceneId
  */
+function focusComposeStripButton(sceneId) {
+  if (!composeSceneList || !sceneId) return;
+  const buttons = composeSceneList.querySelectorAll('.compose-scene-button');
+  for (const button of buttons) {
+    if (button instanceof HTMLButtonElement && button.dataset.sceneId === sceneId) {
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      break;
+    }
+  }
+}
+
+/**
+ * Keep Compose selection in the URL. Does not load or write the project.
+ * @param {string} sceneId
+ */
 function selectComposeScene(sceneId) {
   const id = routeProjectId();
   if (!id) return;
@@ -1888,6 +1935,17 @@ function selectComposeScene(sceneId) {
  * Keep Compose layer selection in memory only. Does not write the project.
  * @param {string} layerId
  */
+function focusComposeLayerControl(layerId) {
+  if (!composeLayerList || !layerId) return;
+  for (const button of composeLayerList.querySelectorAll('.compose-layer-button')) {
+    if (button instanceof HTMLButtonElement && button.dataset.layerId === layerId) {
+      button.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
+/** @param {string} layerId */
 function selectComposeLayer(layerId) {
   composeLayerSelectionCleared = false;
   selectedComposeLayerId = applyComposeLayers(layerId);

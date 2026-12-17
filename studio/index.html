@@ -117,12 +117,12 @@
       </header>
 
       <section id="mode-panel-compose" class="mode-panel compose-layout" hidden aria-labelledby="compose-heading">
-        <div class="compose-scenes-pane">
-          <h2 id="compose-heading" class="type-heading">Scenes</h2>
-          <div class="compose-scenes-toolbar" role="toolbar" aria-label="Scene actions">
-            <button type="button" id="compose-scene-add" class="compose-scene-toolbar-button">Add scene</button>
-            <button type="button" id="compose-scene-trace" class="compose-scene-toolbar-button">Trace scene</button>
+        <div class="compose-scenes-pane" aria-labelledby="compose-heading">
+          <div class="compose-strip-heading">
+            <h2 id="compose-heading" class="type-heading">Scenes</h2>
+            <div id="compose-scene-menu"></div>
           </div>
+          <button type="button" id="compose-scene-trace" class="compose-scene-toolbar-button" hidden>Trace scene</button>
           <p id="compose-trace-reason" class="type-caption" hidden></p>
           <div id="compose-trace-progress" class="compose-trace-progress" hidden>
             <p id="compose-trace-progress-label" class="type-caption" aria-live="polite">Tracing scene…</p>
@@ -130,7 +130,11 @@
             <button type="button" id="compose-trace-cancel" class="compose-scene-toolbar-button">Cancel</button>
           </div>
           <p id="compose-scene-empty" class="type-body" hidden>This project has no scenes.</p>
-          <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading" tabindex="-1"></ul>
+          <div id="compose-sequence-notice" class="compose-sequence-notice" hidden></div>
+          <div class="compose-strip-track">
+            <ul id="compose-scene-list" class="compose-scene-list" aria-labelledby="compose-heading" tabindex="-1"></ul>
+            <button type="button" id="compose-scene-add" class="compose-scene-toolbar-button">Add scene</button>
+          </div>
           <p id="compose-scene-status" class="type-body notice" aria-live="polite" hidden></p>
         </div>
         <aside id="compose-dock" class="compose-dock" aria-label="Dock">

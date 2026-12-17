@@ -182,7 +182,7 @@ test('Compose requests the preview still at the selected scene cue', async () =>
   const js = readFileSync(join(ROOT, 'studio', 'studio.js'), 'utf8');
   assert.match(js, /from '\.\/compose-preview\.js'/);
   assert.match(js, /showComposeCuePreview/);
-  assert.match(js, /composeSceneCueFrame/);
+  assert.match(js, /composeSceneFinishedFrame/);
   assert.match(js, /fetchComposePreviewPng/);
   assert.equal(/renderStudioPreviewFrame|createRenderer|second renderer/.test(js), false);
 
