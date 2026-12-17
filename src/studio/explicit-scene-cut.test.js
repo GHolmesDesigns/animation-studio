@@ -272,6 +272,15 @@ test('saved cuts and wipes use the same pixels in project preview and frozen exp
       const exported = composeExportFrame(reopened.snapshot, frame);
       const hash = rawFrameSha256(exported.source);
       assert.equal(preview.sha256, hash);
+      if (transition === 'wipe') {
+        assert.deepEqual(Array.from(preview.data.slice(0, 4)), [20, 20, 180, 255], 'the left edge shows the incoming scene');
+        const right = (preview.width - 1) * 4;
+        assert.deepEqual(Array.from(preview.data.slice(right, right + 4)), [180, 20, 20, 255], 'the right edge retains the outgoing scene');
+      } else {
+        const incoming = renderStudioPreviewFrame(session.project, frame, { omitPen: true, sceneId: 'scn_b' });
+        assert.equal(incoming.ok, true);
+        assert.equal(preview.sha256, incoming.sha256, 'a cut immediately shows the incoming scene');
+      }
       hashes.push(hash);
       if (transition === 'wipe') {
         const old = structuredClone(reopened.snapshot.document);
