@@ -244,3 +244,80 @@ test('partial or unknown endpoint layers keep the full scene identity', () => {
       direction: 'left-to-right', startTicks: timeline.durationTicks, durationTicks: 20 }] }, scene.layers), null);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('in-place source edits invalidate cached pictures on the same project object', () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-same-source-'));
+  const cache = new PreviewPreparationCache();
+  try {
+    const { session, span } = fixture(root);
+    const project = session.project;
+    const path = paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    utimesSync(path, 1700000000, 1700000000);
+    const frame = ticksToFrame(span) - 1;
+    const wipe = ticksToFrame(span);
+    const before = encodeStudioPreviewFrame(project, frame, 'png');
+    const oldWipe = encodeStudioPreviewFrame(project, wipe, 'png');
+    cache.store('cut', project, frame, before.body);
+    cache.store('cut', project, wipe, oldWipe.body);
+    paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+    utimesSync(path, 1700000001, 1700000001);
+    const fresh = encodeStudioPreviewFrame(project, frame, 'png');
+    assert.notDeepEqual(fresh.body, before.body, 'the source edit changes the picture');
+    assert.equal(cache.read('cut', project, frame), null, 'the old picture is discarded');
+    assert.equal(cache.read('cut', project, wipe), null, 'the outgoing wipe is discarded');
+  } finally { cache.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('in-place source edits restart in-flight preparation', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-source-flight-'));
+  let started, release;
+  const first = new Promise((resolve) => { started = resolve; });
+  let calls = 0;
+  let cancels = 0;
+  const picture = (value) => ({ ok: true, contentType: 'image/png', body: Buffer.from(value), frame: {} });
+  const cache = new PreviewPreparationCache({ cancelRender() { cancels++; }, render() {
+    calls++;
+    if (calls === 1) { started(); return new Promise((resolve) => { release = () => resolve(picture('stale')); }); }
+    return picture('current');
+  } });
+  try {
+    const { session } = fixture(root);
+    const project = session.project;
+    const path = paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    utimesSync(path, 1700000000, 1700000000);
+    cache.prepare('cut', project, 0);
+    await first;
+    paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+    utimesSync(path, 1700000001, 1700000001);
+    const before = cancels;
+    cache.prepare('cut', project, 0);
+    assert.equal(cancels, before + 1, 'the old render is canceled for the new source');
+    release();
+    await complete(cache, project);
+    assert.deepEqual(cache.read('cut', project, 0), Buffer.from('current'), 'stale render cannot be stored');
+  } finally { release?.(); cache.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a source changed during rendering cannot store its old picture without a new prepare', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-source-during-render-'));
+  let start, next, release;
+  const first = new Promise((resolve) => { start = resolve; });
+  const second = new Promise((resolve) => { next = resolve; });
+  let calls = 0;
+  const picture = (value) => ({ ok: true, contentType: 'image/png', body: Buffer.from(value), frame: {} });
+  const cache = new PreviewPreparationCache({ render() {
+    if (++calls === 1) { start(); return new Promise((resolve) => { release = () => resolve(picture('stale')); }); }
+    next(); return picture('current');
+  } });
+  try {
+    const { session } = fixture(root);
+    const project = session.project;
+    const path = paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    utimesSync(path, 1700000000, 1700000000);
+    cache.prepare('cut', project, 0); await first;
+    paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+    utimesSync(path, 1700000001, 1700000001);
+    release(); await second;
+    assert.equal(cache.read('cut', project, 0), null, 'the stale render was never stored');
+  } finally { release?.(); cache.close(); rmSync(root, { recursive: true, force: true }); }
+});

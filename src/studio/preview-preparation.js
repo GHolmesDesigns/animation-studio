@@ -31,9 +31,9 @@ export class PreviewPreparationCache {
   /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
   #latest = null;
   #cancelRender;
-  /** @type {WeakMap<import('../project/io.js').ProjectScene, string | null>} */
+  /** @type {WeakMap<import('../project/io.js').ProjectScene, { files: string, hash: string }>} */
   #assetHashes = new WeakMap();
-  /** @type {WeakMap<import('../project/io.js').ProjectScene, string | null>} */
+  /** @type {WeakMap<import('../project/io.js').ProjectScene, { assets: string, hash: string | null }>} */
   #endpointHashes = new WeakMap();
   /** @type {Map<string, { stamp: string, hash: string }>} */
   #fileHashes = new Map();
@@ -58,7 +58,7 @@ export class PreviewPreparationCache {
     if (this.#closed) return;
     const wasPaused = this.#paused;
     this.#paused = false;
-    const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, this.identitySalt(project)])).digest('hex')}`;
+    const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, project.scenes.map((scene) => this.#assetHash(scene)), this.identitySalt(project)])).digest('hex')}`;
     const total = ticksToFrame(videoDurationTicks(project));
     this.#status = { ready: this.#countReady(projectId, project, total), total };
     if (jobKey !== this.#jobKey) {
@@ -150,8 +150,10 @@ export class PreviewPreparationCache {
         const encoded = await this.renderFrame(project, frame);
         if (this.#closed || this.#paused || generation !== this.#generation) return;
         if (!encoded.ok) continue;
+        // A source can change while a worker is rendering, even without another prepare call.
+        const current = this.#identity(project, frame);
+        if (!current || current.sceneId !== identity.sceneId || current.signature !== identity.signature) continue;
         this.#store(key, identity, encoded.body);
-        this.#status = { ready: this.#countReady(projectId, project, total), total };
       }
       this.#cursor = total;
     } finally {
@@ -177,16 +179,14 @@ export class PreviewPreparationCache {
     return signature === null ? null : { sceneId: scene.scene.id, signature };
   }
 
-  /** Hash actual layer files once per immutable scene. Reuse hashes for unchanged files.
+  /** Recheck file metadata on access. Hash file bytes only when metadata changes.
    * @param {import('../project/io.js').ProjectScene} entry */
   #assetHash(entry) {
-    if (this.#assetHashes.has(entry)) return this.#assetHashes.get(entry) ?? null;
-    let hash = null;
     try {
       const files = entry.scene.layers.map((layer) => {
         const path = join(entry.scene.source.directory, ...layer.file.split('/'));
         const stat = statSync(path, { bigint: true });
-        const stamp = String(stat.size) + ':' + String(stat.mtimeNs) + ':' + String(stat.ctimeNs);
+        const stamp = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String).join(':');
         let cached = this.#fileHashes.get(path);
         if (!cached || cached.stamp !== stamp) {
           cached = { stamp, hash: createHash('sha256').update(readFileSync(path)).digest('hex') };
@@ -195,21 +195,28 @@ export class PreviewPreparationCache {
         }
         return [layer.file, cached.hash];
       });
-      hash = createHash('sha256').update(JSON.stringify(files)).digest('hex');
-    } catch { /* An unreadable source cannot safely reuse a picture. */ }
-    this.#assetHashes.set(entry, hash);
-    return hash;
+      const key = JSON.stringify(files);
+      const previous = this.#assetHashes.get(entry);
+      if (previous?.files === key) return previous.hash;
+      const hash = createHash('sha256').update(key).digest('hex');
+      this.#assetHashes.set(entry, { files: key, hash });
+      return hash;
+    } catch {
+      // An unreadable source cannot safely reuse a picture.
+      return null;
+    }
   }
 
   /** The shared renderer shows complete rasters at the outgoing endpoint with no pen.
    * Keep the full outgoing identity when completion cannot be established.
    * @param {import('../project/io.js').ProjectScene} entry @param {string} assets */
   #endpointHash(entry, assets) {
-    if (this.#endpointHashes.has(entry)) return this.#endpointHashes.get(entry) ?? null;
+    const previous = this.#endpointHashes.get(entry);
+    if (previous?.assets === assets) return previous.hash;
     const inputs = completedRasterFrameInputs(entry.timeline, entry.scene.layers);
     const hash = inputs === null ? null : createHash('sha256')
       .update(JSON.stringify([entry.scene.source, assets, inputs])).digest('hex');
-    this.#endpointHashes.set(entry, hash);
+    this.#endpointHashes.set(entry, { assets, hash });
     return hash;
   }
 
