@@ -253,7 +253,7 @@ test('the project page mounts the selected panel and applies only successful tim
   assert.match(html, /aria-labelledby="selected-item-heading"/);
   assert.doesNotMatch(html, /id="scene-list"|id="object-timing"/);
   assert.match(js, /saveSceneTiming\(/);
-  assert.match(js, /if \(!result\.ok\) return \{ ok: false, message: result\.message/);
+  assert.match(js, /if \(!result\.ok\) \{[\s\S]*?suggestedValue[\s\S]*?return \{ ok: false, message: result\.message[\s\S]*?suggestedValue \}/);
   assert.match(js, /if \(result\.posted && result\.view\) \{/);
   assert.match(js, /applyTimingView\(result\.view, \{ preservePanel: true \}\)/);
   assert.match(js, /scrubMaxFrame\(/);
