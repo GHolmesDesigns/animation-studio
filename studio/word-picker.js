@@ -3,41 +3,92 @@ import { isSpokenNarrationWord, narrationWordRows } from './object-timing.js';
 import { formatMoment, TICKS_PER_FRAME } from './time.js';
 
 /** @typedef {{ ok: boolean, phrase?: string, message?: string }} Choice */
-/** @typedef {{ onSeek: (frame: number) => void, resolve: (sceneId: string, index: number) => Promise<Choice>,
+/** @typedef {{ ok: boolean, afterIndex?: number, previousName?: string | null, message?: string }} Bounds */
+/** @typedef {{ onSeek: (frame: number) => void, bounds: (sceneId: string) => Promise<Bounds>,
+ * resolve: (sceneId: string, index: number) => Promise<Choice>,
  * onChoose: (sceneId: string, layerId: string | null, index: number, phrase?: string) => Promise<Choice>,
  * onClosing: (sceneId: string) => Promise<Choice> }} WordPickerHandlers */
 
-/** A transcript lets keyboard and pointer users select any word, including words
- * omitted from the timeline at the current zoom. Selection alone never saves.
+/** Find the first spoken word at or after the scene's current start.
+ * @param {ReturnType<typeof narrationWordRows>} words @param {number} startTicks */
+export function wordPickerPosition(words, startTicks) {
+  return words.find((word) => word.startTicks >= startTicks)?.index ?? null;
+}
+
+/** Explain known ordering and minimum-phrase restrictions before a choice.
+ * @param {number} index @param {number} position @param {number} count @param {Bounds | null} bounds */
+export function wordPickerUnavailable(index, position, count, bounds) {
+  if (!bounds) return 'Checking the previous scene’s opening word.';
+  if (!bounds.ok) return bounds.message ?? 'Check the previous scene’s opening words first.';
+  if (index <= (bounds.afterIndex ?? -1)) return 'This word is at or before the previous scene’s starting word' + (bounds.previousName ? ' (' + bounds.previousName + ')' : '') + '.';
+  if (count - position < 3) return 'Too few spoken words remain. Choose an earlier word or mark the last scene as having no words.';
+  return '';
+}
+
+/** A transcript lets keyboard and pointer users select any word. Selection alone never saves.
  * @param {Document} doc @param {HTMLElement} root @param {WordPickerHandlers} handlers */
 export function createWordPicker(doc, root, handlers) {
   /** @type {{ sceneId: string | null, layerId: string | null, last: boolean }} */
   let context = { sceneId: null, layerId: null, last: false };
   /** @type {ReturnType<typeof narrationWordRows>} */
   let words = [];
+  /** @type {Map<number, number>} */
+  let positions = new Map();
   /** @type {number | null} */
-  let selected = null;
-  let signature = '', rulesKey = '', request = 0, busy = false;
+  let selected = null, suggested = null;
+  let signature = '', rulesKey = '', request = 0, boundsRequest = 0, busy = false, startTicks = 0;
   /** @type {Choice | null} */
   let choice = null;
+  /** @type {Bounds | null} */
+  let bounds = null;
+  let notice = '';
   /** @type {HTMLButtonElement[]} */
   let buttons = [];
   let action = doc.createElement('button'), closing = doc.createElement('button'), note = doc.createElement('p');
-  let details = doc.createElement('details');
+  let list = doc.createElement('div'), availability = doc.createElement('p'), details = doc.createElement('details');
+
+  /** @param {number} index */
+  function reason(index) {
+    if (context.layerId) return '';
+    if (!context.sceneId) return 'Choose a scene first.';
+    const position = positions.get(index) ?? -1;
+    return wordPickerUnavailable(index, position, words.length, bounds);
+  }
 
   function update() {
     if (!signature) return;
+    const tabIndex = selected ?? suggested ?? words[0]?.index;
     for (const button of buttons) {
-      const active = Number(button.dataset.wordIndex) === selected;
+      const index = Number(button.dataset.wordIndex), active = index === selected, unavailable = reason(index);
+      const word = words[positions.get(index) ?? -1];
       button.setAttribute('aria-pressed', String(active));
-      button.tabIndex = active || (selected === null && button === buttons[0]) ? 0 : -1;
+      button.setAttribute('aria-disabled', String(Boolean(unavailable)));
+      button.setAttribute('aria-label', word?.text + ', ' + formatMoment(word?.startTicks ?? 0)
+        + (unavailable ? ', unavailable. ' + unavailable : ''));
+      if (unavailable) button.setAttribute('title', unavailable);
+      else button.removeAttribute('title');
+      if (index === suggested) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+      button.tabIndex = index === tabIndex ? 0 : -1;
     }
+    availability.textContent = context.layerId ? '' : !bounds ? 'Checking available words…'
+      : !bounds.ok ? (bounds.message ?? 'Choose the previous scene’s opening words first.')
+        : bounds.previousName ? 'Unavailable words are at or before ' + bounds.previousName + '’s opening word, or have too few words after them.'
+          : 'Unavailable words have too few words after them.';
+    availability.hidden = Boolean(context.layerId);
     action.textContent = context.layerId ? 'Start this layer here' : 'Set opening word';
     action.disabled = busy || !context.sceneId || selected === null || !choice?.ok;
     closing.hidden = !context.last || Boolean(context.layerId);
     closing.disabled = busy;
     const word = words.find((row) => row.index === selected);
-    note.textContent = choice?.message ?? (word ? 'Selected “' + word.text + '” at ' + formatMoment(word.startTicks) + '.' : 'Choose a spoken word to see its actions.');
+    note.textContent = notice || choice?.message || (word ? 'Selected “' + word.text + '” at ' + formatMoment(word.startTicks) + '.' : 'Choose a spoken word to see its actions.');
+  }
+
+  function reveal() {
+    const button = buttons.find((item) => Number(item.dataset.wordIndex) === suggested);
+    if (!button) { list.scrollTop = 0; return; }
+    const itemTop = button.getBoundingClientRect().top, listTop = list.getBoundingClientRect().top;
+    list.scrollTop += itemTop - listTop - 3;
   }
 
   async function validate() {
@@ -59,8 +110,10 @@ export function createWordPicker(doc, root, handlers) {
   function select(index, seek = true) {
     const word = words.find((row) => row.index === index);
     if (!word) return;
-    selected = index;
     details.open = true;
+    const unavailable = reason(index);
+    if (unavailable) { selected = null; choice = null; ++request; notice = unavailable; update(); return; }
+    notice = ''; selected = index;
     if (seek) handlers.onSeek(Math.round(word.startTicks / TICKS_PER_FRAME));
     void validate();
   }
@@ -70,13 +123,19 @@ export function createWordPicker(doc, root, handlers) {
     details = doc.createElement('details');
     details.className = 'word-picker'; details.open = true;
     const summary = doc.createElement('summary'); summary.textContent = 'Choose a narration word';
-    const list = doc.createElement('div'); list.className = 'word-picker-words';
+    availability = doc.createElement('p'); availability.id = 'word-picker-availability';
+    availability.className = 'type-caption word-picker-availability';
+    list = doc.createElement('div'); list.className = 'word-picker-words';
     list.setAttribute('role', 'group'); list.setAttribute('aria-label', 'Narration words');
+    list.setAttribute('aria-describedby', 'word-picker-availability');
     buttons = words.map((word) => {
       const button = doc.createElement('button'); button.type = 'button';
       button.dataset.wordIndex = String(word.index); button.textContent = word.text;
-      button.setAttribute('aria-label', word.text + ', ' + formatMoment(word.startTicks));
       button.addEventListener('click', () => select(word.index));
+      button.addEventListener('focus', () => {
+        const unavailable = reason(word.index);
+        if (unavailable) { selected = null; choice = null; ++request; notice = unavailable; update(); }
+      });
       button.addEventListener('keydown', (event) => {
         const i = buttons.indexOf(button);
         const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? i + 1
@@ -97,7 +156,7 @@ export function createWordPicker(doc, root, handlers) {
       try { result = await handlers.onChoose(sceneId, layerId, index, phrase); }
       catch { result = { ok: false, message: 'The word choice could not be saved.' }; }
       busy = false;
-      if (selected === index) {
+      if (selected === index && context.sceneId === sceneId && context.layerId === layerId) {
         if (result.ok) { selected = null; choice = null; ++request; }
         else choice = result;
       }
@@ -119,28 +178,58 @@ export function createWordPicker(doc, root, handlers) {
       update();
     });
     note = doc.createElement('p'); note.className = 'type-caption word-picker-note'; note.setAttribute('aria-live', 'polite');
-    details.append(summary, list, note, action, closing); root.append(details);
+    details.append(summary, availability, list, note, action, closing); root.append(details);
+  }
+
+  function revealScene() {
+    if (!signature) return;
+    details.open = true;
+    reveal();
+  }
+
+  async function refreshBounds() {
+    const token = ++boundsRequest;
+    bounds = null;
+    if (context.layerId || !context.sceneId) { update(); return; }
+    const sceneId = context.sceneId;
+    let result;
+    try { result = await handlers.bounds(sceneId); }
+    catch { result = { ok: false, message: 'Available words could not be checked. Select the scene again to retry.' }; }
+    if (token !== boundsRequest) return;
+    bounds = result;
+    suggested = wordPickerPosition(words, startTicks);
+    update(); reveal();
   }
 
   /** @param {Record<string, any>} view @param {{ sceneId: string | null, layerId: string | null }} selection */
   function render(view, selection) {
     const nextWords = narrationWordRows(view).filter((word) => isSpokenNarrationWord(word.text));
-    const key = (view.narration?.sha256 ?? '') + ':' + nextWords.length;
+    const key = JSON.stringify([view.narration?.sha256 ?? '', nextWords]);
     if (!nextWords.length) { reset(); return; }
     const changed = signature !== key;
-    if (changed) { signature = key; words = nextWords; selected = null; choice = null; ++request; mount(); }
+    if (changed) { signature = key; words = nextWords; positions = new Map(words.map((word, i) => [word.index, i])); selected = null; choice = null; ++request; mount(); }
     const last = view.scenes?.at(-1)?.id === selection.sceneId;
     const next = { ...selection, last };
     const nextRules = JSON.stringify(view.scenes.map((scene) => [scene.id, scene.phrase]));
-    const contextChanged = context.sceneId !== next.sceneId || context.layerId !== next.layerId || rulesKey !== nextRules;
-    rulesKey = nextRules;
-    context = next;
-    if (changed || contextChanged) void validate();
-    else update();
+    const sceneChanged = context.sceneId !== next.sceneId;
+    const selectionChanged = sceneChanged || context.layerId !== next.layerId;
+    const rulesChanged = rulesKey !== nextRules;
+    const nextStart = view.scenes.find((scene) => scene.id === next.sceneId)?.cueTicks ?? 0;
+    const startChanged = startTicks !== nextStart;
+    rulesKey = nextRules; context = next; startTicks = nextStart;
+    if (changed || selectionChanged || rulesChanged) bounds = null;
+    if (selectionChanged || changed) { selected = null; choice = null; notice = ''; ++request; }
+    else if (rulesChanged) { choice = null; notice = ''; void validate(); }
+    suggested = wordPickerPosition(words, startTicks);
+    update();
+    if (changed || selectionChanged || rulesChanged) void refreshBounds();
+    if (sceneChanged) revealScene();
+    else if (changed || startChanged) reveal();
   }
   function reset() {
-    signature = ''; rulesKey = ''; selected = null; choice = null; words = []; buttons = []; ++request;
+    signature = ''; rulesKey = ''; selected = null; suggested = null; choice = null; bounds = null; notice = '';
+    words = []; positions.clear(); buttons = []; ++request; ++boundsRequest;
     context = { sceneId: null, layerId: null, last: false }; root.replaceChildren();
   }
-  return { render, reset, select };
+  return { render, reset, select, revealScene };
 }

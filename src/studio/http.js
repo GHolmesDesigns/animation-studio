@@ -41,7 +41,7 @@ import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 import { homeProjectExports } from './home.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { createWaveformCache } from './audio-waveform.js';
-import { sceneWordChoice } from './word-choice.js';
+import { sceneWordBounds, sceneWordChoice } from './word-choice.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
   decodePathSegment,
@@ -837,11 +837,14 @@ export function createStudioServer(options = {}) {
         if (!decoded.ok) { sendErrors(res, 404, decoded.errors); return; }
         const sceneId = searchParams.get('sceneId');
         const rawIndex = searchParams.get('wordIndex');
-        if (!sceneId || !rawIndex || !/^\d+$/.test(rawIndex) || !Number.isSafeInteger(Number(rawIndex))) {
+        if (!sceneId || (rawIndex !== null && (!/^\d+$/.test(rawIndex) || !Number.isSafeInteger(Number(rawIndex))))) {
           sendErrors(res, 400, [studioError('body.invalid', '/word-choice', 'Choose a scene and a spoken word.')]); return;
         }
         const opened = openStudioProject(config.projectsDir, decoded.value);
         if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
+        if (rawIndex === null) {
+          sendJson(res, 200, sceneWordBounds(opened.project, sceneId)); return;
+        }
         const choice = sceneWordChoice(opened.project, sceneId, Number(rawIndex));
         if (!choice.ok) { sendErrors(res, 400, [studioError('word-choice.invalid', '/word-choice', choice.message)]); return; }
         sendJson(res, 200, choice); return;

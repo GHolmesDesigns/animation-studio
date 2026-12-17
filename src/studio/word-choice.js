@@ -5,26 +5,37 @@ import { PROJECT_LIMITS } from '../project/project-schema.js';
 
 export const MAX_PICKED_PHRASE_LENGTH = PROJECT_LIMITS.nameLength;
 
-/** Resolve a click using the same ordered, tolerant phrase matcher as timing.
- * @param {import('../project/io.js').Project} project @param {string} sceneId @param {number} wordIndex */
-export function sceneWordChoice(project, sceneId, wordIndex) {
+/** Find the last opening word that this scene must follow.
+ * @param {import('../project/io.js').Project} project @param {string} sceneId */
+export function sceneWordBounds(project, sceneId) {
   const index = project.scenes.findIndex((entry) => entry.scene.id === sceneId);
   const reject = (/** @type {string} */ message) => ({ ok: /** @type {const} */ (false), message });
   if (index < 0) return reject('This scene no longer exists.');
-  const words = project.narration?.words ?? [];
-  const spoken = spokenWords(words);
-  const position = spoken.findIndex((word) => word.index === wordIndex);
-  if (position < 0) return reject('Choose a spoken narration word.');
-  let after = -1;
+  const spoken = spokenWords(project.narration?.words ?? []);
+  let afterIndex = -1;
   for (let i = 0; i < index; i += 1) {
     const previous = project.scenes[i];
     if (!previous.phrase) return reject('Choose a starting word for ' + previous.scene.name + ' first.');
     const tokens = phraseTokens(previous.phrase);
     if (tokens.length < PHRASE_MIN_WORDS) return reject('Complete the opening words for ' + previous.scene.name + ' first.');
-    const match = matchPhrase(spoken, tokens, after);
+    const match = matchPhrase(spoken, tokens, afterIndex);
     if (!match.ok) return reject('Check the opening words for ' + previous.scene.name + ' first.');
-    after = match.start;
+    afterIndex = match.start;
   }
+  return { ok: /** @type {const} */ (true), afterIndex,
+    previousName: index > 0 ? project.scenes[index - 1].scene.name : null };
+}
+
+/** Resolve a click using the same ordered, tolerant phrase matcher as timing.
+ * @param {import('../project/io.js').Project} project @param {string} sceneId @param {number} wordIndex */
+export function sceneWordChoice(project, sceneId, wordIndex) {
+  const reject = (/** @type {string} */ message) => ({ ok: /** @type {const} */ (false), message });
+  const bounds = sceneWordBounds(project, sceneId);
+  if (!bounds.ok) return bounds;
+  const after = bounds.afterIndex;
+  const spoken = spokenWords(project.narration?.words ?? []);
+  const position = spoken.findIndex((word) => word.index === wordIndex);
+  if (position < 0) return reject('Choose a spoken narration word.');
   if (wordIndex <= after) return reject('This word is at or before the previous scene’s starting word.');
   if (spoken.length - position < PHRASE_MIN_WORDS) {
     return reject('Too few spoken words remain. Choose an earlier word or mark the last scene as having no words.');

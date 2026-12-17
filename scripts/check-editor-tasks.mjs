@@ -127,7 +127,14 @@ try {
   });
 
   await run(2, 'Choose where each scene starts', async () => {
+    let wordListCapacity;
     for (let i = 0; i < SCENE_IDS.length; i++) {
+      if (i === 4) {
+        await click('.word-picker summary');
+        assert.equal(await evaluate("document.querySelector('.word-picker').open"), false, 'The picker is collapsed');
+        assert.equal(await evaluate("document.querySelector('[data-word-index=\"16\"]').checkVisibility()"), false,
+          'The opening word is hidden while collapsed');
+      }
       if (i === 2 && process.env.EDITOR_TASK_SCREENSHOT) {
         const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
         writeFileSync(process.env.EDITOR_TASK_SCREENSHOT, Buffer.from(shot.data, 'base64'));
@@ -141,6 +148,31 @@ try {
       assert.deepEqual(fingerprint(copy), beforeTree, 'Selecting a scene must leave all project files unchanged');
       await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[i].cueTicks / 20)),
         'playhead at selected scene start');
+      const opening = '[data-word-index="' + (i * 4) + '"]';
+      await until(() => evaluate("document.querySelector(" + JSON.stringify(opening) + ")?.getAttribute('aria-current') === 'true'"
+        + " && document.querySelector(" + JSON.stringify(opening) + ")?.getAttribute('aria-disabled') === 'false'"),
+        'suggested opening word for ' + SCENE_NAMES[i]);
+      if (i === 4) {
+        wordListCapacity = await evaluate(`(() => {
+          const list = document.querySelector('.word-picker-words'), style = getComputedStyle(list);
+          const row = Math.max(...[...list.querySelectorAll('button')].map(b => b.getBoundingClientRect().height));
+          const gap = parseFloat(style.rowGap) || 0, padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+          return { height: list.clientHeight, row, gap, padding, fullRows: Math.floor((list.clientHeight - padding + gap) / (row + gap)) };
+        })()`);
+        assert.ok(wordListCapacity.fullRows >= 8, 'The word list fits at least eight full rows when room permits');
+      }
+      const visibleOpening = await control(opening, 'read');
+      assert.equal(visibleOpening.visible, true, 'The suggested word must be visible without scrolling');
+      if (i > 0) {
+        const previous = '[data-word-index="' + ((i - 1) * 4) + '"]';
+        const unavailable = await evaluate("(() => {const b=document.querySelector(" + JSON.stringify(previous)
+          + ");return [b.getAttribute('aria-disabled'),b.getAttribute('aria-label')];})()");
+        assert.equal(unavailable[0], 'true', 'The previous opening must be marked unavailable');
+        assert.match(unavailable[1], /previous scene/);
+      }
+      assert.doesNotMatch(await evaluate("document.querySelector('.word-picker-note').textContent"), /Selected/,
+        'Changing scenes clears the previous word message');
+      assert.deepEqual(fingerprint(copy), beforeTree, 'Revealing and marking words must not write');
       await click('[data-word-index="' + (i * 4) + '"]');
       await until(() => evaluate("!!document.querySelector('.word-picker-action:not(:disabled)')"), 'valid word choice');
       await click('.word-picker-action');
@@ -150,7 +182,7 @@ try {
     }
     const phrases = disk().scenes.map((scene) => scene.phrase);
     assert.ok(phrases.every((phrase, i) => phrase?.startsWith(SCENE_NAMES[i])));
-    return { phrases };
+    return { phrases, wordListCapacity };
   });
 
   await run(3, 'Match to narration', async () => {

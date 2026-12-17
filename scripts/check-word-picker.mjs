@@ -47,10 +47,10 @@ try {
   const wav = join(temp, 'voice.wav');
   writeFileSync(wav, buildPcmWav({ durationTicks: 48 * 600, sampleRate: 44100, channels: 1 }));
   const lines = [
-    ['Start','amber','orchard','glows','today'], ['Start','violet','harbor','shines','bright'],
-    ['Start','silver','forest','waits','quietly'], ['Start','copper','meadow','sings','softly'],
-    ['Start','green','summit','rises','slowly'], ['Start','golden','river','turns','north'],
-    ['Start','purple','garden','opens','wide'], ['Start','scarlet','valley','fades','gently']
+    ['Start,','amber','orchard','glows','today'], ['Start,','violet','harbor','shines','bright'],
+    ['Start,','silver','forest','waits','quietly'], ['Start,','copper','meadow','sings','softly'],
+    ['Start,','green','summit','rises','slowly'], ['Start,','golden','river','turns','north'],
+    ['Start,','purple','garden','opens','wide'], ['Start,','scarlet','valley','fades','gently']
   ];
   for (const name of ['clicked', 'typed', 'closing']) {
     const session = new ProjectSession();
@@ -162,6 +162,13 @@ try {
     await until(async () => (await sceneName()) === 'Scene ' + (i + 1), 'selected scene ' + (i + 1));
     if (i === 1) {
       const unchanged = disk('clicked');
+      await until(() => evaluate("document.querySelector('[data-word-index=\"0\"]')?.getAttribute('aria-disabled') === 'true'"), 'unavailable word marked');
+      await evaluate("document.querySelector('[data-word-index=\"5\"]').focus({preventScroll:true})");
+      await key('Home', 'Home', 36);
+      assert.equal(await evaluate("document.activeElement.dataset.wordIndex"), '0', 'Keyboard users can inspect unavailable words');
+      assert.match(await evaluate("document.activeElement.getAttribute('aria-label')"), /unavailable.*previous scene/);
+      await key(' ', 'Space', 32);
+      assert.equal(await evaluate("document.querySelector('.word-picker-action').disabled"), true);
       await evaluate("document.querySelector('[data-word-index=\"0\"]').click()");
       await until(() => evaluate("document.querySelector('.word-picker-note')?.textContent.includes('previous scene')"), 'out-of-order explanation');
       assert.equal(await evaluate("document.querySelector('.word-picker-action').disabled"), true);
@@ -170,6 +177,8 @@ try {
       assert.equal(await evaluate("document.querySelector('.word-picker-action').disabled"), true);
       assert.deepEqual(disk('clicked'), unchanged, 'Invalid choices must not write');
     }
+    assert.equal(await evaluate("document.querySelector('[data-word-index=\"" + (i * 5) + "\"]').textContent"),
+      'Start,', 'The transcript shows the word with its punctuation before saving');
     await pick(i * 5, i === 0);
     await until(() => { try { return JSON.parse(disk('clicked')).scenes[i].phrase !== null; } catch { return false; } }, 'saved opening ' + i);
   }
@@ -178,7 +187,7 @@ try {
   const clicked = JSON.parse(disk('clicked'));
   assert.equal(clicked.scenes.length, 8);
   const phrases = clicked.scenes.map((scene) => scene.phrase);
-  assert.ok(phrases.every((phrase) => typeof phrase === 'string' && phrase.startsWith('Start ')));
+  assert.ok(phrases.every((phrase) => typeof phrase === 'string' && phrase.startsWith('Start, ')));
   await navigate('typed');
   for (let i = 0; i < 8; i += 1) {
     await evaluate("document.querySelector('#timeline-scene-scn_" + i + "').click()");

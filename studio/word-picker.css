@@ -1,8 +1,12 @@
 .word-picker { margin-top: var(--space-3); }
 .word-picker summary { cursor: pointer; font-weight: 600; }
-.word-picker-words { display: flex; flex-wrap: wrap; gap: 4px; max-height: 13rem; overflow-y: auto; padding: 6px 2px; }
+.word-picker-words { display: flex; align-content: start; flex-wrap: wrap; gap: 4px; height: min(18.5rem, 42vh); overflow-y: auto; padding: 6px 2px; box-sizing: border-box; }
 .word-picker-words button { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--rule); border-radius: var(--radius-control); padding: 3px 6px; cursor: pointer; }
 .word-picker-words button[aria-pressed="true"] { border: 2px solid var(--ink); font-weight: 700; }
 .word-picker-words button:focus-visible, .word-picker summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.word-picker-note { min-height: 1.3em; }
+.word-picker-words button[aria-current="true"] { outline: 2px solid var(--brand); outline-offset: -2px; }
+.word-picker-words button[aria-disabled="true"] { color: var(--ink); background: color-mix(in srgb, var(--rule) 30%, var(--canvas)); cursor: not-allowed; text-decoration: line-through; }
+.word-picker-words button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.word-picker-availability { margin: 2px 0; line-height: 1.2; }
+.word-picker-note { min-height: 1.2em; margin: 0; line-height: 1.2; }
 .word-picker-action, .word-picker-closing { margin: 2px 4px 2px 0; }
