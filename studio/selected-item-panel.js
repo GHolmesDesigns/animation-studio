@@ -399,7 +399,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
         return option;
       }));
       const draft = drafts.get(panelFieldKey({ field: 'layer-anchor', sceneId: scene.id, layerId: selected.layerId, raw: '' }));
-      select.value = draft?.value ?? '';
+      select.value = draft?.value ?? panelFieldValue(view, { field: 'layer-anchor', sceneId: scene.id, layerId: selected.layerId, raw: '' });
     }
     const facts = root.querySelector('.selected-scene-facts');
     const values = [formatMoment(scene.cueTicks), formatMoment(scene.cueTicks + (scene.durationTicks ?? 0)), formatLength(scene.durationTicks ?? 0)];

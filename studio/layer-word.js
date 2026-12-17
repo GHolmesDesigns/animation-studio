@@ -11,6 +11,6 @@ export function layerWordState(view, scene, cue) {
   const local = typeof cue?.visibleFromTicks === 'number' ? cue.visibleFromTicks : pathless ? 0 : cue?.cueTicks ?? 0;
   const start = scene.cueTicks + local;
   const wordFrame = typeof word?.startTicks === 'number' ? Math.round(word.startTicks / TICKS_PER_FRAME) : null;
-  const moved = cue?.anchorPicked === true && wordFrame !== null && Math.round(start / TICKS_PER_FRAME) !== wordFrame;
+  const moved = cue?.anchorPicked === true && cue.anchorMoved === true && wordFrame !== null && Math.round(start / TICKS_PER_FRAME) !== wordFrame;
   return { word, moved, wordTicks: wordFrame === null ? null : wordFrame * TICKS_PER_FRAME };
 }

@@ -75,6 +75,7 @@ test('only a picked word that no longer matches the layer start warns', () => {
   cue.anchor = { wordIndex: 0 };
   assert.equal(buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning, null);
   cue.anchorPicked = true;
+  cue.anchorMoved = true;
   assert.match(buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning, /no longer starts on “First”/);
   cue.cueTicks = 0;
   assert.equal(buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning, null);
@@ -84,7 +85,7 @@ test('the warning offers a named keyboard button and announces a refused restore
   const view = project(6, 1);
   const scene = view.scenes[0];
   view.narration = { words: [{ index: 0, text: 'First', startTicks: 0 }] };
-  Object.assign(scene.objectCues[0], { anchor: { wordIndex: 0 }, anchorPicked: true });
+  Object.assign(scene.objectCues[0], { anchor: { wordIndex: 0 }, anchorPicked: true, anchorMoved: true });
   const { doc, root } = fakeDocument();
   const calls = [];
   renderTimeline(doc, root, view, scene.id, 0, {
@@ -334,4 +335,19 @@ test('the end pause has a visible label at zero and selects the last scene witho
   assert.deepEqual(selected, ['scn_6']);
   assert.deepEqual(edits, []);
   assert.deepEqual(view, before);
+});
+test('fresh picks and automatic pen waits do not warn without a recorded user move', () => {
+  const view = project(6, 1);
+  const scene = view.scenes[0];
+  view.narration = { words: [{ index: 0, text: 'First', startTicks: 0 }] };
+  const cue = scene.objectCues[0];
+  Object.assign(cue, { anchor: { wordIndex: 0 }, anchorPicked: true });
+  const warning = () => buildTimelineModel(view, scene.id).layers.find((layer) => layer.id === cue.layerId).warning;
+  assert.equal(warning(), null, 'a pending pick is not a move');
+  cue.anchorMatchedTicks = cue.cueTicks;
+  assert.equal(warning(), null, 'a matched pen wait is not a move');
+  cue.anchorMoved = true;
+  assert.match(warning(), /no longer starts on “First”/);
+  delete cue.anchorMoved;
+  assert.equal(warning(), null, 'returning to the matched start clears the warning');
 });
