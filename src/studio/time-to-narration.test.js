@@ -626,7 +626,7 @@ test('schema 7 archives open at the current version with every tie set by the ru
     assert.equal(opened.ok, true, JSON.stringify(opened.ok ? null : opened.errors));
     if (!opened.ok) return;
     assert.equal(opened.project.schemaVersion, PROJECT_SCHEMA_VERSION);
-    assert.equal(PROJECT_SCHEMA_VERSION, 10);
+    assert.equal(PROJECT_SCHEMA_VERSION, 11);
     const cues = opened.project.scenes.flatMap((scene) => scene.objectCues);
     assert.deepEqual(cues.map((cue) => cue.anchor?.wordIndex), [0, 2, 2], 'the archived ties are kept');
     assert.ok(cues.every((cue) => cue.anchorPicked !== true), 'a migrated tie counts as set by the rule');

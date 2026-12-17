@@ -112,6 +112,7 @@ export function addBlankScene(project, options = {}) {
     holdTicks: EMPTY_SCENE_TICKS,
     objectCues: [],
     phrase: null,
+    transitionIn: 'wipe',
   };
   return {
     ok: true,
@@ -150,6 +151,7 @@ export function duplicateScene(project, sceneId, options = {}) {
     holdTicks: entry.holdTicks,
     objectCues,
     phrase: null,
+    transitionIn: 'wipe',
   };
   const scenes = project.scenes.map((s, i) => i > index
     ? { ...s, cueTicks: s.cueTicks + entry.timing.durationTicks } : s);

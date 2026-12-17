@@ -815,7 +815,7 @@ export function parseSceneTraceBody(body) {
  * @param {unknown} body
  * @returns {{
  *   ok: true,
- *   body: { scenes: Array<{ sceneId: string, phrase: string | null }> },
+ *   body: { scenes: Array<{ sceneId: string, phrase: string | null }>, cutSceneIds?: string[], cutProposalId?: string },
  * } | { ok: false, errors: StudioError[] }}
  */
 export function parseTimeToNarrationBody(body) {
@@ -828,12 +828,21 @@ export function parseTimeToNarrationBody(body) {
   /** @type {Record<string, unknown>} */
   const record = /** @type {Record<string, unknown>} */ (body);
   for (const key of Object.keys(record)) {
-    if (key !== 'scenes') {
+    if (key !== 'scenes' && key !== 'cutSceneIds' && key !== 'cutProposalId') {
       return {
         ok: false,
         errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
       };
     }
+  }
+  if (record.cutSceneIds !== undefined && (!Array.isArray(record.cutSceneIds)
+    || record.cutSceneIds.length === 0 || record.cutSceneIds.some((id) => typeof id !== 'string' || !TIMING_ID.test(id))
+    || new Set(record.cutSceneIds).size !== record.cutSceneIds.length)) {
+    return { ok: false, errors: [studioError('body.invalid', '/cutSceneIds', 'cutSceneIds must contain distinct scene identifiers.')] };
+  }
+  if ((record.cutSceneIds !== undefined || record.cutProposalId !== undefined)
+    && (record.cutSceneIds === undefined || typeof record.cutProposalId !== 'string' || !/^[0-9a-f]{64}$/.test(record.cutProposalId))) {
+    return { ok: false, errors: [studioError('body.invalid', '/cutProposalId', 'Accepting cuts requires the reviewed proposal identifier.')] };
   }
   if (!Array.isArray(record.scenes) || record.scenes.length === 0) {
     return {
@@ -921,7 +930,9 @@ export function parseTimeToNarrationBody(body) {
       };
     }
   }
-  return { ok: true, body: { scenes } };
+  return { ok: true, body: { scenes, ...(Array.isArray(record.cutSceneIds) ? {
+    cutSceneIds: /** @type {string[]} */ (record.cutSceneIds), cutProposalId: /** @type {string} */ (record.cutProposalId),
+  } : {}) } };
 }
 
 /**

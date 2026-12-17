@@ -1,7 +1,7 @@
 // @ts-check
 import { createHash } from 'node:crypto';
 import { openProjectPreview } from '../project/index.js';
-import { resolveSceneFrame, scaleNearest } from '../project/export-compose.js';
+import { renderIncomingWipe, resolveSceneFrame, scaleNearest } from '../project/export-compose.js';
 import { videoDurationTicks } from '../project/cues.js';
 import { ticksToFrame } from '../scene/timeline.js';
 import { encodePng } from '../scene/testing/png-encode.js';
@@ -106,6 +106,11 @@ export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
     };
   }
 
+  // Scoped scene inspection shows the scene itself. The project clock shows
+  // the stored transition, using the same compositor as export.
+  const transition = options?.sceneId === undefined && !resolved.held
+    ? renderIncomingWipe(project.scenes, project.scenes.indexOf(resolved.scene), resolved.localFrame) : null;
+
   // An arm too short for this size is still previewed; only export refuses it.
   const hand = options?.omitPen ? { ok: /** @type {const} */ (true), hand: null }
     : options?.hand?.resolve(project.size) ?? { ok: /** @type {const} */ (true), hand: null };
@@ -123,7 +128,7 @@ export function renderStudioPreviewFrame(project, projectFrame, options = {}) {
   }
   const preview = opened.preview;
   preview.seek(resolved.localFrame);
-  const bitmap = preview.render();
+  const bitmap = transition ?? preview.render();
   if (bitmap === null) {
     return {
       ok: false,

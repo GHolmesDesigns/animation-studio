@@ -149,7 +149,7 @@ test('a filled project over 4 MiB when pretty-printed saves, reopens, and freeze
     const snapshotBytes = readFileSync(snapshotPath);
     assert.ok(snapshotBytes.byteLength <= SNAPSHOT_LIMITS.documentBytes, `snapshot.json was ${snapshotBytes.byteLength} bytes`);
     assert.equal(snapshotBytes.includes(Buffer.from('\n  ')), false, 'snapshot.json should be compact JSON');
-    assert.equal(frozen.snapshot.document.schemaVersion, 4);
+    assert.equal(frozen.snapshot.document.schemaVersion, SNAPSHOT_SCHEMA_VERSION);
 
     const loaded = loadRenderSnapshot(join(dir, RENDERS_DIR, 'cut_filled'));
     assert.equal(loaded.ok, true, JSON.stringify(loaded.ok ? null : loaded.errors));
@@ -166,8 +166,8 @@ test('a filled project over 4 MiB when pretty-printed saves, reopens, and freeze
 test('a document that exceeds 4 MiB even when compact is refused and the ceilings stay 4 MiB', () => {
   assert.equal(PROJECT_LIMITS.documentBytes, 4 * 1024 * 1024);
   assert.equal(SNAPSHOT_LIMITS.documentBytes, 4 * 1024 * 1024);
-  assert.equal(PROJECT_SCHEMA_VERSION, 10);
-  assert.equal(SNAPSHOT_SCHEMA_VERSION, 4);
+  assert.equal(PROJECT_SCHEMA_VERSION, 11);
+  assert.equal(SNAPSHOT_SCHEMA_VERSION, 5);
 
   const base = fixtureScene();
   const points = bulkPoints(BULK_POINTS);

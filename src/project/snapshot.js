@@ -292,6 +292,7 @@ export function freezeRenderSnapshot(project, snapshotId, options = {}) {
         approval: cloneApproved(entry.approval),
         cueTicks: entry.cueTicks,
         holdTicks: entry.holdTicks,
+        transitionIn: entry.transitionIn,
         objectCues: entry.objectCues.map((c) => cloneObjectCue(c)),
       });
     }
@@ -621,6 +622,7 @@ export function loadRenderSnapshot(directory) {
       approval: cloneApproved(ref.approval),
       cueTicks: ref.cueTicks,
       holdTicks: ref.holdTicks,
+      transitionIn: ref.transitionIn,
       objectCues,
     });
   }
@@ -747,6 +749,7 @@ export function buildInputIdentities(scenes, narration, fonts, engine, exportSet
       timingSha256: sha256Text(JSON.stringify(scene.timing)),
       cueTicks: scene.cueTicks,
       holdTicks: scene.holdTicks,
+      transitionIn: scene.transitionIn,
       objectCuesSha256: sha256Text(JSON.stringify(scene.objectCues)),
     }))),
     narrationSha256: narration === null ? null : narration.sha256,

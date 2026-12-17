@@ -103,14 +103,15 @@ export function layersInDrawOrder(scene) {
  * @param {ReadonlyArray<NarrationWord>} words
  * @param {ReadonlyArray<import('./phrase.js').SpokenWord>} spoken
  * @param {number} opening
+ * @param {boolean} [cut]
  * @returns {Omit<ProposedCue, 'frame' | 'setByHand'>}
  */
-function leadCue(words, spoken, opening) {
+function leadCue(words, spoken, opening, cut = false) {
   const openingStartFrame = frameOf(words[opening].startTicks);
   const previousEndFrame = Math.max(0, ...spoken.filter((w) => w.index < opening)
     .map((w) => frameOf(words[w.index].endTicks)));
   const leadFrame = Math.floor(openingStartFrame - CUE_LEAD_FRAMES);
-  const frame = Math.max(leadFrame, Math.ceil(previousEndFrame));
+  const frame = cut ? Math.ceil(previousEndFrame) : Math.max(leadFrame, Math.ceil(previousEndFrame));
   return {
     ticks: frame * TICKS_PER_FRAME,
     set: 'rule',
@@ -170,11 +171,12 @@ function phraseError(scene, path, match, of, after) {
  *   scenes: ReadonlyArray<{ id: string, layers: ReadonlyArray<LayerRef> }>,
  *   wordsSha256?: string | null,
  *   narrationTicks?: number | null,
+ *   cutSceneIds?: ReadonlySet<string>,
  * }} input layers in draw order, by plan scene id; the narration's length,
  *   which a scene with no words must start before
  * @returns {{ ok: true, proposal: Proposal } | { ok: false, errors: ProposeError[] }}
  */
-export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrationTicks = null }) {
+export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrationTicks = null, cutSceneIds = new Set() }) {
   const spoken = spokenWords(words);
   /** @type {ProposeError[]} */
   const errors = [];
@@ -217,7 +219,7 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
       }
       opening = match.start;
       phrase = { text: s.phrase, wordIndexes: match.wordIndexes, matchedWords: match.matchedWords, of: match.of };
-      cue = i === 0 ? { ticks: 0, set: 'rule', step: 'first-scene' } : leadCue(words, spoken, opening);
+      cue = i === 0 ? { ticks: 0, set: 'rule', step: 'first-scene' } : leadCue(words, spoken, opening, cutSceneIds.has(s.id));
     } else if (s.cueWord !== undefined) {
       const w = words[s.cueWord];
       if (!w) {
@@ -239,7 +241,8 @@ export function proposeTimings({ plan, words, scenes, wordsSha256 = null, narrat
     if (s.phrase !== undefined && s.phrase !== null && i > 0) {
       const previous = proposed.at(-1);
       if (cue.openingStartFrame !== undefined && cue.previousEndFrame !== undefined
-        && cue.ticks > Math.floor(cue.openingStartFrame) * TICKS_PER_FRAME) {
+        && cue.ticks > Math.floor(cue.openingStartFrame) * TICKS_PER_FRAME
+        && !(cutSceneIds.has(s.id) && cue.ticks - cue.openingStartFrame * TICKS_PER_FRAME <= 60)) {
         const gap = (cue.openingStartFrame - cue.previousEndFrame) * TICKS_PER_FRAME / 600;
         errors.push({
           code: 'cue.no-word-gap', path: `${at}/phrase`,

@@ -6,6 +6,7 @@
 // plays the same picture without re-deriving from constants alone.
 
 import { loadLayerRasters } from '../scene/layer-rasters.js';
+import { penStrokes } from '../scene/pen.js';
 import { objectPathIds } from '../scene/stroke-edit.js';
 import {
   PACE_CEILING_PX_PER_SECOND, PACED_DRAWING_SHARE_MAX, PACED_MIN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND,
@@ -24,6 +25,14 @@ import {
   withTimelineReveals,
 } from './reveal.js';
 import { authorTiming, timelineFromAuthored } from './timing.js';
+
+/** An explicit cut can begin just after an off-grid word, within TL-04's tolerance.
+ * @param {import('./io.js').ProjectScene} entry
+ * @param {import('./project-schema.js').NarrationWord} word */
+function wordOffset(entry, word) {
+  const offset = word.startTicks - entry.cueTicks;
+  return entry.transitionIn === 'cut' && offset >= -TICKS_PER_SECOND / 10 ? Math.max(0, offset) : offset;
+}
 
 /**
  * @typedef {import('../scene/import-prepared-scene.js').Scene} Scene
@@ -424,6 +433,71 @@ export function setScenePhrase(project, sceneId, phrase) {
     i === index ? { ...entry, phrase: phrase === null ? null : phrase } : entry
   ));
   return { ok: true, project: freezeProject({ ...project, scenes }) };
+}
+
+/** Set the incoming transition on a scene.
+ * @param {Project} project @param {string} sceneId @param {'wipe' | 'cut'} transitionIn */
+export function setSceneTransition(project, sceneId, transitionIn) {
+  if (transitionIn !== 'wipe' && transitionIn !== 'cut') {
+    return { ok: /** @type {const} */ (false), errors: [{ code: 'transition.invalid', path: '/transitionIn', message: 'Choose wipe or cut.' }] };
+  }
+  if (!project.scenes.some((entry) => entry.scene.id === sceneId)) {
+    return { ok: /** @type {const} */ (false), errors: [{ code: 'scene.unknown', path: '/scenes', message: `This project has no scene "${sceneId}".` }] };
+  }
+  const scenes = project.scenes.map((entry) => entry.scene.id === sceneId ? { ...entry, transitionIn } : entry);
+  return { ok: /** @type {const} */ (true), project: freezeProject({ ...project, scenes }) };
+}
+
+/** Align the first visible pen drawing of a cut to its own word. Hidden layers
+ * may have occupied the pen schedule during fitting. Moving this drawing earlier
+ * preserves its stroke durations and leaves all later visible drawings in place.
+ * @param {Project} project @param {string} sceneId */
+export function alignCutOpeningDrawing(project, sceneId) {
+  const index = project.scenes.findIndex((entry) => entry.scene.id === sceneId);
+  const entry = project.scenes[index];
+  if (!entry || entry.transitionIn !== 'cut') {
+    return { ok: /** @type {const} */ (false), errors: [{ code: 'transition.invalid', path: '/scenes', message: 'A cut scene is required.' }] };
+  }
+  const visibleTimeline = withTimelineComposeHidden(entry.timeline, entry.scene);
+  const unchanged = () => {
+    if (visibleTimeline === entry.timeline) return { ok: /** @type {const} */ (true), project };
+    const scenes = project.scenes.map((item, i) => i === index ? { ...entry, timeline: visibleTimeline } : item);
+    return { ok: /** @type {const} */ (true), project: freezeProject({ ...project, scenes }) };
+  };
+  const pen = penStrokes(visibleTimeline);
+  const first = [...pen].sort((a, b) => a.startTicks - b.startTicks)[0];
+  const cue = first && entry.objectCues.find((item) => item.layerId === first.layerId);
+  const word = cue?.anchor ? project.narration?.words?.[cue.anchor.wordIndex] : undefined;
+  if (!first || !cue || !word) return unchanged();
+  const target = Math.max(0, word.startTicks - entry.cueTicks);
+  const shift = first.startTicks - target;
+  if (shift < -TICKS_PER_SECOND / 10) {
+    return { ok: /** @type {const} */ (false), errors: [{ code: 'anchor.pen-wait', path: '/objectCues',
+      message: 'The first visible drawing starts too far before its word. The timing was left unchanged.' }] };
+  }
+  if (shift <= TICKS_PER_SECOND / 10) return unchanged();
+  const layer = entry.timeline.strokes.filter((stroke) => stroke.layerId === first.layerId);
+  const end = Math.max(...layer.map((stroke) => stroke.endTicks)) - shift;
+  const start = first.startTicks - shift;
+  if (pen.some((stroke) => stroke.layerId !== first.layerId && stroke.startTicks < end && stroke.endTicks > start)) {
+    return { ok: /** @type {const} */ (false), errors: [{ code: 'anchor.pen-wait', path: '/objectCues',
+      message: 'The first visible drawing cannot start on its word without overlapping another drawing. The timing was left unchanged.' }] };
+  }
+  const ids = new Set(layer.map((stroke) => stroke.pathId));
+  const timing = { ...entry.timing, strokes: entry.timing.strokes.map((stroke) => {
+    if (!ids.has(stroke.pathId)) return stroke;
+    // Off-pen contours may precede the first pen stroke. Move each by at
+    // most its start so their duration remains intact at the scene boundary.
+    const offset = Math.min(shift, stroke.startTicks);
+    return { ...stroke, startTicks: stroke.startTicks - offset, endTicks: stroke.endTicks - offset };
+  }) };
+  const rebuilt = timelineFromAuthored(entry.scene, timing);
+  if (!rebuilt.ok) return { ok: /** @type {const} */ (false), errors: rebuilt.errors };
+  const objectCues = entry.objectCues.map((item) => item.layerId === first.layerId
+    ? { ...item, cueTicks: Math.max(0, item.cueTicks - shift) } : item);
+  const timeline = withTimelineComposeHidden(withTimelineReveals(rebuilt.timeline, objectCues), entry.scene);
+  const scenes = project.scenes.map((item, i) => i === index ? { ...entry, timing, objectCues, timeline } : item);
+  return { ok: /** @type {const} */ (true), project: freezeProject({ ...project, scenes }) };
 }
 
 /**
@@ -885,7 +959,7 @@ export function setObjectAnchor(project, sceneId, layerId, wordIndex, options = 
     const existing = entry.objectCues.find((cue) => cue.layerId === layerId);
     const reveal = existing?.reveal ?? defaultObjectReveal();
     const word = words[wordIndex];
-    if (word.startTicks < entry.cueTicks) {
+    if (wordOffset(entry, word) < 0) {
       return {
         ok: false,
         errors: [{
@@ -1795,7 +1869,7 @@ function resolveAnchoredReveals(project, entry, window) {
       });
       continue;
     }
-    const relative = word.startTicks - entry.cueTicks;
+    const relative = wordOffset(entry, word);
     if (relative < 0) {
       errors.push({
         code: 'anchor.before-cue',
@@ -2228,7 +2302,7 @@ function resolveDrawnAnchors(project, entry, window) {
       });
       continue;
     }
-    const relative = word.startTicks - entry.cueTicks;
+    const relative = wordOffset(entry, word);
     if (relative < 0) {
       errors.push({
         code: 'anchor.before-cue',

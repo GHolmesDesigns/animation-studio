@@ -1,8 +1,8 @@
 // @ts-check
 import { join } from 'node:path';
 import {
-  delayScenePlayback, fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
-  setObjectVisibleFrom, setSceneCue, setSceneHold, setScenePhrase,
+  alignCutOpeningDrawing, delayScenePlayback, fitSceneDrawWindow, setObjectAnchor, setObjectCue, setObjectDrawDuration, setObjectReveal,
+  setObjectVisibleFrom, setSceneCue, setSceneHold, setScenePhrase, setSceneTransition,
 } from './cues.js';
 import { exportNarratedMp4 } from './export-mp4.js';
 import { createProject, loadProject, reviseProjectScene, saveProject } from './io.js';
@@ -193,6 +193,16 @@ export class ProjectSession {
    */
   setSceneCue(sceneId, cueTicks) {
     return this.#editProject((project) => setSceneCue(project, sceneId, cueTicks));
+  }
+
+  /** @param {string} sceneId @param {'wipe' | 'cut'} transitionIn */
+  setSceneTransition(sceneId, transitionIn) {
+    return this.#editProject((project) => setSceneTransition(project, sceneId, transitionIn));
+  }
+
+  /** @param {string} sceneId */
+  alignCutOpeningDrawing(sceneId) {
+    return this.#editProject((project) => alignCutOpeningDrawing(project, sceneId));
   }
 
   /** Apply one timeline drag as one project edit.

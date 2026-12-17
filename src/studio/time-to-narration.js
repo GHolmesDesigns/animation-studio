@@ -4,9 +4,10 @@
 // Progress is NDJSON. A refusal writes nothing.
 
 import { createHash } from 'node:crypto';
-import { PHRASE_MIN_WORDS, phraseTokens } from '../production/phrase.js';
+import { PHRASE_MIN_WORDS, phraseTokens, spokenWords } from '../production/phrase.js';
 import { applyTimeToNarration } from '../production/time-to-narration.js';
 import { ProjectSession } from '../project/session.js';
+import { penStrokes } from '../scene/pen.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { snapshotStudioTree } from './history.js';
 import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
@@ -124,11 +125,11 @@ function pickedWords(entry) {
  * Time the open project to the narration. Saves only on success.
  * @param {string} projectsDir
  * @param {string} projectId
- * @param {{ scenes: ReadonlyArray<TimeSceneInput> }} body
+ * @param {{ scenes: ReadonlyArray<TimeSceneInput>, cutSceneIds?: string[], cutProposalId?: string }} body
  * @param {{ onProgress?: ProgressWriter, nowTicks?: number }} [options]
  */
 export async function timeStudioToNarration(projectsDir, projectId, body, options = {}) {
-  const opened = openSession(projectsDir, projectId);
+  let opened = openSession(projectsDir, projectId);
   if (!opened.ok) return opened;
   const project = opened.session.project;
   if (project === null) {
@@ -182,13 +183,11 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
     }),
   };
 
-  const timed = await applyTimeToNarration(opened.session, {
-    plan,
-    wordsSha256,
-    projectSceneId: (id) => id,
-    projectDir: null,
-    keepPicks: true,
+  /** @param {ProjectSession} session @param {ReadonlySet<string>} cutSceneIds @param {boolean} report */
+  const match = (session, cutSceneIds, report) => applyTimeToNarration(session, {
+    plan, wordsSha256, projectSceneId: (id) => id, projectDir: null, keepPicks: true, cutSceneIds,
     onStep: (event) => {
+      if (!report) return;
       if (!event.ok) return;
       options.onProgress?.({
         type: 'progress',
@@ -198,6 +197,75 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
       });
     },
   });
+  let timed = await match(opened.session, new Set(), true);
+  /** @type {Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>} */
+  let cutProposal = [];
+  let cutProposalId;
+  if (!timed.ok) {
+    // A trial uses a freshly opened session. Nothing is saved until the user accepts
+    // the complete, currently valid proposal in a subsequent request.
+    const cuts = new Set();
+    let failure = timed;
+    for (let attempt = 0; attempt < project.scenes.length; attempt += 1) {
+      let added = false;
+      for (const error of failure.errors) {
+        if (error.code !== 'cue.drawing-no-gap' && error.code !== 'cue.no-word-gap') continue;
+        const index = /^\/scenes\/(\d+)\//.exec(error.path ?? '');
+        const entry = index ? project.scenes[Number(index[1])] : undefined;
+        if (entry && entry !== project.scenes[0] && entry.transitionIn === 'wipe' && !cuts.has(entry.scene.id)) {
+          cuts.add(entry.scene.id);
+          added = true;
+        }
+      }
+      if (!added) break;
+      const trial = openSession(projectsDir, projectId);
+      if (!trial.ok) break;
+      const result = await match(trial.session, cuts, false);
+      if (!result.ok) { failure = result; continue; }
+      const candidate = trial.session.project;
+      if (!candidate) break;
+      const spoken = spokenWords(words);
+      cutProposal = [...cuts].flatMap((sceneId) => {
+        const entry = candidate.scenes.find((s) => s.scene.id === sceneId);
+        const proposed = result.proposal.scenes.find((s) => s.id === sceneId);
+        const opening = proposed?.openingWord;
+        if (!entry || !opening) return [];
+        const pen = [...penStrokes(entry.timeline)].sort((a, b) => a.startTicks - b.startTicks);
+        const firstCue = pen.length ? entry.objectCues.find((cue) => cue.layerId === pen[0].layerId) : undefined;
+        const firstWord = firstCue?.anchor ? words[firstCue.anchor.wordIndex] : undefined;
+        return [{ sceneId, cueTicks: entry.cueTicks,
+          firstDrawTicks: pen.length ? entry.cueTicks + pen[0].startTicks : null,
+          wordStartTicks: firstWord?.startTicks ?? words[opening.index].startTicks,
+          previousEndTicks: Math.max(0, ...spoken.filter((w) => w.index < opening.index).map((w) => words[w.index].endTicks)),
+        }];
+      });
+      const timingIdentity = (/** @type {NonNullable<ProjectSession['project']>} */ value) => value.scenes.map((entry) => ({
+        id: entry.scene.id, layers: entry.scene.layers, paths: entry.scene.paths, drawOrder: entry.scene.drawOrder,
+        cueTicks: entry.cueTicks, holdTicks: entry.holdTicks, transitionIn: entry.transitionIn,
+        timing: entry.timing, objectCues: entry.objectCues,
+      }));
+      cutProposalId = createHash('sha256').update(JSON.stringify({
+        projectId: project.id, words, scenes: body.scenes, before: timingIdentity(project),
+        after: timingIdentity(candidate), cutProposal,
+      })).digest('hex');
+      const requested = body.cutSceneIds;
+      if (requested && requested.length === cuts.size && cutProposal.length === cuts.size
+        && requested.every((id) => cuts.has(id)) && body.cutProposalId === cutProposalId) {
+        opened = trial;
+        timed = result;
+      }
+      break;
+    }
+  }
+  if (body.cutSceneIds && !timed.ok && cutProposal.length === 0) {
+    return { ok: /** @type {const} */ (false), errors: [studioError('transition.not-available', '/cutSceneIds', 'The requested cut is no longer available. Match again to review the current timing.')] };
+  }
+  if (body.cutSceneIds && !timed.ok && cutProposal.length > 0) {
+    return { ok: /** @type {const} */ (false), errors: [studioError('transition.not-available', '/cutSceneIds', 'The cut proposal changed. Review the current timing before accepting.')], cutProposal, cutProposalId };
+  }
+  if (body.cutSceneIds && timed.ok && cutProposal.length === 0) {
+    return { ok: /** @type {const} */ (false), errors: [studioError('transition.not-available', '/cutSceneIds', 'The current lead fits without a cut. The project was left unchanged.')] };
+  }
   if (!timed.ok) {
     return {
       ok: /** @type {const} */ (false),
@@ -217,6 +285,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
         return mapped;
       }),
       stoppedAt: timed.stoppedAt,
+      ...(cutProposal.length ? { cutProposal, cutProposalId } : {}),
     };
   }
 
@@ -264,7 +333,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
  * @param {{
  *   projectsDir: string,
  *   projectId: string,
- *   body: { scenes: ReadonlyArray<TimeSceneInput> },
+ *   body: { scenes: ReadonlyArray<TimeSceneInput>, cutSceneIds?: string[], cutProposalId?: string },
  *   sendErrors: (res: ServerResponse, status: number, errors: ReadonlyArray<StudioError>) => void,
  *   nowTicks?: number,
  * }} ctx
@@ -299,6 +368,8 @@ export async function postStudioTimeToNarration(req, res, ctx) {
         ok: false,
         errors: result.errors,
         ...('stoppedAt' in result ? { stoppedAt: result.stoppedAt } : {}),
+        ...('cutProposal' in result ? { cutProposal: result.cutProposal } : {}),
+        ...('cutProposalId' in result ? { cutProposalId: result.cutProposalId } : {}),
       });
       res.end();
       return;
