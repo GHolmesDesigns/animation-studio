@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
+import { checkMatchedSceneTiming, playbackAdvanced } from './editor-task-timing.mjs';
 
 const starts = [0, 3180, 6780];
 const holds = [0, 0, 0];
@@ -35,4 +35,11 @@ test('a short final scene or changed narration end is rejected', () => {
   const changed = project();
   changed.narration.durationTicks -= 20;
   assert.throws(() => check(changed), /narration length changed/);
+});
+
+test('playback must advance while Pause is active before the walkthrough pauses it', () => {
+  assert.equal(playbackAdvanced(300, { playing: true, frame: 300 }), false);
+  assert.equal(playbackAdvanced(300, { playing: false, frame: 301 }), false);
+  assert.equal(playbackAdvanced(300, { playing: true, frame: NaN }), false);
+  assert.equal(playbackAdvanced(300, { playing: true, frame: 301 }), true);
 });

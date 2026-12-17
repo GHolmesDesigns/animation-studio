@@ -10,7 +10,7 @@ import { createStudioServer } from '../src/studio/http.js';
 import { createEditorTaskFixture, SCENE_IDS, SCENE_NAMES, SCENE_TICKS } from './editor-task-fixture.mjs';
 import { openTaskBrowser, until } from './editor-task-browser.mjs';
 import { classifyEditorTask } from './editor-task-results.mjs';
-import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
+import { checkMatchedSceneTiming, playbackAdvanced } from './editor-task-timing.mjs';
 import { layerFinishedFrame, sceneFinishedBoundaryFrame, sceneTimingView } from '../studio/scene-timing.js';
 import { formatMoment } from '../studio/time.js';
 import { ProjectSession } from '../src/project/index.js';
@@ -265,9 +265,10 @@ try {
     await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[3].cueTicks / 20)), 'scene 4 playhead');
     const before = await evaluate("Number(document.querySelector('#scrub').value)");
     await click('#btn-play');
-    await until(() => evaluate("document.querySelector('#btn-play').textContent === 'Pause'"), 'playback');
-    await delay(400);
+    await until(async () => playbackAdvanced(before, await evaluate("({playing:document.querySelector('#btn-play').textContent === 'Pause',frame:Number(document.querySelector('#scrub').value)})")),
+      'playback advancement while Pause is active');
     await click('#btn-play');
+    await until(() => evaluate("document.querySelector('#btn-play').textContent === 'Play'"), 'playback paused');
     const after = await evaluate("Number(document.querySelector('#scrub').value)");
     assert.ok(after > before, 'Playback must advance from scene 4');
     return { startFrame: before, pausedFrame: after };
