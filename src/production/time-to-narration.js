@@ -6,6 +6,7 @@
 import { penStrokes } from '../scene/pen.js';
 import { PEN_LIFT_TICKS, TICKS_PER_FRAME, TICKS_PER_SECOND } from '../scene/timeline.js';
 import { DEFAULT_REVEAL_DURATION_TICKS } from '../project/reveal.js';
+import { setObjectReveal } from '../project/cues.js';
 import { layersInDrawOrder, proposeTimings } from './propose.js';
 
 /**
@@ -249,9 +250,22 @@ export async function applyTimeToNarration(session, input) {
       const earliest = scene.cue.ticks + SCENE_WIPE_PEN_LEAD_TICKS;
       const gap = ((scene.cue.openingStartFrame ?? 0) - (scene.cue.previousEndFrame ?? 0))
         * TICKS_PER_FRAME / TICKS_PER_SECOND;
-      // Check the same stroke and visibility rules used by the pen renderer.
-      // A planned reveal can still replace the current reveal during matching.
-      const penLayers = new Set(penStrokes({ ...entry.timeline, reveals: [] }).map((stroke) => stroke.layerId));
+      // Resolve planned reveals first. A wipe collapses its strokes, so merely
+      // removing the reveal marker would still hide a planned draw.
+      let effective = project;
+      for (const [name, settings] of Object.entries(planned?.objects ?? {})) {
+        const layer = entry.scene.layers.find((item) => item.name === name);
+        if (!settings.reveal || !layer) continue;
+        const hasStrokes = entry.scene.paths.some((path) => path.layerId === layer.id);
+        if (settings.reveal.mode === 'draw' && !hasStrokes) continue;
+        const changed = setObjectReveal(effective, entry.scene.id, layer.id, settings.reveal);
+        // The normal object validation will report an invalid planned reveal.
+        if (!changed.ok) return [];
+        effective = changed.project;
+      }
+      const timeline = effective.scenes.find((item) => item.scene.id === entry.scene.id)?.timeline;
+      if (!timeline) return [];
+      const penLayers = new Set(penStrokes(timeline).map((stroke) => stroke.layerId));
       return scene.objects.flatMap((object) => {
         if (object.word === null) return [];
         const word = words[object.word];

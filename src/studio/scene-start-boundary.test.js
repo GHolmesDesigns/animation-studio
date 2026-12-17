@@ -36,8 +36,8 @@ function fingerprint(root) {
   return hash.digest('hex');
 }
 
-/** @param {string} root @param {number} previousEnd @param {number} nextStart @param {boolean} [laterAnchor] @param {boolean} [pathless] @param {boolean} [hidden] */
-function fixture(root, previousEnd, nextStart, laterAnchor = false, pathless = false, hidden = false) {
+/** @param {string} root @param {number} previousEnd @param {number} nextStart @param {boolean} [laterAnchor] @param {boolean} [pathless] @param {boolean} [hidden] @param {boolean} [wipe] */
+function fixture(root, previousEnd, nextStart, laterAnchor = false, pathless = false, hidden = false, wipe = false) {
   const first = objectsScene(join(root, 'first'), [{ id: 'lyr_a', name: 'A', ticks: 40 }]);
   const second = objectsScene(join(root, 'second'), [{ id: 'lyr_b', name: 'B', ticks: 40 }], { sceneId: 'scn_next', name: 'Next' });
   const words = [
@@ -64,6 +64,7 @@ function fixture(root, previousEnd, nextStart, laterAnchor = false, pathless = f
   }
   if (laterAnchor) assert.equal(session.setObjectAnchor('scn_next', 'lyr_b', 5, { picked: true }).ok, true);
   if (hidden) assert.equal(session.setLayerHidden('scn_next', 'lyr_b', true).ok, true);
+  if (wipe) assert.equal(session.setObjectReveal('scn_next', 'lyr_b', { mode: 'wipe', direction: 'left-to-right' }).ok, true);
   const directory = join(root, 'cut');
   assert.equal(session.save(directory).ok, true);
   return { words, directory };
@@ -211,6 +212,34 @@ test('a hidden pen path does not prevent matching a short gap', async () => {
     assert.equal(after.open(directory).ok, true);
     assert.equal(after.project?.scenes[1].cueTicks, 600);
     assert.ok(after.project?.scenes[1].scene.layers.find((layer) => layer.id === 'lyr_b')?.hidden);
+  } finally {
+    clearStudioProjectCache();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('switching a wipe back to draw cannot bypass the short-gap pen check', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'scene-start-wipe-draw-'));
+  try {
+    const { directory } = fixture(root, 600, 810, false, false, false, true);
+    const session = new ProjectSession();
+    assert.equal(session.open(directory).ok, true);
+    assert.ok(session.project);
+    assert.equal(penStrokes(session.project.scenes[1].timeline).length, 0);
+    const before = JSON.stringify(session.project);
+    const files = fingerprint(directory);
+    const result = await applyTimeToNarration(session, {
+      plan: /** @type {any} */ ({ id: 'test', scenes: [
+        { id: 'scn_wait', phrase: 'First scene ends' },
+        { id: 'scn_next', phrase: 'Next scene starts', objects: { B: { reveal: { mode: 'draw' } } } },
+      ] }),
+      projectSceneId: (id) => id, projectDir: directory,
+    });
+    assert.equal(result.ok, false);
+    if (result.ok) return;
+    assert.equal(result.errors[0].code, 'cue.drawing-no-gap');
+    assert.equal(JSON.stringify(session.project), before);
+    assert.equal(fingerprint(directory), files);
   } finally {
     clearStudioProjectCache();
     rmSync(root, { recursive: true, force: true });
