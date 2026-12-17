@@ -189,3 +189,41 @@ test('visibility edits follow the same picked-word rules and rule changes never 
     assert.equal(cue(session).anchorMoved, undefined);
   } finally { clean(root); }
 });
+
+test('scene revision keeps a pathless picked layer and its visibility while adding and removing layers', () => {
+  const root = mkdtempSync(join(tmpdir(), 'word-move-revise-'));
+  try {
+    const full = objectsScene(root, [
+      { id: 'lyr_a', name: 'A', ticks: 100 },
+      { id: 'lyr_b', name: 'B', ticks: 100 },
+      { id: 'lyr_c', name: 'C', ticks: 100 },
+    ]);
+    const initial = { ...full, layers: full.layers.filter((layer) => layer.id !== 'lyr_c'),
+      paths: full.paths.filter((path) => path.layerId === 'lyr_a'), drawOrder: ['pth_lyr_a'] };
+    const session = sessionWithWords(join(root, 'source'), [
+      { text: 'one', startTicks: 0 }, { text: 'two', startTicks: 600 },
+    ], [{ scene: initial }]);
+    assert.equal(session.setSceneHold('scn_wait', 4000).ok, true);
+    assert.equal(session.setObjectAnchor('scn_wait', 'lyr_b', 1, { picked: true }).ok, true);
+    assert.equal(session.setObjectVisibleFrom('scn_wait', 'lyr_b', 600).ok, true);
+    assert.equal(session.setObjectVisibleFrom('scn_wait', 'lyr_b', 620).ok, true);
+    const find = (id) => session.project.scenes[0].objectCues.find((cue) => cue.layerId === id);
+    const before = structuredClone(find('lyr_b'));
+    assert.equal(before.anchorMoved, true);
+    const hidden = { ...initial, layers: initial.layers.map((layer) => layer.id === 'lyr_a' ? { ...layer, hidden: true } : layer) };
+    assert.equal(session.revise('scn_wait', hidden).ok, true);
+    assert.deepEqual(find('lyr_b'), before, 'hiding another layer preserves the pathless cue');
+    const replaced = { ...full, layers: full.layers.filter((layer) => layer.id !== 'lyr_a'),
+      paths: full.paths.filter((path) => path.layerId === 'lyr_c'), drawOrder: ['pth_lyr_c'] };
+    assert.equal(session.revise('scn_wait', replaced).ok, true);
+    assert.equal(find('lyr_a'), undefined, 'removed layers lose their cues');
+    assert.ok(find('lyr_c'), 'new drawn layers receive their natural cue');
+    assert.deepEqual(find('lyr_b'), before, 'the retained pathless cue survives a structural revision');
+    const dir = join(root, 'saved');
+    mkdirSync(dir);
+    assert.equal(session.save(dir).ok, true);
+    const reopened = new ProjectSession();
+    assert.equal(reopened.open(dir).ok, true);
+    assert.deepEqual(reopened.project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_b'), before);
+  } finally { clean(root); }
+});
