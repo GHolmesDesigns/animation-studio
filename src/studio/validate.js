@@ -815,7 +815,7 @@ export function parseSceneTraceBody(body) {
  * @param {unknown} body
  * @returns {{
  *   ok: true,
- *   body: { scenes: Array<{ sceneId: string, phrase: string | null }>, cutSceneIds?: string[], cutProposalId?: string },
+ *   body: { scenes: Array<{ sceneId: string, phrase: string | null }>, cutSceneIds?: string[], cutProposalId?: string, nearMissId?: string },
  * } | { ok: false, errors: StudioError[] }}
  */
 export function parseTimeToNarrationBody(body) {
@@ -828,7 +828,7 @@ export function parseTimeToNarrationBody(body) {
   /** @type {Record<string, unknown>} */
   const record = /** @type {Record<string, unknown>} */ (body);
   for (const key of Object.keys(record)) {
-    if (key !== 'scenes' && key !== 'cutSceneIds' && key !== 'cutProposalId') {
+    if (key !== 'scenes' && key !== 'cutSceneIds' && key !== 'cutProposalId' && key !== 'nearMissId') {
       return {
         ok: false,
         errors: [studioError('body.invalid', `/${key}`, `Unknown field "${key}".`)],
@@ -843,6 +843,11 @@ export function parseTimeToNarrationBody(body) {
   if ((record.cutSceneIds !== undefined || record.cutProposalId !== undefined)
     && (record.cutSceneIds === undefined || typeof record.cutProposalId !== 'string' || !/^[0-9a-f]{64}$/.test(record.cutProposalId))) {
     return { ok: false, errors: [studioError('body.invalid', '/cutProposalId', 'Accepting cuts requires the reviewed proposal identifier.')] };
+  }
+  if (record.nearMissId !== undefined && (typeof record.nearMissId !== 'string'
+    || !/^[0-9a-f]{64}$/.test(record.nearMissId) || record.cutSceneIds !== undefined)) {
+    return { ok: false, errors: [studioError('body.invalid', '/nearMissId',
+      'Accepting a near-miss change requires its reviewed proposal identifier and cannot include cuts.')] };
   }
   if (!Array.isArray(record.scenes) || record.scenes.length === 0) {
     return {
@@ -932,7 +937,7 @@ export function parseTimeToNarrationBody(body) {
   }
   return { ok: true, body: { scenes, ...(Array.isArray(record.cutSceneIds) ? {
     cutSceneIds: /** @type {string[]} */ (record.cutSceneIds), cutProposalId: /** @type {string} */ (record.cutProposalId),
-  } : {}) } };
+  } : {}), ...(typeof record.nearMissId === 'string' ? { nearMissId: record.nearMissId } : {}) } };
 }
 
 /**

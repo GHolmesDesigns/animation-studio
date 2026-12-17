@@ -41,7 +41,7 @@ function wordOffset(entry, word) {
  * @typedef {import('./project-schema.js').AuthoredTiming} AuthoredTiming
  * @typedef {import('./project-schema.js').ObjectCue} ObjectCue
  * @typedef {import('./project-schema.js').ProjectError} ProjectError
- * @typedef {ProjectError & { minimumTicks?: number, availableTicks?: number, missingTicks?: number }} CueError
+ * @typedef {ProjectError & { minimumTicks?: number, availableTicks?: number, missingTicks?: number, layerId?: string }} CueError
  * @typedef {import('./io.js').Project} Project
  * @typedef {import('./io.js').ProjectScene} ProjectScene
  * @typedef {'paced' | 'compressed'} FitMode
@@ -2616,6 +2616,7 @@ function outOfWindowError(layout, start, deadline) {
     message: `Can't finish by the end of this scene window. ${detail}. The timing was left unchanged.`,
     minimumTicks: late[0]?.minimumTicks ?? 0,
     availableTicks: late[0]?.availableTicks ?? 0,
+    layerId: late[0]?.layerId,
   };
 }
 
@@ -2651,6 +2652,8 @@ function waitTooLateError(info) {
     code: 'anchor.wait-too-late',
     path: '/objectCues',
     missingTicks: Math.max(0, endTicks - info.deadline),
+    availableTicks: Math.max(0, info.deadline - info.cursor),
+    layerId: info.offender,
     message: `${lead} ${tail} The timing was left unchanged.`,
     minimumTicks: info.needTicks,
   };

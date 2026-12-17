@@ -13,7 +13,7 @@ import { layersInDrawOrder, proposeTimings } from './propose.js';
  * @typedef {import('./plan.js').ProductionPlan} ProductionPlan
  * @typedef {import('./propose.js').Proposal} Proposal
  * @typedef {import('../project/session.js').ProjectSession} ProjectSession
- * @typedef {{ code: string, path?: string, message: string }} TimingError
+ * @typedef {{ code: string, path?: string, message: string, minimumTicks?: number, availableTicks?: number, missingTicks?: number, layerId?: string }} TimingError
  * @typedef {{
  *   step: string,
  *   scene: string | null,
@@ -36,6 +36,7 @@ import { layersInDrawOrder, proposeTimings } from './propose.js';
  *   projectDir?: string | null,
  *   keepPicks?: boolean,
  *   cutSceneIds?: ReadonlySet<string>,
+ *   sceneStartOverride?: { sceneId: string, ticks: number },
  *   onStep?: (event: TimingStepEvent) => void,
  *   runStep?: (
  *     step: string,
@@ -242,6 +243,27 @@ export async function applyTimeToNarration(session, input) {
       cutSceneIds: new Set(plan.scenes.filter((s) => cutSceneIds.has(projectSceneId(s.id))).map((s) => s.id)),
     });
     if (!r.ok) return { ok: false, errors: r.errors };
+    // An explicit one-frame exception is validated again before the full fit.
+    const override = input.sceneStartOverride;
+    if (override) {
+      const i = r.proposal.scenes.findIndex((scene) => projectSceneId(scene.id) === override.sceneId);
+      const scene = r.proposal.scenes[i];
+      const previous = r.proposal.scenes[i - 1];
+      const next = r.proposal.scenes[i + 1];
+      const cue = scene?.cue;
+      const opening = cue?.openingStartFrame;
+      const previousEnd = cue?.previousEndFrame;
+      if (!scene || !previous || !cue || cue.set !== 'rule' || opening === undefined || previousEnd === undefined
+        || override.ticks !== cue.ticks + TICKS_PER_FRAME
+        || override.ticks < Math.ceil(previousEnd) * TICKS_PER_FRAME
+        || override.ticks > Math.floor(opening) * TICKS_PER_FRAME
+        || override.ticks <= previous.cue.ticks
+        || override.ticks >= (next?.cue.ticks ?? project.narration?.durationTicks ?? 0)) {
+        return { ok: false, errors: [{ code: 'cue.exception-invalid', path: '/scenes',
+          message: 'The proposed one-frame scene start no longer fits the opening word and preceding speech.' }] };
+      }
+      r.proposal.scenes[i] = { ...scene, cue: { ...cue, ticks: override.ticks, frame: override.ticks / TICKS_PER_FRAME } };
+    }
     // A shortened lead can leave an anchored drawing inside the wipe and lift.
     // Refuse before changing the session or writing any part of the project.
     const words = project.narration?.words ?? [];
@@ -595,7 +617,7 @@ export async function applyTimeToNarration(session, input) {
       };
     });
     if (!fitted.ok) {
-      return { ok: false, errors: fitted.errors, stoppedAt: { step: 'fit', scene: cue.scene } };
+      return { ok: false, errors: fitted.errors, stoppedAt: { step: 'fit', scene: cue.scene }, proposal: proposal.value };
     }
   }
 

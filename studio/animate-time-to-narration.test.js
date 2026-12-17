@@ -652,3 +652,34 @@ test('missing openings are named for the user and refused paths select the corre
   assert.equal(refusedTimingSceneId({ stoppedAt: { scene: 'scn_close' } }, scenes), 'scn_close');
   assert.equal(refusedTimingSceneId({ errors: [{ path: '/scenes/9/phrase' }] }, scenes), null);
 });
+
+test('a near-miss offer names the change and sends its identifier only after a click', async () => {
+  const doc = timeDocument();
+  const id = 'b'.repeat(64);
+  const nearMissProposal = { kind: 'scene-start', sceneId: 'scn_first', layerId: 'lyr_a',
+    nextSceneId: 'scn_next', beforeTicks: 1200, afterTicks: 1220, neededTicks: 500, availableTicks: 499 };
+  const accepted = [];
+  renderAnimateTimeToNarrationResult(doc, doc.resultRoot, {
+    project: { scenes: [{ id: 'scn_next', name: 'Next scene' }] },
+    refusal: { message: 'First scene: First drawing needs 0.833 s and 0.832 s is available.',
+      nearMissProposal, nearMissId: id },
+  }, undefined, (value) => accepted.push(value));
+  const elements = walk(doc.resultRoot);
+  assert.match(elements.map((element) => element.textContent).join(' '), /0.833 s.*0.832 s/);
+  assert.match(elements.map((element) => element.textContent).join(' '), /Next scene would start one frame later/);
+  assert.deepEqual(accepted, []);
+  const button = elements.find((element) => element.textContent === 'Start Next scene one frame later and match');
+  assert.ok(button);
+  button.click();
+  assert.deepEqual(accepted, [id]);
+  const result = await postAnimateTimeToNarration(async (_path, init) => {
+    assert.equal(JSON.parse(String(init?.body)).nearMissId, id);
+    return ndjsonResponse([JSON.stringify({ type: 'error', errors: [{ code: 'anchor.too-short', message: 'Short' }],
+      nearMissProposal, nearMissId: id })]);
+  }, 'lesson', [{ sceneId: 'scn_first', phrase: 'First scene starts' }], undefined, undefined, undefined, id);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.deepEqual(result.nearMissProposal, nearMissProposal);
+    assert.equal(result.nearMissId, id);
+  }
+});
