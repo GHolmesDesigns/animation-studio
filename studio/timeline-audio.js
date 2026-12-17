@@ -3,7 +3,7 @@
 import { formatMoment, TICKS_PER_SECOND } from './time.js';
 import { isSpokenNarrationWord } from './object-timing.js';
 
-/** @typedef {{ index: number, text: string, startTicks: number }} Word */
+/** @typedef {{ index: number, text: string, startTicks: number, endTicks?: number }} Word */
 /** @typedef {{ text: string, ticks: number, index: number | null, x: number, width: number }} WordLabel */
 /** @typedef {{ durationTicks: number, peaks: number[] }} Waveform */
 /** @typedef {'voice' | 'music'} AudioTrack */
@@ -35,6 +35,16 @@ export function layoutVoiceWords(words, scenes, mode, scale, width, measure) {
     right = x + labelWidth;
   }
   return result;
+}
+
+/** Find saved scene starts strictly inside spoken words without changing the project.
+ * @param {Word[]} words @param {Array<{ id: string, name: string, cueTicks: number }>} scenes */
+export function sceneWordOverlaps(words, scenes) {
+  return scenes.flatMap((scene) => {
+    const word = words.find((entry) => isSpokenNarrationWord(entry.text)
+      && typeof entry.endTicks === 'number' && entry.startTicks < scene.cueTicks && scene.cueTicks < entry.endTicks);
+    return word ? [{ sceneId: scene.id, sceneName: scene.name, ticks: scene.cueTicks, word: word.text }] : [];
+  });
 }
 
 /** Draw at most one peak per pixel. @param {number[]} peaks @param {number} durationTicks
@@ -224,6 +234,18 @@ export function renderAudioTrack(doc, track, kind, options) {
           });
           visual.append(button);
         }
+      }
+      for (const overlap of sceneWordOverlaps(words, view.scenes)) {
+        const x = overlap.ticks / TICKS_PER_SECOND * scale;
+        if (x < 0 || x >= width) continue;
+        const mark = doc.createElement('span');
+        mark.className = 'timeline-voice-scene-overlap';
+        mark.style.left = x + 'px';
+        const label = overlap.sceneName + ' starts inside “' + overlap.word + '” at ' + formatMoment(overlap.ticks) + '.';
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', label);
+        mark.title = label;
+        visual.append(mark);
       }
       if (ref.durationTicks > view.durationTicks) {
         const end = doc.createElement('span');
