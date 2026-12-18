@@ -160,3 +160,24 @@ test('hand loading uses the same captured bytes that identify the hand', () => {
     assert.equal(loads, 1);
   } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
+
+test('a request uses one captured hand for foreground pixels and cache identity', () => {
+  const f = setup();
+  let resolves = 0;
+  const cache = makeCache({ resolve(size) { resolves++; return f.store.resolve(size); } });
+  try {
+    const fresh = encodeStudioPreviewFrame(f.project, 1, 'png', { hand: f.store });
+    const context = cache.captureHand(f.project);
+    assert.equal(Object.isFrozen(context), true);
+    const result = cache.renderAndStore('cut', f.project, 1, (project, frame, hand) => {
+      f.change('arm');
+      return encodeStudioPreviewFrame(project, frame, 'png', { hand: { resolve: () => hand } });
+    }, context);
+    assert.equal(resolves, 1, 'the request resolves only once');
+    assert.deepEqual(result.body, fresh.body, 'foreground pixels use the captured hand');
+    f.restore('arm');
+    assert.deepEqual(cache.read('cut', f.project, 1), fresh.body, 'restored source agrees with the stored pixels');
+    f.change('arm');
+    assert.equal(cache.read('cut', f.project, 1), null, 'the next request detects the replacement');
+  } finally { cache.close(); rmSync(f.root, { recursive: true, force: true }); }
+});

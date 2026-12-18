@@ -97,7 +97,7 @@ import {
 } from './workspace-home.js';
 import { applyFrameAspect } from './frame-size.js';
 import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
-import { hidePreviewPicture, previewClockMaximum, updatePreviewPictureStatus } from './preview-picture.js';
+import { hidePreviewPicture, previewClockMaximum, previewPreparationProgress, updatePreviewPictureStatus } from './preview-picture.js';
 import { formatExportProgress, formatLength, formatMoment, formatPlayhead, formatPreviewPreparation, TICKS_PER_FRAME } from './time.js';
 import {
   renderExportQueueResult,
@@ -612,10 +612,9 @@ const frameQueue = new PreviewFrameQueue({
     const scene = previewSceneId === null ? '' : '&scene=' + encodeURIComponent(previewSceneId);
     const url = `/api/projects/${encodeURIComponent(currentProjectId)}/preview?frame=${frame}&format=png${priority}${scene}`;
     const response = await projectFetch(url, { signal, headers: { Accept: 'image/png' } });
-    const ready = Number(response.headers.get('X-Preview-Ready'));
-    const total = Number(response.headers.get('X-Preview-Total'));
+    const progress = previewPreparationProgress(response.headers);
     if (forceVideo && response.status === 200) forceVideoFrame = false;
-    if (previewSceneId === null) updatePreviewPreparationStatus(ready, total);
+    if (previewSceneId === null && progress) updatePreviewPreparationStatus(progress.ready, progress.total);
     if (response.status === 204) return null;
     if (!response.ok) throw new Error('Preview unavailable.');
     return response.blob();

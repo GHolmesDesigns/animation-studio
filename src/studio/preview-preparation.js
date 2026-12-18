@@ -48,6 +48,7 @@ function readLayerSources(entry, retain, hashes = undefined) {
 }
 
 /** @typedef {{ path: string, bytes: number, sceneId: string, signature: string, used: number }} CacheEntry */
+/** @typedef {{ hand: import('./hand.js').HandResolution | undefined, salt: string }} PreviewHandContext */
 
 export class PreviewPreparationCache {
   #directory;
@@ -87,12 +88,12 @@ export class PreviewPreparationCache {
   /** @type {(project: import('../project/io.js').Project) => string} */
   identitySalt;
 
-  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} startFrame */
-  prepare(projectId, project, startFrame = 0) {
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} startFrame @param {PreviewHandContext} [context] */
+  prepare(projectId, project, startFrame = 0, context = undefined) {
     if (this.#closed) return;
     const wasPaused = this.#paused;
     this.#paused = false;
-    const scan = this.#scan(project);
+    const scan = this.#scan(project, context);
     const jobKey = `${projectId}:${createHash('sha256').update(JSON.stringify([project.size, project.scenes, scan.assets, scan.salt])).digest('hex')}`;
     const total = ticksToFrame(videoDurationTicks(project));
     this.#status = { ready: this.#countReady(projectId, project, total, scan), total };
@@ -130,10 +131,10 @@ export class PreviewPreparationCache {
     if (this.#jobKey.startsWith(`${projectId}:`)) this.pause();
   }
 
-  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame */
-  read(projectId, project, frame) {
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame @param {PreviewHandContext} [context] */
+  read(projectId, project, frame, context = undefined) {
     const key = this.#key(projectId, frame);
-    const expected = this.#identity(project, frame);
+    const expected = this.#identity(project, frame, context);
     const entry = this.#entries.get(key);
     if (!entry || !expected || entry.sceneId !== expected.sceneId || entry.signature !== expected.signature) {
       if (entry) this.#remove(key, entry);
@@ -143,21 +144,22 @@ export class PreviewPreparationCache {
     return readFileSync(entry.path);
   }
 
-  /** @param {string} projectId @param {import('../project/io.js').Project} project */
-  status(projectId, project) {
+  /** @param {string} projectId @param {import('../project/io.js').Project} project @param {PreviewHandContext} [context] */
+  status(projectId, project, context = undefined) {
     const total = ticksToFrame(videoDurationTicks(project));
-    return { ...this.#status, ready: this.#countReady(projectId, project, total), total };
+    return { ...this.#status, ready: this.#countReady(projectId, project, total, this.#scan(project, context)), total };
   }
 
   /** Render a foreground picture from the same captured inputs used for its cache identity.
    * @param {string} projectId @param {import('../project/io.js').Project} project @param {number} frame
-   * @param {(project: import('../project/io.js').Project, frame: number, hand?: import('./hand.js').HandResolution) => ReturnType<typeof encodeStudioPreviewFrame>} render */
-  renderAndStore(projectId, project, frame, render) {
-    const identity = this.#identity(project, frame);
-    const snapshot = identity ? this.#snapshot(project, frame, identity) : null;
-    const encoded = render(snapshot?.project ?? project, frame, snapshot?.hand);
+   * @param {(project: import('../project/io.js').Project, frame: number, hand?: import('./hand.js').HandResolution) => ReturnType<typeof encodeStudioPreviewFrame>} render @param {PreviewHandContext} [context] */
+  renderAndStore(projectId, project, frame, render, context = undefined) {
+    const captured = context ?? this.captureHand(project);
+    const identity = this.#identity(project, frame, captured);
+    const snapshot = identity ? this.#snapshot(project, frame, identity, captured) : null;
+    const encoded = render(snapshot?.project ?? project, frame, snapshot?.hand ?? captured.hand);
     if (snapshot && identity && encoded.ok) {
-      const current = this.#identity(project, frame);
+      const current = this.#identity(project, frame, context);
       if (current && current.sceneId === identity.sceneId && current.signature === identity.signature) {
         this.#store(this.#key(projectId, frame), identity, encoded.body);
       }
@@ -222,21 +224,22 @@ export class PreviewPreparationCache {
     }
   }
 
-  /** Capture the resolved pen once for both the cache identity and the render.
+  /** Capture one request's resolved pen and identity for cache access and rendering.
+   * Background renders capture and recheck their own inputs.
    * @param {import('../project/io.js').Project} project */
-  #context(project) {
+  captureHand(project) {
     const hand = this.#handStore?.resolve(project.size);
-    return { hand, salt: JSON.stringify([this.identitySalt(project), handContentIdentity(hand)]) };
+    return Object.freeze({ hand, salt: JSON.stringify([this.identitySalt(project), handContentIdentity(hand)]) });
   }
 
   /** Hash each distinct source once per scan. Cache reads and newly rendered
    * pictures still verify current bytes independently.
    * @param {import('../project/io.js').Project} project */
-  #scan(project) {
+  #scan(project, context = this.captureHand(project)) {
     /** @type {Map<string, string>} */
     const hashes = new Map();
     const assets = project.scenes.map((scene) => this.#assetHash(scene, hashes));
-    const salt = this.#context(project).salt;
+    const salt = context.salt;
     const signatures = project.scenes.map((scene, index) => ({
       base: this.#signature(project, scene, null, salt, { assets: assets[index], outgoingAssets: null }),
       wipe: index > 0 ? this.#signature(project, scene, project.scenes[index - 1], salt,
@@ -258,19 +261,19 @@ export class PreviewPreparationCache {
   #key(projectId, frame) { return `${createHash('sha256').update(projectId).digest('hex')}-${frame}`; }
 
   /** @param {import('../project/io.js').Project} project @param {number} frame */
-  #identity(project, frame) {
+  #identity(project, frame, context = this.captureHand(project)) {
     const resolved = resolveSceneFrame(project.scenes, frame);
     if (!resolved) return null;
     const scene = resolved.scene;
     const outgoing = resolved.held ? null : incomingWipeSource(project.scenes, project.scenes.indexOf(scene), resolved.localFrame);
-    const signature = this.#signature(project, scene, outgoing, this.#context(project).salt);
+    const signature = this.#signature(project, scene, outgoing, context.salt);
     return signature === null ? null : { sceneId: scene.scene.id, signature };
   }
 
   /** Capture only the scenes the shared renderer can read for this frame.
    * @param {import('../project/io.js').Project} project @param {number} frame
    * @param {{ sceneId: string, signature: string }} expected */
-  #snapshot(project, frame, expected) {
+  #snapshot(project, frame, expected, context = this.captureHand(project)) {
     const resolved = resolveSceneFrame(project.scenes, frame);
     if (!resolved) return null;
     const scene = resolved.scene;
@@ -278,7 +281,6 @@ export class PreviewPreparationCache {
     try {
       const current = readLayerSources(scene, true);
       const previous = outgoing ? readLayerSources(outgoing, true) : null;
-      const context = this.#context(project);
       const signature = this.#signature(project, scene, outgoing, context.salt, {
         assets: current.hash, outgoingAssets: previous?.hash ?? null,
       });
