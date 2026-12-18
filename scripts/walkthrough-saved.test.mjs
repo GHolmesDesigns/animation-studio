@@ -97,3 +97,19 @@ test('rejects invalid timestamps and corrupt history without writing', () => {
     assert.deepEqual(hashes(directory), before);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('a whole-second boundary includes saves in that second and fractional boundaries are rejected', () => {
+  const { root, directory, save } = fixture();
+  try {
+    const base = 1_700_000_000 * 600;
+    save('Set opening word', base, doc => { doc.scenes[1].phrase = 'Violet marks the'; });
+    const before = hashes(directory);
+    const whole = spawnSync(process.execPath, [cli, directory, '--since', '2023-11-14T22:13:20Z'], { encoding: 'utf8' });
+    assert.equal(whole.status, 0, whole.stderr);
+    assert.match(whole.stdout, /Saved .*Set opening word/);
+    const fractional = spawnSync(process.execPath, [cli, directory, '--since', '2023-11-14T22:13:20.700Z'], { encoding: 'utf8' });
+    assert.notEqual(fractional.status, 0);
+    assert.match(fractional.stderr, /whole.second/);
+    assert.deepEqual(hashes(directory), before);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

@@ -12,7 +12,10 @@ Baseline commit b71a4aaa69e67ea1826e08ba572e5813eca1d18a.
 
 After each task, record the owner's account and run
 `npm run walkthrough:saved -- <project folder> --since <ISO timestamp>`.
-Use a timestamp with a time zone from immediately before the task. Save the
+Capture a whole-second timestamp with a time zone immediately before the task. In PowerShell, use
+`(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")`. History records
+whole seconds, so consecutive tasks in the same second may repeat a saved
+step. Save the
 output privately and record the observed change in the final column. The
 command reads the project and retained history without writing either. For
 tasks 1 and 4, record the owner's account because they save nothing.

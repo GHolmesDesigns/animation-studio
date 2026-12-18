@@ -83,6 +83,9 @@ function stamp(ticks) {
 // The redo stack retains original save times, but no Undo event times.
 // New saves clear that stack, so only retained history can be reported.
 export function walkthroughSaved(directory, since = null) {
+  if (since !== null && (!Number.isSafeInteger(since) || since % 1000 !== 0)) {
+    throw Error('--since requires an ISO timestamp with a time zone and whole-second precision.');
+  }
   const current = readDocument(join(directory, 'project.json'));
   const log = readLog(directory);
   const saves = [];
@@ -115,8 +118,10 @@ function main(args) {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--since') {
       const value = args[++i];
-      if (since !== null || !value || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)
-        || !Number.isFinite(Date.parse(value))) throw Error('--since requires an ISO timestamp with a time zone.');
+      if (since !== null || !value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+        || !Number.isFinite(Date.parse(value))) {
+        throw Error('--since requires an ISO timestamp with a time zone and whole-second precision, e.g. 2023-11-14T22:13:20Z.');
+      }
       since = Date.parse(value);
     } else if (!directory && !args[i].startsWith('--')) directory = args[i];
     else throw Error('Usage: walkthrough:saved -- <project folder> [--since <ISO timestamp>]');
