@@ -83,7 +83,19 @@ export function createTimingReceipt(doc, onUndo) {
     receipt = container;
     if (announcement) announcement.textContent = message + ' Undo available.';
   }
-  return { clear, show };
+  /** @param {Element | null} target @param {string} message */
+  function showNotice(target, message) {
+    clear();
+    if (!target || !message) return;
+    const container = doc.createElement('div');
+    container.className = 'history-receipt';
+    container.textContent = message;
+    if (target.classList.contains('selected-item-field')) target.insertBefore(container, target.children[1] ?? null);
+    else target.after(container);
+    receipt = container;
+    if (announcement) announcement.textContent = message;
+  }
+  return { clear, show, showNotice };
 }
 
 /** Compare the saved timing values changed by Match, including layer-only changes.

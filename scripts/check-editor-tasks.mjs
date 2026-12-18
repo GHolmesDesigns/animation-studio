@@ -347,14 +347,53 @@ try {
       const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(process.env.EDITOR_TASK_ARTIFACT_DIR, 'c202-saved-timing.png'), Buffer.from(shot.data, 'base64'));
     }
+    const projectFile = join(copy, 'project.json');
+    const drawnBytes = readFileSync(projectFile);
+    const historyView = await (await fetch(base + '/api/projects/check/history')).json();
+    const step = historyView.undoLabel;
+    assert.ok(step, 'The drawing save must have a named history step');
+    async function checkNotice(message) {
+      await until(() => evaluate("((document.querySelector('.history-receipt')?.textContent || (!document.querySelector('#history-status')?.hidden && document.querySelector('#history-status')?.textContent)) === " + JSON.stringify(message) + ")"
+        + " && document.querySelector('#timing-announcement')?.textContent === " + JSON.stringify(message)), message);
+      const besideField = await evaluate("!!document.querySelector('.history-receipt')");
+      await control(besideField ? '.history-receipt' : '#history-status', 'read');
+    }
+    async function checkBytes(bytes, description) {
+      await until(() => { try { return readFileSync(projectFile).equals(bytes); } catch { return false; } }, description);
+      assert.deepEqual(readFileSync(projectFile), bytes, description);
+    }
     await click('.timing-receipt-undo');
-    const project = await readWhen((p) => JSON.stringify(p) === JSON.stringify(beforeDrawing), 'restored project');
+    await checkBytes(beforeDrawingBytes, 'Message Undo restores exact project bytes');
+    await checkNotice('Undone: ' + step);
+    await until(() => evaluate("!document.querySelector('.timing-receipt')"), 'saved receipt cleared after Undo');
+    await click('#history-redo');
+    await checkBytes(drawnBytes, 'Redo restores exact drawing bytes');
+    await checkNotice('Redone: ' + step);
+    await click('#history-undo');
+    await checkBytes(beforeDrawingBytes, 'Top bar Undo restores exact project bytes');
+    await checkNotice('Undone: ' + step);
+    await click('#history-redo');
+    await checkBytes(drawnBytes, 'Second Redo restores exact drawing bytes');
+    await checkNotice('Redone: ' + step);
+    await key('z', 'KeyZ', 90, 2);
+    await checkBytes(beforeDrawingBytes, 'Keyboard Undo restores exact project bytes');
+    await checkNotice('Undone: ' + step);
+    const cueField = '#selected-layer-cue-scn_001-lyr_first';
+    const fieldValue = await evaluate('document.querySelector(' + JSON.stringify(cueField) + ').value');
+    assert.match(await evaluate('document.querySelector(' + JSON.stringify(cueField) + ').title'), /edits this field/);
+    await click(cueField, true);
+    await key('End', 'End', 35);
+    await key('1', 'Digit1', 49, 0, '1');
+    await key('z', 'KeyZ', 90, 2);
+    await until(() => evaluate('document.querySelector(' + JSON.stringify(cueField) + ').value === ' + JSON.stringify(fieldValue)), 'native field Undo');
+    await key('Escape', 'Escape', 27);
+    await checkBytes(beforeDrawingBytes, 'Field Undo leaves the saved project unchanged');
+    const project = disk();
     assert.deepEqual(project, beforeDrawing);
-    assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeDrawingBytes, 'Undo must restore exact project bytes');
-    await until(() => evaluate("!document.querySelector('.timing-receipt')"), 'receipt cleared after Undo');
     assert.deepEqual(await evaluate("['#history-undo','#history-redo'].map(s => document.querySelector(s).getBoundingClientRect().width)"), historyWidths, 'History buttons must retain their width after Undo');
-    return { receipt: receipt.text, historyWidths, byteIdentical: true, restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks,
-      projectRestored: true };
+    return { receipt: receipt.text, historyWidths, byteIdentical: true, namedStep: step,
+      triggers: ['message Undo', 'top bar Undo', 'Ctrl+Z', 'Redo'],
+      restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks, projectRestored: true };
   });
 
   await run(7, 'Make the end pause 1 s longer', async () => {

@@ -237,6 +237,8 @@ const composeTraceWipeByScene = new Map();
 /** @type {ReturnType<typeof bindHistoryControls> | null} */
 let historyControls = null;
 
+let historyNoticeTargetId = '';
+
 const timingReceipt = createTimingReceipt(document, async (isCurrent) => {
   if (!historyControls) return;
   await historyControls.noteEdit();
@@ -3248,6 +3250,7 @@ if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 historyControls = bindHistoryControls(document, window, {
   fetchImpl: projectFetch,
   async beforeStep() {
+    historyNoticeTargetId = document.activeElement?.closest('.selected-item-field')?.id ?? '';
     timingReceipt.clear();
     historyStepPending = true;
     selectedItemRoot?.setAttribute('aria-busy', 'true');
@@ -3263,6 +3266,14 @@ historyControls = bindHistoryControls(document, window, {
   onApplied(result) {
     if (!result.project) return undefined;
     return applyHistoryProject(result.project);
+  },
+  showApplied(message) {
+    const animate = document.getElementById('mode-panel-animate');
+    if (!animate || animate.hidden) return false;
+    const target = historyNoticeTargetId && document.getElementById(historyNoticeTargetId);
+    if (!target || target.closest('[hidden]')) return false;
+    timingReceipt.showNotice(target, message);
+    return true;
   },
   onReload() {
     if (currentProjectId !== null) void loadProject(currentProjectId);

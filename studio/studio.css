@@ -2281,7 +2281,8 @@ textarea:focus-visible {
   white-space: nowrap;
   border: 0;
 }
-.timing-receipt {
+.timing-receipt,
+.history-receipt {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
