@@ -16,6 +16,7 @@
     "desktop:remove": "node scripts/desktop.js remove",
     "check:version-bump": "node scripts/release.mjs check",
     "version:next": "node scripts/release.mjs next",
-    "finalize:card": "node scripts/release.mjs finalize"
+    "finalize:card": "node scripts/release.mjs finalize",
+    "walkthrough:saved": "node scripts/walkthrough-saved.mjs"
   }
 }

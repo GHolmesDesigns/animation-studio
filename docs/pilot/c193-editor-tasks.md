@@ -8,6 +8,30 @@ The baseline below uses the editor from the indicated main commit. Only the chec
 
 Baseline commit b71a4aaa69e67ea1826e08ba572e5813eca1d18a.
 
+## Saved-project check for each walkthrough task
+
+After each task, record the owner's account and run
+`npm run walkthrough:saved -- <project folder> --since <ISO timestamp>`.
+Use a timestamp with a time zone from immediately before the task. Save the
+output privately and record the observed change in the final column. The
+command reads the project and retained history without writing either. For
+tasks 1 and 4, record the owner's account because they save nothing.
+
+| Task | Owner result | Believed vs saved |
+| --- | --- | --- |
+| 1. Say how long the video is | | |
+| 2. Choose each scene's start | | |
+| 3. Match to narration | | |
+| 4. Play from scene 4 | | |
+| 5. Make one drawing start 0.5 s later | | |
+| 6. Undo the drawing change | | |
+| 7. Make the end pause 1 s longer | | |
+
+The history stores each original save time. Undo time is unavailable, so
+retained Undo entries show the original save time and the reversed values.
+They can appear outside the requested period. Later edits can clear the
+undone entries, and history is limited to the most recent 100 steps.
+
 ## Baseline report
 
 Browser: Chrome/159.0.8154.59, headless, 1440 × 900. Synthetic eight-scene project, 48 s. Audio: local synthetic speech.
