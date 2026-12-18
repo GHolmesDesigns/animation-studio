@@ -48,5 +48,3 @@ files across all three originals after the run. The 81-file source used for
 the test matched its recorded manifest before the run. The proposed follow-up
 is to show the pending state beside a typed timing value. No product changes
 were made in this reproduction.
-
-
