@@ -378,6 +378,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
   if (!saved.ok) {
     return {
       ok: /** @type {const} */ (false),
+      uncertain: true,
       errors: saved.errors.map((error) => studioError(error.code, error.path ?? '/', error.message)),
     };
   }
@@ -386,6 +387,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
   if (next === null) {
     return {
       ok: /** @type {const} */ (false),
+      uncertain: true,
       errors: [studioError('project.not-found', '/project', 'Project not found.')],
     };
   }
@@ -430,7 +432,8 @@ export async function postStudioTimeToNarration(req, res, ctx) {
       ));
       if (notFound) {
         // Headers already sent as NDJSON; surface as an error event.
-        writeEvent({ type: 'error', ok: false, errors: result.errors });
+        writeEvent({ type: 'error', ok: false, errors: result.errors,
+          ...('uncertain' in result ? { uncertain: result.uncertain } : {}) });
         res.end();
         return;
       }
@@ -438,6 +441,7 @@ export async function postStudioTimeToNarration(req, res, ctx) {
         type: 'error',
         ok: false,
         errors: result.errors,
+        ...('uncertain' in result ? { uncertain: result.uncertain } : {}),
         ...('stoppedAt' in result ? { stoppedAt: result.stoppedAt } : {}),
         ...('cutProposal' in result ? { cutProposal: result.cutProposal } : {}),
         ...('cutProposalId' in result ? { cutProposalId: result.cutProposalId } : {}),

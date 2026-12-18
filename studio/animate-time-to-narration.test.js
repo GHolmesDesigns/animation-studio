@@ -611,7 +611,7 @@ test('status helper clears and shows timing messages', () => {
   const status = { textContent: 'x', hidden: false };
   setAnimateTimeToNarrationStatus(status, '');
   assert.equal(status.textContent, '');
-  assert.equal(status.hidden, true);
+  assert.equal(status.hidden, false, 'The live region stays mounted when empty');
   setAnimateTimeToNarrationStatus(status, 'Timed the project to its narration.');
   assert.equal(status.textContent, 'Timed the project to its narration.');
   assert.equal(status.hidden, false);
@@ -720,7 +720,7 @@ test('a refused match and a cut offer identify that nothing was saved beside the
   ]) {
     const doc = timeDocument();
     renderAnimateTimeToNarrationResult(doc, doc.resultRoot, { project: { scenes: [{ id: 'scn_next', name: 'Next' }] }, refusal });
-    setAnimateTimeToNarrationStatus(status, timeToNarrationRefusalStatus());
+    setAnimateTimeToNarrationStatus(status, timeToNarrationRefusalStatus({ ...refusal, code: refusal.cutProposal ? 'cue.drawing-no-gap' : 'phrase.not-found' }));
     assert.match(status.textContent, /Timing refused.*Nothing has been saved/);
     assert.ok(walk(doc.resultRoot).some(el => el.textContent === 'Timing refused'));
     assert.ok(walk(doc.resultRoot).some(el => el.textContent.includes(refusal.cutProposal ? 'incoming wipe' : 'opening word')));
@@ -733,4 +733,37 @@ test('match progress and status are adjacent to the action and announced', () =>
   assert.match(line, /animate-time-to-narration-controls/);
   assert.match(line, /animate-time-to-narration-progress[^>]*aria-live="polite"/);
   assert.match(line, /animate-time-to-narration-status[^>]*aria-live="polite"/);
+});
+
+test('each refused match explains its reason and next action beside Match', () => {
+  const cases = [
+    [{ code: 'cue.drawing-no-gap', cutProposal: [{ sceneId: 'next' }], cutProposalId: 'a'.repeat(64) }, /wipe.*pen lift.*cannot fit/i, /select.*cuts.*use cuts and match/i],
+    [{ code: 'cue.drawing-no-gap', nearMissProposal: { kind: 'scene-start' }, nearMissId: 'b'.repeat(64) }, /one frame/i, /review.*delay/i],
+    [{ code: 'phrase.not-found', message: 'Opening phrase not found.' }, /phrase.*not found/i, /choose.*phrase.*match again/i],
+    [{ code: 'phrase.out-of-order', message: 'Phrase out of order.' }, /out of order/i, /narration order.*match again/i],
+    [{ code: 'transition.not-available', message: 'The cut proposal changed.' }, /cut proposal changed/i, /match again/i],
+  ];
+  for (const [refusal, reason, next] of cases) {
+    const text = timeToNarrationRefusalStatus(refusal);
+    assert.match(text, reason);
+    assert.match(text, next);
+    assert.match(text, /Nothing has been saved/);
+  }
+});
+
+test('save failures and missing streams never claim that nothing was saved', async () => {
+  for (const code of ['time.failed', 'history.unreadable', 'project.unwritable']) {
+    const result = await postAnimateTimeToNarration(async () => ndjsonResponse([
+      JSON.stringify({ type: 'error', errors: [{ code, message: 'Write failed' }] }),
+    ]), 'lesson', []);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.uncertain, true, code);
+      assert.match(timeToNarrationRefusalStatus(result), /reload.*check.*saved/i);
+      assert.doesNotMatch(timeToNarrationRefusalStatus(result), /Nothing has been saved/);
+    }
+  }
+  const missing = await postAnimateTimeToNarration(async () => new Response(null, { status: 200 }), 'lesson', []);
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.uncertain, true);
 });

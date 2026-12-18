@@ -997,7 +997,6 @@ function setNarrationProgress(text) {
 function setTimeToNarrationProgress(text) {
   if (!animateTimeToNarrationProgress) return;
   animateTimeToNarrationProgress.textContent = text;
-  animateTimeToNarrationProgress.hidden = text === '';
 }
 
 /**
@@ -1304,8 +1303,12 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
       if (generation !== timingGeneration || currentProjectId !== projectId) return;
       if (!result.ok) {
         setTimeToNarrationProgress('');
-        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, result.uncertain
-          ? 'Could not confirm the match result. Reload the project to check what was saved.' : timeToNarrationRefusalStatus());
+        const refusedScene = beforeSummary?.scenes?.find((scene) => scene.id === result.sceneId)?.name;
+        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, timeToNarrationRefusalStatus(result, refusedScene));
+        if (result.uncertain) {
+          if (animateTimeToNarrationResult) renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
+          return;
+        }
         if (animateTimeToNarrationResult) {
           renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
             project: beforeSummary,

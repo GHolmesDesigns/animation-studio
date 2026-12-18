@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+  cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -650,5 +650,29 @@ test('schema 7 archives open at the current version with every tie set by the ru
     }
   } finally {
     cleanup(dir);
+  }
+});
+
+test('a history failure after the match write reports an uncertain save', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-time-history-failure-'));
+  try {
+    const projectDir = saveTimedProject(projectsDir, 'history-failure');
+    const projectFile = join(projectDir, PROJECT_FILE);
+    const before = readFileSync(projectFile);
+    mkdirSync(join(projectDir, 'history'));
+    writeFileSync(join(projectDir, 'history', 'log.json'), '{invalid');
+    await withStudio(projectsDir, async (port) => {
+      const { events } = await fetchNdjson(port, '/api/projects/history-failure/time-to-narration', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ scenes: Object.entries(PHRASES).map(([sceneId, phrase]) => ({ sceneId, phrase })) }),
+      });
+      const failure = events.at(-1);
+      assert.equal(failure?.type, 'error');
+      assert.equal(failure?.errors?.[0]?.code, 'history.unreadable');
+      assert.equal(failure?.uncertain, true, 'A failed history write cannot promise the project stayed unchanged');
+      assert.notDeepEqual(readFileSync(projectFile), before, 'The project may have been saved before history failed');
+    });
+  } finally {
+    cleanup(projectsDir);
   }
 });
