@@ -46,6 +46,7 @@ function documentFixture() {
       },
       fire(type, event = {}) { for (const fn of listeners[type] ?? []) fn({ preventDefault() {}, ...event }); },
     };
+    if (tag === 'select') Object.defineProperty(node, 'options', { get: () => node.children });
     return node;
   }
   const root = createElement('div');
@@ -59,6 +60,23 @@ function documentFixture() {
   return { doc, root };
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a moved picked word is shown as None, was the picked word', () => {
+  const { panel, view, field } = mount();
+  const cue = view.scenes[0].objectCues[0];
+  view.narration.words[1].startTicks = view.scenes[0].cueTicks;
+  cue.anchor = { wordIndex: 1 };
+  cue.anchorPicked = true;
+  cue.anchorMoved = true;
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  assert.equal(field('layer-anchor:scn_1:lyr_a').value, 'was:1');
+  cue.cueTicks = 0;
+  delete cue.anchorMoved;
+  panel.refresh(view);
+  assert.equal(field('layer-anchor:scn_1:lyr_a').value, '1', 'the live field follows the restored start');
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  assert.equal(field('layer-anchor:scn_1:lyr_a').value, '1');
+});
 function mount(onSave = async (edit) => ({ ok: true, value: edit.raw })) {
   const { doc, root } = documentFixture();
   const selections = [];

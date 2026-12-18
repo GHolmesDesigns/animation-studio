@@ -1,5 +1,6 @@
 // @ts-check
 import { displayedObjectDurationTicks, narrationWordRows } from './object-timing.js';
+import { layerWordState } from './layer-word.js';
 import { formatLength, formatMoment, parseTime } from './time.js';
 
 export const MAX_SCENE_PHRASE_LENGTH = 200;
@@ -41,7 +42,19 @@ export function panelFieldValue(view, edit) {
     const duration = displayedObjectDurationTicks(cue);
     return typeof duration === 'number' ? formatLength(duration) : '';
   }
+  const { word, moved } = layerWordState(view, scene, cue);
+  if (moved && word) return 'was:' + word.index;
   return Number.isInteger(cue?.anchor?.wordIndex) ? String(cue.anchor.wordIndex) : '';
+}
+
+/** @param {import('./scene-timing.js').SceneTimingView} view
+ * @param {import('./scene-timing.js').SceneTimingRow} scene @param {string} layerId */
+function layerWordOptions(view, scene, layerId) {
+  const cue = scene.objectCues.find((row) => row.layerId === layerId);
+  const { word, moved } = layerWordState(view, scene, cue);
+  return [{ value: '', label: 'None' },
+    ...(word && moved ? [{ value: 'was:' + word.index, label: 'None, was “' + word.text + '”' }] : []),
+    ...(word ? [{ value: String(word.index), label: word.text + ' · ' + formatMoment(word.startTicks) }] : [])];
 }
 
 /**
@@ -310,9 +323,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
             ? (nonPen ? 'Shortest reveal time: ' : 'Shortest drawing time: ') + formatLength(cue.minimumDrawDurationTicks) + '.' : undefined,
       });
       const words = narrationWordRows(view);
-      const linked = words.find((word) => word.index === cue?.anchor?.wordIndex);
       field(fields, 'Starts on word', edit('layer-anchor'), {
-        options: [{ value: '', label: 'None' }, ...(linked ? [{ value: String(linked.index), label: linked.text + ' · ' + formatMoment(linked.startTicks) }] : [])],
+        options: layerWordOptions(view, scene, layer.id),
         hint: words.length ? 'Choose a word in the narration transcript below.' : 'This project has no narration words.',
       });
     } else {
@@ -377,6 +389,18 @@ export function createSelectedItemPanel(doc, root, handlers) {
     }
     const scene = view.scenes.find((row) => row.id === selected.sceneId);
     if (!scene) return;
+    const anchor = doc.getElementById('selected-layer-anchor-' + scene.id + '-' + selected.layerId);
+    if (selected.layerId && anchor && 'options' in anchor) {
+      const select = /** @type {HTMLSelectElement} */ (anchor);
+      select.replaceChildren(...layerWordOptions(view, scene, selected.layerId).map((item) => {
+        const option = doc.createElement('option');
+        option.value = item.value;
+        option.textContent = item.label;
+        return option;
+      }));
+      const draft = drafts.get(panelFieldKey({ field: 'layer-anchor', sceneId: scene.id, layerId: selected.layerId, raw: '' }));
+      select.value = draft?.value ?? panelFieldValue(view, { field: 'layer-anchor', sceneId: scene.id, layerId: selected.layerId, raw: '' });
+    }
     const facts = root.querySelector('.selected-scene-facts');
     const values = [formatMoment(scene.cueTicks), formatMoment(scene.cueTicks + (scene.durationTicks ?? 0)), formatLength(scene.durationTicks ?? 0)];
     facts?.querySelectorAll('dd').forEach((node, index) => { node.textContent = values[index]; });

@@ -1,6 +1,7 @@
 // @ts-check
 // Timeline controls for viewing and editing project time.
 import { objectRowsForScene } from './object-timing.js';
+import { layerWordState } from './layer-word.js';
 import { formatClock, formatLength, formatMoment, TICKS_PER_FRAME, TICKS_PER_SECOND } from './time.js';
 import { scrubMaxFrame } from './scene-timing.js';
 import { bindTimelineDrag, END_PAUSE_MIN_WIDTH } from './timeline-drag.js';
@@ -13,9 +14,9 @@ const MARK_SPACE = 76;
 const ZOOM_FACTOR = 2;
 
 /** @typedef {{ id: string, name: string, start: number, end: number, length: number, duration: number, overlap: boolean, selected: boolean }} SceneBlock */
-/** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null }} LayerBar */
+/** @typedef {{ id: string, name: string, start: number, end: number, length: number, warning: string | null, wordTicks?: number }} LayerBar */
 /** @typedef {{ duration: number, scenes: SceneBlock[], layers: LayerBar[], selectedSceneId: string | null }} TimelineModel */
-/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectEndPause?: (id: string) => void, onSelectLayer?: (id: string) => void, selectedLayerId?: string | null, audio?: import('./timeline-audio.js').AudioRows, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
+/** @typedef {{ onSeek: (frame: number) => void, onSelectScene: (id: string) => void, onSelectEndPause?: (id: string) => void, onSelectLayer?: (id: string) => void, onRestoreWord?: (sceneId: string, layerId: string, ticks: number) => Promise<{ ok: boolean, message?: string }>, selectedLayerId?: string | null, audio?: import('./timeline-audio.js').AudioRows, onDrag?: (target: import('../src/project/timeline-drag.js').DragTarget, ticks: number) => void }} TimelineHandlers */
 /** @typedef {{ mode: 'whole' | 'scene' | 'custom', scale: number, width: number, selectedLayer: string | null, model: TimelineModel, handlers: TimelineHandlers, view: import('./scene-timing.js').SceneTimingView, doc: Document, frame: number, boundary?: boolean, active: boolean, observer?: ResizeObserver, scroll?: HTMLElement, content?: HTMLElement }} TimelineState */
 /** @type {WeakMap<HTMLElement, TimelineState>} */
 const states = new WeakMap();
@@ -53,10 +54,11 @@ export function buildTimelineModel(view, selectedSceneId) {
       : startTicks + (layer.drawDurationTicks ?? 0);
     const start = selected.cueFrames + startTicks / TICKS_PER_FRAME;
     const length = Math.max(0, (endTicks - startTicks) / TICKS_PER_FRAME);
-    const word = cue?.anchor ? view.narration?.words?.[cue.anchor.wordIndex] : null;
-    const warning = word && Math.round((selected.cueTicks + startTicks) / TICKS_PER_FRAME) !== Math.round(word.startTicks / TICKS_PER_FRAME)
+    const { word, moved, wordTicks } = layerWordState(view, selected, cue);
+    const warning = moved && word
       ? layer.name + ' no longer starts on “' + word.text + '”.' : null;
-    return { id: layer.layerId, name: layer.name, start, end: start + length, length, warning };
+    return { id: layer.layerId, name: layer.name, start, end: start + length, length, warning,
+      ...(moved && wordTicks !== null ? { wordTicks } : {}) };
   }) : [];
   // Pathless raster layers have no cue until edited. They appear at scene start.
   const cueIds = new Set(cueLayers.map((layer) => layer.id));
@@ -451,6 +453,30 @@ function paint(root, state) {
       warning.className = 'timeline-word-warning';
       warning.textContent = layer.warning;
       content.append(warning);
+      if (state.handlers.onRestoreWord && selected && typeof layer.wordTicks === 'number') {
+        const restore = doc.createElement('button');
+        restore.type = 'button';
+        restore.className = 'control timeline-word-restore';
+        restore.textContent = 'Put back on word';
+        restore.setAttribute('aria-label', 'Put ' + layer.name + ' back on its word');
+        const error = doc.createElement('p');
+        error.className = 'timeline-word-warning';
+        error.setAttribute('role', 'alert');
+        const restoreWord = state.handlers.onRestoreWord;
+        const ticks = layer.wordTicks;
+        restore.addEventListener('click', async () => {
+          restore.disabled = true;
+          try {
+            const result = await restoreWord(selected.id, layer.id, ticks);
+            if (!result.ok) error.textContent = result.message ?? 'The layer could not be moved.';
+          } catch {
+            error.textContent = 'The layer could not be moved.';
+          } finally {
+            restore.disabled = false;
+          }
+        });
+        content.append(restore, error);
+      }
     }
   }
   if (state.handlers.audio) {
