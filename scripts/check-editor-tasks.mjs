@@ -292,6 +292,23 @@ try {
     assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Success must be visible beside Match');
     assert.match(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), /updated\./);
     const matchedBytes = readFileSync(join(copy, 'project.json'));
+    const successStatus = await evaluate("document.querySelector('#animate-time-to-narration-status').textContent");
+    await selectScene(7);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), successStatus, 'Selecting a scene preserves the match result');
+    await click('#selected-scene-hold-scn_008-', true);
+    await key('a', 'KeyA', 65, 2);
+    await key('x', 'KeyX', 88, 0, 'x');
+    await key('Enter', 'Enter', 13, 0, '\r');
+    await until(() => evaluate("document.querySelector('#selected-scene-hold-scn_008-')?.getAttribute('aria-invalid') === 'true'"), 'refused pause');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), successStatus, 'A refused edit preserves the match result');
+    assert.deepEqual(readFileSync(join(copy, 'project.json')), matchedBytes, 'A refused edit leaves the matched project unchanged');
+    await key('Escape', 'Escape', 27);
+    const hold = disk().scenes[7].holdTicks;
+    await edit('#selected-scene-hold-scn_008-', ((hold + 600) / 600).toFixed(2));
+    await readWhen((p) => p.scenes[7].holdTicks === hold + 600, 'saved pause after match');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status').textContent === ''"), 'match status cleared by saved edit');
+    await click('#history-undo');
+    await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Undo restored matched project');
     const beforeUndo = matchedBytes;
     await evaluate('window.holdTaskUndo=true');
     await click('#history-undo');
@@ -307,8 +324,9 @@ try {
     await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
     // The matcher starts each later scene 21 frames before its opening word.
     const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
-    return checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
-      before.scenes.map((scene) => scene.holdTicks));
+    return { ...checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
+      before.scenes.map((scene) => scene.holdTicks)), matchStatusPreservedOnSelection: true,
+      matchStatusPreservedOnRefusal: true, matchStatusClearedOnSavedEdit: true, undoRestoredMatchedBytes: true };
   });
 
   await run(4, 'Play from scene 4', async () => {
