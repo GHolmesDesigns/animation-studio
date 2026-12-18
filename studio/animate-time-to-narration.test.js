@@ -25,7 +25,7 @@ import { renderSceneTimingList, sceneTimingView, TICKS_PER_FRAME } from './scene
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 test('a cut proposal shows the timing before an explicit acceptance sends scene IDs', async () => {
-  const cuts = [{ sceneId: 'scn_next', cueTicks: 820, firstDrawTicks: 820, wordStartTicks: 810, previousEndTicks: 805 }];
+  const cuts = [{ sceneId: 'scn_next', cueTicks: 820, firstDrawTicks: 820, wordStartTicks: 810, previousEndTicks: 805, wipeTicks: 300 }];
   const proposalId = 'a'.repeat(64);
   const doc = timeDocument();
   /** @type {string[][]} */
@@ -38,6 +38,7 @@ test('a cut proposal shows the timing before an explicit acceptance sends scene 
   const text = elements.map((element) => element.textContent).join(' ');
   assert.match(text, /Next cuts in at 0:01.37/);
   assert.match(text, /First drawing starts at 0:01.37 for the word at 0:01.35/);
+  assert.match(text, /0.5 s of incoming wipe is removed/);
   assert.deepEqual(accepted, []);
   const button = elements.find((element) => element.textContent === 'Use cuts and match');
   assert.ok(button);

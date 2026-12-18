@@ -8,6 +8,7 @@ import { PHRASE_MIN_WORDS, phraseTokens, spokenWords } from '../production/phras
 import { applyTimeToNarration } from '../production/time-to-narration.js';
 import { ProjectSession } from '../project/session.js';
 import { penStrokes } from '../scene/pen.js';
+import { DEFAULT_REVEAL_DURATION_TICKS } from '../project/reveal.js';
 import { resolveProjectPath, studioError } from './paths.js';
 import { snapshotStudioTree } from './history.js';
 import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
@@ -225,9 +226,13 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
     for (let attempt = 0; attempt < project.scenes.length; attempt += 1) {
       let added = false;
       for (const error of failure.errors) {
-        if (error.code !== 'cue.drawing-no-gap' && error.code !== 'cue.no-word-gap') continue;
+        const gapRefusal = error.code === 'cue.drawing-no-gap' || error.code === 'cue.no-word-gap';
+        const fitRefusal = error.code === 'duration.too-dense' && failure.stoppedAt.step === 'fit';
+        if (!gapRefusal && !fitRefusal) continue;
         const index = /^\/scenes\/(\d+)\//.exec(error.path ?? '');
-        const entry = index ? project.scenes[Number(index[1])] : undefined;
+        const entry = fitRefusal
+          ? project.scenes.find((item) => item.scene.id === failure.stoppedAt.scene)
+          : index ? project.scenes[Number(index[1])] : undefined;
         if (entry && entry !== project.scenes[0] && entry.transitionIn === 'wipe' && !cuts.has(entry.scene.id)) {
           cuts.add(entry.scene.id);
           added = true;
@@ -249,7 +254,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
         const pen = [...penStrokes(entry.timeline)].sort((a, b) => a.startTicks - b.startTicks);
         const firstCue = pen.length ? entry.objectCues.find((cue) => cue.layerId === pen[0].layerId) : undefined;
         const firstWord = firstCue?.anchor ? words[firstCue.anchor.wordIndex] : undefined;
-        return [{ sceneId, cueTicks: entry.cueTicks,
+        return [{ sceneId, cueTicks: entry.cueTicks, wipeTicks: DEFAULT_REVEAL_DURATION_TICKS,
           firstDrawTicks: pen.length ? entry.cueTicks + pen[0].startTicks : null,
           wordStartTicks: firstWord?.startTicks ?? words[opening.index].startTicks,
           previousEndTicks: Math.max(0, ...spoken.filter((w) => w.index < opening.index).map((w) => words[w.index].endTicks)),
