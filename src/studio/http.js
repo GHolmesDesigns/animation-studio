@@ -1170,7 +1170,7 @@ export function createStudioServer(options = {}) {
             ? previewPreparation.read(projectId, opened.project, frameParsed.frame, context)
             : null;
           if (preparingForPlayback && prepared === null) {
-            previewPreparation.prepare(projectId, opened.project, frameParsed.frame, context);
+            previewPreparation.prepareForPlayback(projectId, opened.project, frameParsed.frame, context);
             res.writeHead(204, {
               'Cache-Control': 'no-store',
             });

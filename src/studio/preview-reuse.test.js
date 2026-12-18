@@ -406,3 +406,139 @@ test('the preview worker renders captured bytes after the source changes', async
     assert.deepEqual(retained, fresh.body, 'worker pixels match the captured original');
   } finally { cache.close(); worker.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('repeated playback misses do not scan an already running project', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-playback-scan-'));
+  let started, release, scans = 0;
+  const first = new Promise((resolve) => { started = resolve; });
+  const cache = new PreviewPreparationCache({
+    render() {
+      started();
+      return new Promise((resolve) => { release = () => resolve({ ok: false, errors: [] }); });
+    },
+  });
+  try {
+    const { session } = fixture(root);
+    const project = new Proxy(session.project, { get(target, key, receiver) {
+      if (key === 'scenes') scans++;
+      return Reflect.get(target, key, receiver);
+    } });
+    const request = cache.prepareForPlayback.bind(cache);
+    request('cut', project, 0);
+    await first;
+    scans = 0;
+    for (let i = 0; i < 5; i++) request('cut', project, i);
+    assert.equal(scans, 0, 'playback misses must not rescan all scene sources while the same job runs');
+  } finally { cache.close(); release?.(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a saved replacement starts a new playback preparation job', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-playback-replacement-'));
+  let started, release, scans = 0, cancels = 0, renders = 0;
+  const first = new Promise((resolve) => { started = resolve; });
+  const picture = (project, frame) => ({ ok: true, contentType: 'image/png', frame: {},
+    body: Buffer.from(JSON.stringify([frame, project.scenes[0].objectCues[0].cueTicks])) });
+  const cache = new PreviewPreparationCache({
+    identitySalt() { scans++; return ''; },
+    cancelRender() { cancels++; },
+    render(project, frame) {
+      if (++renders === 1) {
+        started();
+        return new Promise((resolve) => { release = () => resolve(picture(project, frame)); });
+      }
+      return picture(project, frame);
+    },
+  });
+  try {
+    const { session, ids } = fixture(root);
+    const folder = join(root, 'saved');
+    assert.equal(session.save(folder).ok, true);
+    cache.prepareForPlayback('cut', session.project, 0);
+    await first;
+    assert.equal(session.setObjectCue(ids[0], 'lyr_a', 20).ok, true);
+    assert.equal(session.save(folder).ok, true);
+    const reopened = new ProjectSession();
+    assert.equal(reopened.open(folder).ok, true);
+    const replacement = reopened.project;
+    assert.notEqual(replacement, session.project, 'the saved project is reopened as a new object');
+    const beforeScans = scans, beforeCancels = cancels;
+    cache.prepareForPlayback('cut', replacement, 0);
+    assert.ok(scans > beforeScans, 'the new project is scanned');
+    assert.equal(cancels, beforeCancels + 1, 'the old job is canceled');
+    const finish = release; release = null; finish();
+    await complete(cache, replacement);
+    assert.deepEqual(cache.read('cut', replacement, 0), picture(replacement, 0).body);
+  } finally { cache.close(); release?.(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a running playback job cannot serve a stale out-of-band source', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-playback-source-'));
+  let started, release, renders = 0;
+  const first = new Promise((resolve) => { started = resolve; });
+  let target;
+  const cache = new PreviewPreparationCache({ render(project, frame) {
+    if (++renders === 1) {
+      started();
+      return new Promise((resolve) => { release = () => resolve(encodeStudioPreviewFrame(project, frame, 'png')); });
+    }
+    return frame === target ? encodeStudioPreviewFrame(project, frame, 'png')
+      : { ok: true, contentType: 'image/png', body: Buffer.from(String(frame)), frame: {} };
+  } });
+  try {
+    const { session, span } = fixture(root);
+    const project = session.project;
+    paintLayer(project.scenes[0].scene, [180, 20, 20, 255]);
+    target = ticksToFrame(span) - 1;
+    const old = encodeStudioPreviewFrame(project, target, 'png');
+    cache.store('cut', project, target, old.body);
+    cache.prepareForPlayback('cut', project, 0);
+    await first;
+    paintLayer(project.scenes[0].scene, [20, 20, 180, 255]);
+    const fresh = encodeStudioPreviewFrame(project, target, 'png');
+    assert.notDeepEqual(fresh.body, old.body, 'the changed source changes pixels');
+    assert.equal(cache.read('cut', project, target), null, 'old pixels are rejected during the active job');
+    cache.prepareForPlayback('cut', project, target);
+    const finish = release; release = null; finish();
+    const deadline = Date.now() + 5000;
+    let retained;
+    while (Date.now() < deadline && !(retained = cache.read('cut', project, target))) await yieldToWork();
+    assert.deepEqual(retained, fresh.body, 'the prepared picture uses the new source');
+  } finally { cache.close(); release?.(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a changed hand replaces a slow playback job even for the same project', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'studio-preview-playback-hand-'));
+  let started, release, handId = 'A', resolves = 0, cancels = 0, renders = 0;
+  const first = new Promise((resolve) => { started = resolve; });
+  const picture = (hand) => ({ ok: true, contentType: 'image/png', frame: {}, body: Buffer.from(hand.hand.pen.sha256) });
+  const cache = new PreviewPreparationCache({
+    handStore: { resolve() {
+      resolves++;
+      return { ok: true, hand: { pen: { sha256: handId, width: 1, height: 1,
+        tipAnchor: { x: 0, y: 0 }, rest: { x: 1, y: 1 }, liftOffset: { x: 0, y: 0 }, scale: 1, shadow: null } } };
+    } },
+    cancelRender() { cancels++; },
+    render(project, frame, hand) {
+      if (++renders === 1) {
+        started();
+        return new Promise((resolve) => { release = () => resolve(picture(hand)); });
+      }
+      return picture(hand);
+    },
+  });
+  try {
+    const { session } = fixture(root);
+    const project = session.project;
+    cache.prepareForPlayback('cut', project, 0, cache.captureHand(project));
+    await first;
+    handId = 'B';
+    const context = cache.captureHand(project);
+    const beforeResolves = resolves, beforeCancels = cancels;
+    cache.prepareForPlayback('cut', project, 0, context);
+    assert.equal(resolves, beforeResolves, 'the request uses its captured hand without another resolution');
+    assert.equal(cancels, beforeCancels + 1, 'the old hand job is canceled immediately');
+    const finish = release; release = null; finish();
+    await complete(cache, project);
+    assert.deepEqual(cache.read('cut', project, 0), Buffer.from('B'), 'only the replacement hand is cached');
+  } finally { cache.close(); release?.(); rmSync(root, { recursive: true, force: true }); }
+});

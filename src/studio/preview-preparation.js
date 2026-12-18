@@ -62,7 +62,8 @@ export class PreviewPreparationCache {
   #status = { ready: 0, total: 0 };
   #jobKey = '';
   #cursor = 0;
-  #running = false;
+  /** @type {{ projectId: string, project: import('../project/io.js').Project, generation: number, salt: string } | null} */
+  #running = null;
   /** @type {{ projectId: string, project: import('../project/io.js').Project, total: number, generation: number } | null} */
   #latest = null;
   #cancelRender;
@@ -117,6 +118,17 @@ export class PreviewPreparationCache {
     this.#latest = { projectId, project, total, generation };
     if (this.#running) return;
     void this.#fill(generation, projectId, project, total, scan);
+  }
+
+  /** A playback miss can arrive on every frame. Keep the active job running
+   * for the same cached project; reads and render snapshots still check sources.
+   * @param {string} projectId @param {import('../project/io.js').Project} project
+   * @param {number} startFrame @param {PreviewHandContext} [context] */
+  prepareForPlayback(projectId, project, startFrame, context = this.captureHand(project)) {
+    const active = this.#running;
+    if (!this.#paused && active && active.projectId === projectId && active.project === project
+      && active.generation === this.#generation && active.salt === context.salt) return;
+    this.prepare(projectId, project, startFrame, context);
   }
 
   /** Higher priority work pauses the next background frame. */
@@ -186,7 +198,7 @@ export class PreviewPreparationCache {
   get directory() { return this.#directory; }
 
   async #fill(generation, projectId, project, total, scan = this.#scan(project)) {
-    this.#running = true;
+    this.#running = { projectId, project, generation, salt: scan.salt };
     try {
       // Start near the requested frame, then wrap so earlier invalid ranges are prepared too.
       const start = total > 0 ? this.#cursor % total : 0;
@@ -215,7 +227,7 @@ export class PreviewPreparationCache {
       }
       this.#cursor = total;
     } finally {
-      this.#running = false;
+      this.#running = null;
       const latest = this.#latest;
       if (!this.#closed && !this.#paused && latest && latest.generation === this.#generation
         && generation !== this.#generation) {
