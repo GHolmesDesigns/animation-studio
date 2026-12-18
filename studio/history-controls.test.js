@@ -849,3 +849,28 @@ test('successful history steps announce their actual labels after each trigger, 
   assert.equal(buttons.status.hidden, true);
   assert.equal(posts.length, 3, 'Empty history must not write');
 });
+
+test('an empty keyboard Undo clears the last notice without posting or announcing', async () => {
+  const doc = fakeDocument();
+  const buttons = historyButtons(doc);
+  const announcement = doc.createElement('p');
+  announcement.id = 'timing-announcement';
+  const { host, dispatch } = fakeHost();
+  const posts = [];
+  const controls = bindHistoryControls(doc, host, {
+    fetchImpl: async (path, init) => {
+      if (init?.method !== 'POST') return jsonResponse({ ok: true, undoLabel: 'Set opening word', redoLabel: null });
+      posts.push(path);
+      return jsonResponse({ ok: true, label: 'Set opening word', undoLabel: null, redoLabel: 'Set opening word',
+        project: project([scene('scn_open', 'Open')]) });
+    },
+    isActive: () => true,
+  });
+  await controls.load('lesson');
+  await controls.request('undo');
+  assert.equal(announcement.textContent, 'Undone: Set opening word');
+  dispatch({ key: 'z', code: 'KeyZ', ctrlKey: true, target: { tagName: 'BUTTON' }, preventDefault() {} });
+  assert.equal(buttons.status.hidden, true);
+  assert.equal(announcement.textContent, '');
+  assert.deepEqual(posts, ['/api/projects/lesson/history/undo']);
+});

@@ -273,6 +273,9 @@ const sceneTimingStatus = document.getElementById('scene-timing-status');
 const selectedItemRoot = document.getElementById('selected-item-panel');
 selectedItemRoot?.addEventListener('focusin', () => { animateSelectionRevision += 1; });
 selectedItemRoot?.addEventListener('input', () => { animateSelectionRevision += 1; timingReceipt.clear(); });
+// A history notice belongs to the completed action. Remove it when work resumes.
+document.addEventListener('pointerdown', () => timingReceipt.clearNotice(), true);
+document.addEventListener('keydown', () => timingReceipt.clearNotice(), true);
 const selectedPanel = selectedItemRoot ? createSelectedItemPanel(document, selectedItemRoot, {
   onSelectScene: (id) => { chooseAnimateScene(id); document.getElementById('selected-scene-' + id)?.focus(); },
   onSelectLayer: (id) => { chooseAnimateLayer(id); document.getElementById('selected-layer-' + id)?.focus(); },
@@ -3250,7 +3253,7 @@ if (outputMatrixBody) renderOutputMatrix(document, outputMatrixBody, btnExport);
 historyControls = bindHistoryControls(document, window, {
   fetchImpl: projectFetch,
   async beforeStep() {
-    historyNoticeTargetId = document.activeElement?.closest('.selected-item-field')?.id ?? '';
+    historyNoticeTargetId = document.activeElement?.closest('.selected-item-field')?.id || timingReceipt.savedTargetId();
     timingReceipt.clear();
     historyStepPending = true;
     selectedItemRoot?.setAttribute('aria-busy', 'true');
@@ -3268,13 +3271,12 @@ historyControls = bindHistoryControls(document, window, {
     return applyHistoryProject(result.project);
   },
   showApplied(message) {
-    const animate = document.getElementById('mode-panel-animate');
-    if (!animate || animate.hidden) return false;
     const target = historyNoticeTargetId && document.getElementById(historyNoticeTargetId);
     if (!target || target.closest('[hidden]')) return false;
     timingReceipt.showNotice(target, message);
     return true;
   },
+  clearApplied() { timingReceipt.clearNotice(); },
   onReload() {
     if (currentProjectId !== null) void loadProject(currentProjectId);
   },

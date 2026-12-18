@@ -518,6 +518,61 @@ try {
 
     return { wordPickByteIdenticalUndo: true, layerMatchByteIdenticalUndo: true, matchReceipt };
   });
+  await run('C213', 'Check empty keyboard Undo and timeline receipt placement', async () => {
+    const isolated = join(projects, 'history-check');
+    cpSync(original, isolated, { recursive: true });
+    const file = join(isolated, 'project.json');
+    const originalBytes = readFileSync(file);
+    await browser.navigate(base + '/projects/history-check?mode=animate');
+    await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'isolated history project');
+    async function reveal(selector) {
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'nearest',inline:'nearest'})");
+    }
+    async function bytesEqual(bytes, description) {
+      await until(() => readFileSync(file).equals(bytes), description);
+      assert.deepEqual(readFileSync(file), bytes, description);
+    }
+    await reveal('#timeline-scene-scn_002');
+    await selectScene(1);
+    const cue = '#selected-scene-cue-scn_002-';
+    await reveal(cue);
+    await edit(cue, '6.30');
+    await until(() => !readFileSync(file).equals(originalBytes), 'single saved change');
+    const history = async () => (await (await fetch(base + '/api/projects/history-check/history')).json());
+    await until(async () => (await history()).undoCount === 1, 'one saved step');
+    await reveal('#history-undo');
+    await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo button enabled');
+    await evaluate("document.querySelector('#history-undo').focus()");
+    assert.equal(await evaluate("document.activeElement?.id"), 'history-undo');
+    await key('z', 'KeyZ', 90, 2);
+    await bytesEqual(originalBytes, 'Last keyboard Undo restores original bytes');
+    await until(() => evaluate("!!document.querySelector('.history-receipt') || !document.querySelector('#history-status')?.hidden"), 'named last Undo');
+    await key('z', 'KeyZ', 90, 2);
+    await until(() => evaluate("!document.querySelector('.history-receipt') && document.querySelector('#history-status')?.hidden && !document.querySelector('#timing-announcement')?.textContent"), 'empty keyboard Undo clears the prior notice');
+    await bytesEqual(originalBytes, 'Empty keyboard Undo leaves saved bytes unchanged');
+    assert.equal((await history()).undoCount, 0);
+    await reveal('#timeline-scene-scn_002');
+    await selectScene(1);
+    await reveal(cue);
+    await edit(cue, '6.30');
+    await until(() => evaluate("!document.querySelector('#timeline-sequence-notice')?.hidden"), 'timeline placement offer');
+    const movedBytes = readFileSync(file);
+    const place = '#timeline-sequence-notice button';
+    await reveal(place);
+    await click(place);
+    await until(() => evaluate("!!document.querySelector('.timing-receipt-undo') && document.querySelector('.timing-receipt')?.previousElementSibling?.id === 'timeline-status'"), 'timeline saved receipt');
+    const placedBytes = readFileSync(file);
+    assert.notDeepEqual(placedBytes, movedBytes);
+    const namedStep = (await history()).undoLabel;
+    await reveal('.timing-receipt-undo');
+    await click('.timing-receipt-undo');
+    await bytesEqual(movedBytes, 'Timeline placement Undo restores exact bytes');
+    await until(() => evaluate("document.querySelector('.history-receipt')?.textContent === " + JSON.stringify('Undone: ' + namedStep)), 'timeline Undo notice');
+    const notice = await evaluate("({anchor:document.querySelector('.history-receipt')?.previousElementSibling?.id, announcement:document.querySelector('#timing-announcement')?.textContent})");
+    assert.equal(notice.anchor, 'timeline-status', 'Undo notice remains beside the timeline receipt');
+    assert.equal(notice.announcement, 'Undone: ' + namedStep);
+    return { emptyUndoClearsNotice: true, timelineNoticeAnchor: notice.anchor, namedStep };
+  });
   // Keep the full walkthrough's visibility checks intact. Hold the status
   // response at a known point to verify the live announcement independently
   // of how quickly the local preview worker finishes.

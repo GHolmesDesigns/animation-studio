@@ -287,6 +287,7 @@ export async function postHistoryStep(fetchImpl, projectId, direction) {
  *   canRequest?: (direction: HistoryDirection) => boolean,
  *   onApplied?: (result: HistoryStepOk) => void | Promise<void>,
  *   showApplied?: (message: string) => boolean,
+ *   clearApplied?: () => void,
  *   onReload?: () => void,
  * }} options
  */
@@ -321,6 +322,7 @@ export function bindHistoryControls(doc, host, options) {
   }
 
   function hideNotice() {
+    options.clearApplied?.();
     if (statusEl) {
       if (announcement && announcement.textContent === statusEl.textContent) announcement.textContent = '';
       statusEl.hidden = true;
@@ -474,7 +476,10 @@ export function bindHistoryControls(doc, host, options) {
       const direction = historyShortcutDirection(event);
       if (!direction) return;
       if (typeof event.preventDefault === 'function') event.preventDefault();
-      if (labelFor(direction) === null && !options.canRequest?.(direction)) return;
+      if (labelFor(direction) === null && !options.canRequest?.(direction)) {
+        hideNotice();
+        return;
+      }
       void request(direction);
     });
   }
