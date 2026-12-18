@@ -159,3 +159,29 @@ test('a changed preceding phrase rechecks a selected word before allowing a save
   assert.equal(root.children[0].children[4].disabled, true);
   assert.match(root.children[0].children[3].textContent, /previous scene/);
 });
+test('a saved opening stays marked after selecting another scene and undo restores the start mark', async () => {
+  const root = new Element('div');
+  const saved = { ...view, scenes: view.scenes.map(s => s.id === 'b' ? { ...s, phrase: 'words start again' } : s) };
+  const before = structuredClone(saved);
+  const picker = createWordPicker(doc, root, {
+    onSeek() {}, resolve: async () => ({ ok: true }), onChoose: async () => ({ ok: true }),
+    onClosing: async () => ({ ok: true }),
+    bounds: async (id) => ({ ok: true, afterIndex: -1, savedWordIndex: id === 'b' ? 4 : null }),
+  });
+  picker.render(saved, { sceneId: 'b', layerId: null });
+  await flush();
+  picker.render(saved, { sceneId: 'a', layerId: null });
+  await flush();
+  picker.render(saved, { sceneId: 'b', layerId: null });
+  await flush();
+  const list = root.children[0].children[2];
+  assert.equal(list.children[4].attrs['aria-current'], 'true', 'The saved word is marked');
+  assert.match(list.children[4].attrs['aria-label'], /Saved opening word/);
+  assert.equal(list.children[3].attrs['aria-current'], undefined, 'The current-start word is unmarked');
+  assert.match(root.children[0].children[3].textContent, /words.*0:04.00.*match to narration/i);
+  assert.deepEqual(saved, before, 'Selection must not change the saved project');
+  picker.render(view, { sceneId: 'b', layerId: null });
+  await flush();
+  assert.equal(list.children[4].attrs['aria-current'], undefined, 'Undo removes the saved mark');
+  assert.equal(list.children[3].attrs['aria-current'], 'true');
+});

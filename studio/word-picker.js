@@ -3,7 +3,7 @@ import { isSpokenNarrationWord, narrationWordRows } from './object-timing.js';
 import { formatMoment, TICKS_PER_FRAME } from './time.js';
 
 /** @typedef {{ ok: boolean, phrase?: string, message?: string }} Choice */
-/** @typedef {{ ok: boolean, afterIndex?: number, previousName?: string | null, message?: string }} Bounds */
+/** @typedef {{ ok: boolean, afterIndex?: number, previousName?: string | null, savedWordIndex?: number | null, message?: string }} Bounds */
 /** @typedef {{ onSeek: (frame: number) => void, bounds: (sceneId: string) => Promise<Bounds>,
  * resolve: (sceneId: string, index: number) => Promise<Choice>,
  * onChoose: (sceneId: string, layerId: string | null, index: number, phrase?: string) => Promise<Choice>,
@@ -36,7 +36,7 @@ export function createWordPicker(doc, root, handlers) {
   let positions = new Map();
   /** @type {number | null} */
   let selected = null, suggested = null;
-  let signature = '', rulesKey = '', request = 0, boundsRequest = 0, busy = false, startTicks = 0;
+  let signature = '', rulesKey = '', request = 0, boundsRequest = 0, busy = false, startTicks = 0, hasSavedOpening = false;
   /** @type {Choice | null} */
   let choice = null;
   /** @type {Bounds | null} */
@@ -57,17 +57,20 @@ export function createWordPicker(doc, root, handlers) {
 
   function update() {
     if (!signature) return;
-    const tabIndex = selected ?? suggested ?? words[0]?.index;
+    const savedIndex = !context.layerId && hasSavedOpening ? bounds?.savedWordIndex ?? null : null;
+    const marked = !context.layerId && hasSavedOpening ? savedIndex : suggested;
+    const tabIndex = selected ?? marked ?? words[0]?.index;
     for (const button of buttons) {
       const index = Number(button.dataset.wordIndex), active = index === selected, unavailable = reason(index);
       const word = words[positions.get(index) ?? -1];
       button.setAttribute('aria-pressed', String(active));
       button.setAttribute('aria-disabled', String(Boolean(unavailable)));
       button.setAttribute('aria-label', word?.text + ', ' + formatMoment(word?.startTicks ?? 0)
+        + (index === savedIndex ? ', Saved opening word' : '')
         + (unavailable ? ', unavailable. ' + unavailable : ''));
       if (unavailable) button.setAttribute('title', unavailable);
       else button.removeAttribute('title');
-      if (index === suggested) button.setAttribute('aria-current', 'true');
+      if (index === marked) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
       button.tabIndex = index === tabIndex ? 0 : -1;
     }
@@ -81,7 +84,11 @@ export function createWordPicker(doc, root, handlers) {
     closing.hidden = !context.last || Boolean(context.layerId);
     closing.disabled = busy;
     const word = words.find((row) => row.index === selected);
-    note.textContent = notice || choice?.message || (word ? 'Selected “' + word.text + '” at ' + formatMoment(word.startTicks) + '.' : 'Choose a spoken word to see its actions.');
+    const savedWord = words.find((row) => row.index === savedIndex);
+    const actionNote = notice || choice?.message || (word ? 'Selected “' + word.text + '” at ' + formatMoment(word.startTicks) + '.' : '');
+    const savedNote = savedWord ? 'Opens on “' + savedWord.text + '” at ' + formatMoment(savedWord.startTicks)
+      + '. The scene start is set from this word when you match to narration.' : '';
+    note.textContent = [savedNote, actionNote].filter(Boolean).join(' ') || 'Choose a spoken word to see its actions.';
   }
 
   function reveal() {
@@ -214,7 +221,9 @@ export function createWordPicker(doc, root, handlers) {
     const sceneChanged = context.sceneId !== next.sceneId;
     const selectionChanged = sceneChanged || context.layerId !== next.layerId;
     const rulesChanged = rulesKey !== nextRules;
-    const nextStart = view.scenes.find((scene) => scene.id === next.sceneId)?.cueTicks ?? 0;
+    const scene = view.scenes.find((scene) => scene.id === next.sceneId);
+    const nextStart = scene?.cueTicks ?? 0;
+    hasSavedOpening = typeof scene?.phrase === 'string' && Boolean(scene.phrase.trim());
     const startChanged = startTicks !== nextStart;
     rulesKey = nextRules; context = next; startTicks = nextStart;
     if (changed || selectionChanged || rulesChanged) bounds = null;
@@ -227,7 +236,7 @@ export function createWordPicker(doc, root, handlers) {
     else if (changed || startChanged) reveal();
   }
   function reset() {
-    signature = ''; rulesKey = ''; selected = null; suggested = null; choice = null; bounds = null; notice = '';
+    signature = ''; rulesKey = ''; hasSavedOpening = false; selected = null; suggested = null; choice = null; bounds = null; notice = '';
     words = []; positions.clear(); buttons = []; ++request; ++boundsRequest;
     context = { sceneId: null, layerId: null, last: false }; root.replaceChildren();
   }

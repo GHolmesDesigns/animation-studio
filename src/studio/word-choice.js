@@ -61,3 +61,12 @@ export function sceneWordChoice(project, sceneId, wordIndex) {
   }
   return reject('This occurrence cannot be identified uniquely within 200 characters. Choose a word with more distinctive words after it.');
 }
+
+/** Resolve the saved phrase using the timing matcher.
+ * @param {import('../project/io.js').Project} project @param {string} sceneId @param {number} afterIndex */
+export function savedSceneWordIndex(project, sceneId, afterIndex) {
+  const phrase = project.scenes.find((entry) => entry.scene.id === sceneId)?.phrase;
+  if (!phrase) return null;
+  const match = matchPhrase(spokenWords(project.narration?.words ?? []), phraseTokens(phrase), afterIndex);
+  return match.ok ? match.start : null;
+}
