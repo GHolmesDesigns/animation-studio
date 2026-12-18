@@ -1255,8 +1255,8 @@ async function onNarrationWordsChosen(file) {
   }
 }
 
-/** @param {string[]} [cutSceneIds] @param {string} [cutProposalId] */
-async function onTimeToNarration(cutSceneIds, cutProposalId) {
+/** @param {string[]} [cutSceneIds] @param {string} [cutProposalId] @param {string} [nearMissId] */
+async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
   if (currentProjectId === null || timeToNarrationBusy || historyStepPending || currentTimingView === null) return;
   const projectId = currentProjectId;
   const generation = timingGeneration;
@@ -1284,6 +1284,7 @@ async function onTimeToNarration(cutSceneIds, cutProposalId) {
         },
         cutSceneIds,
         cutProposalId,
+        nearMissId,
       );
       if (generation !== timingGeneration || currentProjectId !== projectId) return;
       if (!result.ok) {
@@ -1302,8 +1303,11 @@ async function onTimeToNarration(cutSceneIds, cutProposalId) {
               candidates: result.candidates,
               cutProposal: result.cutProposal,
               cutProposalId: result.cutProposalId,
+              nearMissProposal: result.nearMissProposal,
+              nearMissId: result.nearMissId,
             },
-          }, (ids, proposalId) => { void onTimeToNarration(ids, proposalId); });
+          }, (ids, proposalId) => { void onTimeToNarration(ids, proposalId); },
+          (proposalId) => { void onTimeToNarration(undefined, undefined, proposalId); });
         }
         if (result.sceneId) chooseAnimateScene(result.sceneId);
         // A refusal keeps all saved timing unchanged.

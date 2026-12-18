@@ -33,6 +33,8 @@ import { formatMoment } from './time.js';
  *   candidates?: PhraseCandidate[],
  *   cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>,
  *   cutProposalId?: string,
+ *   nearMissProposal?: import('../src/studio/near-miss-fit.js').NearMissProposal,
+ *   nearMissId?: string,
  *   stoppedAt?: { step?: string, scene?: string | null },
  *   refused: true,
  * }} AnimateTimeToNarrationResult
@@ -298,9 +300,10 @@ async function readNdjson(reader, onEvent) {
  * @param {(progress: { step?: string, scene?: string | null }) => void} [onProgress]
  * @param {string[]} [cutSceneIds]
  * @param {string} [cutProposalId]
+ * @param {string} [nearMissId]
  * @returns {Promise<AnimateTimeToNarrationResult>}
  */
-export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, onProgress, cutSceneIds, cutProposalId) {
+export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, onProgress, cutSceneIds, cutProposalId, nearMissId) {
   /** @type {Response} */
   let response;
   try {
@@ -312,7 +315,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
           Accept: 'application/x-ndjson',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ scenes, ...(cutSceneIds ? { cutSceneIds, cutProposalId } : {}) }),
+        body: JSON.stringify({ scenes, ...(cutSceneIds ? { cutSceneIds, cutProposalId } : {}), ...(nearMissId ? { nearMissId } : {}) }),
       },
     );
   } catch (error) {
@@ -393,6 +396,8 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
         candidates: errors?.[0]?.candidates,
         cutProposal: Array.isArray(event.cutProposal) ? event.cutProposal : undefined,
         cutProposalId: typeof event.cutProposalId === 'string' ? event.cutProposalId : undefined,
+        nearMissProposal: /** @type {import('../src/studio/near-miss-fit.js').NearMissProposal | undefined} */ (event.nearMissProposal),
+        nearMissId: typeof event.nearMissId === 'string' ? event.nearMissId : undefined,
         sceneId: refusedTimingSceneId(event, scenes),
         stoppedAt,
       };
@@ -492,11 +497,14 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
  *     candidates?: PhraseCandidate[],
  *     cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>,
  *     cutProposalId?: string,
+ *     nearMissProposal?: import('../src/studio/near-miss-fit.js').NearMissProposal,
+ *     nearMissId?: string,
  *   } | null,
  * } | null | undefined} result
  * @param {(sceneIds: string[], proposalId: string) => void} [onAcceptCuts]
+ * @param {(proposalId: string) => void} [onAcceptNearMiss]
  */
-export function renderAnimateTimeToNarrationResult(doc, root, result, onAcceptCuts) {
+export function renderAnimateTimeToNarrationResult(doc, root, result, onAcceptCuts, onAcceptNearMiss) {
   if (!result) {
     root.replaceChildren();
     return;
@@ -522,6 +530,17 @@ export function renderAnimateTimeToNarrationResult(doc, root, result, onAcceptCu
       ? 'The incoming wipe and pen lift cannot fit. Select each proposed cut to match the complete project. Nothing has been saved.'
       : result.refusal.message;
     refusal.append(heading, message);
+    const near = result.refusal.nearMissProposal;
+    if (near?.kind === 'scene-start' && result.refusal.nearMissId && onAcceptNearMiss) {
+      const id = result.refusal.nearMissId;
+      const detail = doc.createElement('p');
+      detail.className = 'type-body';
+      detail.textContent = sceneName(near.nextSceneId) + ' would start one frame later, at '
+        + formatMoment(near.afterTicks) + ' instead of ' + formatMoment(near.beforeTicks) + '.';
+      const accept = actionButton(doc, 'Start ' + sceneName(near.nextSceneId) + ' one frame later and match',
+        'animate-time-to-narration-action', () => onAcceptNearMiss(id), { id: 'animate-near-miss-accept' });
+      refusal.append(detail, accept);
+    }
     if (cuts.length && onAcceptCuts && result.refusal.cutProposalId) {
       const proposalId = result.refusal.cutProposalId;
       const selected = new Set();

@@ -12,6 +12,7 @@ import { resolveProjectPath, studioError } from './paths.js';
 import { snapshotStudioTree } from './history.js';
 import { clearStudioProjectCache, saveStudioSession, studioProjectSummary } from './projects.js';
 import { studioTimeMessage } from './time-messages.js';
+import { nearMissCandidate, nearMissFitIsSafe, nearMissMessage } from './near-miss-fit.js';
 
 /**
  * @typedef {import('./paths.js').StudioError} StudioError
@@ -122,10 +123,24 @@ function pickedWords(entry) {
 }
 
 /**
+ * The persisted scene state that a match can change. The rendered timeline is
+ * derived from these fields and is deliberately excluded.
+ * @param {NonNullable<ProjectSession['project']>} value
+ */
+function matchStateIdentity(value) {
+  return value.scenes.map((entry) => ({
+    id: entry.scene.id, name: entry.scene.name, layers: entry.scene.layers, paths: entry.scene.paths,
+    drawOrder: entry.scene.drawOrder, cueTicks: entry.cueTicks, holdTicks: entry.holdTicks,
+    transitionIn: entry.transitionIn, timing: entry.timing, objectCues: entry.objectCues,
+    approval: entry.approval, phrase: entry.phrase,
+  }));
+}
+
+/**
  * Time the open project to the narration. Saves only on success.
  * @param {string} projectsDir
  * @param {string} projectId
- * @param {{ scenes: ReadonlyArray<TimeSceneInput>, cutSceneIds?: string[], cutProposalId?: string }} body
+ * @param {{ scenes: ReadonlyArray<TimeSceneInput>, cutSceneIds?: string[], cutProposalId?: string, nearMissId?: string }} body
  * @param {{ onProgress?: ProgressWriter, nowTicks?: number }} [options]
  */
 export async function timeStudioToNarration(projectsDir, projectId, body, options = {}) {
@@ -183,9 +198,10 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
     }),
   };
 
-  /** @param {ProjectSession} session @param {ReadonlySet<string>} cutSceneIds @param {boolean} report */
-  const match = (session, cutSceneIds, report) => applyTimeToNarration(session, {
-    plan, wordsSha256, projectSceneId: (id) => id, projectDir: null, keepPicks: true, cutSceneIds,
+  /** @param {ProjectSession} session @param {ReadonlySet<string>} cutSceneIds @param {boolean} report
+   * @param {{ sceneId: string, ticks: number }} [sceneStartOverride] */
+  const match = (session, cutSceneIds, report, sceneStartOverride) => applyTimeToNarration(session, {
+    plan, wordsSha256, projectSceneId: (id) => id, projectDir: null, keepPicks: true, cutSceneIds, sceneStartOverride,
     onStep: (event) => {
       if (!report) return;
       if (!event.ok) return;
@@ -257,6 +273,54 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
       break;
     }
   }
+  // An offered change is a complete match on a fresh session. Nothing is
+  // written until its current identity is explicitly accepted.
+  let nearMissProposal;
+  let nearMissId;
+  let acceptedNearMiss = false;
+  if (!timed.ok && !body.cutSceneIds) {
+    const candidate = nearMissCandidate(project, timed);
+    if (candidate && timed.proposal) {
+      const trial = openSession(projectsDir, projectId);
+      if (trial.ok) {
+        const result = await match(trial.session, new Set(), false, {
+          sceneId: candidate.nextSceneId, ticks: candidate.afterTicks,
+        });
+        const fitted = trial.session.project;
+        if (result.ok && fitted && nearMissFitIsSafe(project, fitted, timed.proposal, result.proposal, candidate)) {
+          nearMissProposal = candidate;
+          // A previously accepted exception can be recognized without a schema
+          // marker only when the validated trial is already the saved state.
+          // Never use this path to change a cue, phrase, or any other timing.
+          const savedNext = project.scenes.find((entry) => entry.scene.id === candidate.nextSceneId);
+          const samePhrases = body.scenes.every((scene, i) => project.scenes[i]?.phrase === scene.phrase);
+          if (!body.nearMissId && savedNext?.cueTicks === candidate.afterTicks && samePhrases
+            && JSON.stringify(matchStateIdentity(project)) === JSON.stringify(matchStateIdentity(fitted))) {
+            return {
+              ok: /** @type {const} */ (true), proposal: result.proposal,
+              overwrittenHandSet: result.overwrittenHandSet, project: studioProjectSummary(project, opened.id),
+            };
+          }
+          nearMissId = createHash('sha256').update(JSON.stringify({
+            projectId: project.id, words, scenes: body.scenes, before: matchStateIdentity(project), after: matchStateIdentity(fitted), candidate,
+          })).digest('hex');
+          if (body.nearMissId === nearMissId) {
+            opened = trial;
+            timed = result;
+            acceptedNearMiss = true;
+          }
+        }
+      }
+    }
+  }
+  if (body.nearMissId && !acceptedNearMiss) {
+    return {
+      ok: /** @type {const} */ (false),
+      errors: [studioError('near-miss.not-available', '/nearMissId',
+        'The proposed change is no longer available. Match again to review the current timing.')],
+      ...(nearMissProposal ? { nearMissProposal, nearMissId } : {}),
+    };
+  }
   if (body.cutSceneIds && !timed.ok && cutProposal.length === 0) {
     return { ok: /** @type {const} */ (false), errors: [studioError('transition.not-available', '/cutSceneIds', 'The requested cut is no longer available. Match again to review the current timing.')] };
   }
@@ -273,7 +337,8 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
         const mapped = studioError(
           error.code,
           error.path ?? '/',
-          studioTimeMessage(error, project.scenes.map((entry) => entry.scene), timed.stoppedAt.scene),
+          nearMissProposal ? nearMissMessage(project, nearMissProposal)
+            : studioTimeMessage(error, project.scenes.map((entry) => entry.scene), timed.stoppedAt.scene),
         );
         // Preserve nearest phrase positions for Animate (C130).
         if (Array.isArray(/** @type {{ candidates?: unknown }} */ (error).candidates)) {
@@ -286,6 +351,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
       }),
       stoppedAt: timed.stoppedAt,
       ...(cutProposal.length ? { cutProposal, cutProposalId } : {}),
+      ...(nearMissProposal ? { nearMissProposal, nearMissId } : {}),
     };
   }
 
@@ -333,7 +399,7 @@ export async function timeStudioToNarration(projectsDir, projectId, body, option
  * @param {{
  *   projectsDir: string,
  *   projectId: string,
- *   body: { scenes: ReadonlyArray<TimeSceneInput>, cutSceneIds?: string[], cutProposalId?: string },
+ *   body: { scenes: ReadonlyArray<TimeSceneInput>, cutSceneIds?: string[], cutProposalId?: string, nearMissId?: string },
  *   sendErrors: (res: ServerResponse, status: number, errors: ReadonlyArray<StudioError>) => void,
  *   nowTicks?: number,
  * }} ctx
@@ -370,6 +436,7 @@ export async function postStudioTimeToNarration(req, res, ctx) {
         ...('stoppedAt' in result ? { stoppedAt: result.stoppedAt } : {}),
         ...('cutProposal' in result ? { cutProposal: result.cutProposal } : {}),
         ...('cutProposalId' in result ? { cutProposalId: result.cutProposalId } : {}),
+        ...('nearMissProposal' in result ? { nearMissProposal: result.nearMissProposal, nearMissId: result.nearMissId } : {}),
       });
       res.end();
       return;
