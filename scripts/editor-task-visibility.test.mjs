@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measureVisibility } from './editor-task-visibility.mjs';
+import { measureVisibility, rawCountPairs } from './editor-task-visibility.mjs';
 
 const style = { display: 'block', visibility: 'visible', opacity: '1', overflowX: 'visible', overflowY: 'visible' };
 const viewport = { width: 1440, height: 900 };
@@ -12,6 +12,14 @@ function node(left, top, width, height, parentElement = null, extra = {}) {
 }
 const panel = node(100, 100, 300, 200, null, { id: 'controls', scrollTop: 400 });
 const styles = (el) => el === panel ? { ...style, overflowY: 'auto' } : style;
+
+test('Animate count detection catches frame and tick pairs while allowing clock times', () => {
+  assert.deepEqual(rawCountPairs('Preparing preview pictures: 40 of 1724.'), ['40 of 1724']);
+  assert.deepEqual(rawCountPairs('240 of 34480 ticks'), ['240 of 34480']);
+  assert.deepEqual(rawCountPairs('Preview ready to 0:12 of 0:57.'), []);
+  assert.deepEqual(rawCountPairs('0:12.00 of 0:57'), []);
+  assert.deepEqual(rawCountPairs('word 5 “scene” (2 of 3 words)'), []);
+});
 
 test('a control fully inside a scrolled panel is reachable without scrolling', () => {
   const result = measureVisibility(node(110, 120, 80, 20, panel), viewport, styles);
