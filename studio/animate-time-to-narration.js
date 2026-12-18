@@ -1,5 +1,5 @@
 // @ts-check
-import { formatMoment } from './time.js';
+import { formatLength, formatMoment } from './time.js';
 // Time the open project to its narration from Animate (decision 0077 / C130).
 // Calls POST /api/projects/:id/time-to-narration. Progress is NDJSON. A refusal
 // leaves the timing surface as it was.
@@ -31,7 +31,7 @@ import { formatMoment } from './time.js';
  *   code?: string,
  *   sceneId?: string | null,
  *   candidates?: PhraseCandidate[],
- *   cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>,
+ *   cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number, wipeTicks?: number }>,
  *   cutProposalId?: string,
  *   nearMissProposal?: import('../src/studio/near-miss-fit.js').NearMissProposal,
  *   nearMissId?: string,
@@ -495,7 +495,7 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
  *     code?: string,
  *     sceneId?: string | null,
  *     candidates?: PhraseCandidate[],
- *     cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number }>,
+ *     cutProposal?: Array<{ sceneId: string, cueTicks: number, firstDrawTicks: number | null, wordStartTicks: number, previousEndTicks: number, wipeTicks?: number }>,
  *     cutProposalId?: string,
  *     nearMissProposal?: import('../src/studio/near-miss-fit.js').NearMissProposal,
  *     nearMissId?: string,
@@ -561,7 +561,7 @@ export function renderAnimateTimeToNarrationResult(doc, root, result, onAcceptCu
         const description = doc.createElement('span');
         const drawing = cut.firstDrawTicks === null ? 'No pen drawing is visible in this scene.'
           : `First drawing starts at ${formatMoment(cut.firstDrawTicks)} for the word at ${formatMoment(cut.wordStartTicks)}.`;
-        description.textContent = `${sceneName(cut.sceneId)} cuts in at ${formatMoment(cut.cueTicks)} after speech ends at ${formatMoment(cut.previousEndTicks)}. ${drawing} The incoming wipe is removed.`;
+        description.textContent = `${sceneName(cut.sceneId)} cuts in at ${formatMoment(cut.cueTicks)} after speech ends at ${formatMoment(cut.previousEndTicks)}. ${drawing} ${cut.wipeTicks === undefined ? 'The incoming wipe is removed.' : formatLength(cut.wipeTicks) + ' of incoming wipe is removed.'}`;
         label.append(checkbox, description);
         item.append(label);
         list.append(item);
