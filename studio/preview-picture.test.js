@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PreviewFrameQueue } from './preview-transport.js';
 import { layerFinishedFrame, sceneFinishedBoundaryFrame } from './scene-timing.js';
-import { hidePreviewPicture, previewClockMaximum, updatePreviewPictureStatus } from './preview-picture.js';
+import { hidePreviewPicture, previewClockMaximum, previewPreparationProgress, updatePreviewPictureStatus } from './preview-picture.js';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -193,4 +193,16 @@ test('an intermediate scene boundary does not extend the project clock range', (
   assert.equal(previewClockMaximum(180, 180, true), 180);
   assert.equal(previewClockMaximum(180, 180, false), 179);
   assert.equal(previewClockMaximum(0, 0, false), 0);
+});
+
+test('playback without progress headers leaves the last polled progress intact', () => {
+  let progress = { ready: 7, total: 12 };
+  for (const headers of [new Headers(), new Headers({ 'X-Preview-Ready': '8' }),
+    new Headers({ 'X-Preview-Ready': 'bad', 'X-Preview-Total': '12' })]) {
+    const update = previewPreparationProgress(headers);
+    if (update) progress = update;
+    assert.deepEqual(progress, { ready: 7, total: 12 });
+  }
+  const scrub = previewPreparationProgress(new Headers({ 'X-Preview-Ready': '0', 'X-Preview-Total': '12' }));
+  assert.deepEqual(scrub, { ready: 0, total: 12 }, 'scrub headers still update progress');
 });

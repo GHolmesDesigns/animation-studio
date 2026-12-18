@@ -3,7 +3,9 @@
 // or the file named by STUDIO_HAND, checked once by decision 0034's intake, and
 // reused for every preview frame and export. The reach rule and the rest point
 // follow each project's frame size (decision 0101).
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DEFAULT_FRAME_SIZE } from '../scene/frame-sizes.js';
 import { handReachError, handRest } from '../scene/hand-asset.js';
@@ -82,20 +84,30 @@ function refusal(id, error) {
   return studioError(error.code, error.path, `The hand "${id}" was refused: ${error.message}`);
 }
 
-/** @param {string[]} files */
-function signature(files) {
-  return files.map((file) => {
-    try {
-      const s = statSync(file);
-      return `${file}:${s.size}:${s.mtimeMs}`;
-    } catch {
-      return `${file}:missing`;
-    }
-  }).join('|');
+/** Read each hand file once and bind the cache key to those exact bytes.
+ * @param {string[]} files */
+function handSources(files) {
+  const sources = files.map((file) => ({ file, bytes: readFileSync(file) }));
+  const key = createHash('sha256');
+  for (const source of sources) key.update(source.file).update('\0').update(createHash('sha256').update(source.bytes).digest());
+  return { key: key.digest('hex'), sources };
+}
+
+/** Content identity of the resolved pen actually sent to the renderer.
+ * @param {HandResolution | undefined} hand */
+export function handContentIdentity(hand) {
+  if (hand === undefined) return 'unconfigured';
+  if (!hand.ok) return JSON.stringify(['refused', hand.errors]);
+  if (hand.hand === null) return 'default';
+  const pen = hand.hand.pen;
+  return createHash('sha256').update(JSON.stringify([
+    pen.sha256, pen.width, pen.height, pen.tipAnchor, pen.rest, pen.liftOffset, pen.scale,
+    pen.shadow && [pen.shadow.sha256, pen.shadow.width, pen.shadow.height],
+  ])).digest('hex');
 }
 
 /**
- * One store per studio server. `resolve(size)` stats the hand files and reloads
+ * One store per studio server. `resolve(size)` checks the hand file content and reloads
  * only when they changed; frames between changes reuse the one loaded hand,
  * whatever their size.
  * @param {{
@@ -141,10 +153,24 @@ export function createHandStore(options) {
       cached = null;
       return { ok: true, hand: null, report: null };
     }
-    const key = signature(entry.files);
+    let captured;
+    try {
+      captured = handSources(entry.files);
+    } catch {
+      return { ok: false, errors: [studioError('hand.unreadable', '/hand', 'The hand files could not be read.')] };
+    }
+    const { key } = captured;
     if (cached !== null && cached.key === key) return cached.result;
-    // The reach rule depends on the project's size, so it is judged per request.
-    const loaded = load(entry.path, { checkReach: false });
+    // Load the exact bytes used for the key. A hand can be replaced while a
+    // load is in progress, so reopening its original files would race.
+    const temporary = mkdtempSync(join(tmpdir(), 'animation-studio-hand-'));
+    let loaded;
+    try {
+      for (const source of captured.sources) writeFileSync(join(temporary, basename(source.file)), source.bytes);
+      loaded = load(join(temporary, basename(entry.path)), { checkReach: false });
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
     /** @type {HandLoad} */
     const result = loaded.ok
       ? {

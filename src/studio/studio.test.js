@@ -2408,7 +2408,13 @@ test('the hand is loaded once and reused across preview frames, and reloaded whe
     const armPath = join(handDir, `${hand.id}-arm.png`);
     utimesSync(armPath, new Date(), new Date(Date.now() + 60000));
     assert.equal(renderStudioPreviewFrame(project, 0, { hand: store }).ok, true);
-    assert.equal(loads, 2);
+    assert.equal(loads, 1, 'a timestamp change alone keeps the loaded pixels');
+    const pixels = Uint8Array.from(hand.arm);
+    const pixel = (40 * hand.width + 20) * 4;
+    pixels[pixel] = 30;
+    writeFileSync(armPath, encodePng(pixels, hand.width, hand.height));
+    assert.equal(renderStudioPreviewFrame(project, 0, { hand: store }).ok, true);
+    assert.equal(loads, 2, 'changed pixels reload the hand');
   } finally {
     clearStudioProjectCache();
     cleanup(projectsDir);
@@ -2448,4 +2454,49 @@ test('Deliver names the hand in use or says none is set', async () => {
     cleanup(projectsDir);
     cleanup(root);
   }
+});
+
+test('a preview request resolves the hand once for pixels and progress', async () => {
+  const projectsDir = mkdtempSync(join(tmpdir(), 'studio-preview-hand-count-'));
+  const base = createHandStore({ handDir: join(projectsDir, 'absent-hand') });
+  let resolves = 0;
+  const handStore = { ...base, resolve(size) { resolves++; return base.resolve(size); } };
+  const studio = createStudioServer({ host: '127.0.0.1', port: 0, projectsDir, handStore });
+  try {
+    savePilotProject(projectsDir, 'count_cut', 40, false);
+    const { port } = await studio.listen({ port: 0 });
+    const miss = await fetch(`http://127.0.0.1:${port}/api/projects/count_cut/preview?frame=5&format=png&priority=playback`);
+    assert.equal(miss.status, 204, 'an unprepared playback frame requests background work');
+    assert.equal(miss.headers.get('X-Preview-Ready'), null);
+    await fetch(`http://127.0.0.1:${port}/api/projects/count_cut/preview/close`, { method: 'POST' });
+    const opened = await fetchJson(port, '/api/projects/count_cut');
+    assert.equal(opened.response.status, 200);
+    const deadline = Date.now() + 15000;
+    let status;
+    do {
+      status = (await fetchJson(port, '/api/projects/count_cut/preview-status')).body;
+      if (status.ready === status.total) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    } while (Date.now() < deadline);
+    assert.equal(status.ready, status.total, 'all pictures are ready before measuring');
+    resolves = 0;
+    const hit = await fetch(`http://127.0.0.1:${port}/api/projects/count_cut/preview?frame=5&format=png&priority=playback`);
+    assert.equal(hit.status, 200);
+    assert.ok((await hit.arrayBuffer()).byteLength > 0);
+    assert.equal(hit.headers.get('X-Preview-Ready'), null, 'playback does not scan global progress');
+    assert.equal(hit.headers.get('X-Preview-Total'), null);
+    assert.equal(resolves, 1, 'cached pixels use one hand resolution');
+    resolves = 0;
+    const polled = (await fetchJson(port, '/api/projects/count_cut/preview-status')).body;
+    assert.equal(polled.ready, status.total, 'the status poll remains authoritative');
+    assert.equal(polled.total, status.total);
+    assert.equal(resolves, 1, 'a status poll resolves the hand once');
+    resolves = 0;
+    const inspected = await fetch(`http://127.0.0.1:${port}/api/projects/count_cut/preview?frame=5&format=rgba&scene=scn_a`);
+    assert.equal(inspected.status, 200);
+    await inspected.arrayBuffer();
+    assert.equal(resolves, 1, 'foreground pixels and progress share one hand resolution');
+    assert.equal(inspected.headers.get('X-Preview-Ready'), String(polled.ready));
+    assert.equal(inspected.headers.get('X-Preview-Total'), String(polled.total));
+  } finally { await studio.close(); clearStudioProjectCache(); cleanup(projectsDir); }
 });

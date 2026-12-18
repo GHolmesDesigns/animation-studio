@@ -6,8 +6,6 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { ProposalSession } from '../scene/index.js';
-import { videoDurationTicks } from '../project/cues.js';
-import { ticksToFrame } from '../scene/timeline.js';
 import { resolveStudioConfig } from './config.js';
 import { exportStudioProject } from './export.js';
 import { createHandStore } from './hand.js';
@@ -327,6 +325,7 @@ function sceneWriteLabel(request, summary) {
  *   projectsDir?: string,
  *   proposalsDir?: string,
  *   handDir?: string,
+ *   handStore?: ReturnType<typeof createHandStore>,
  *   handPath?: string | null,
  *   publicDir?: string,
  *   env?: NodeJS.ProcessEnv,
@@ -357,13 +356,13 @@ export function createStudioServer(options = {}) {
     runFilter: options.speech?.runFilter,
   };
   const proposalSession = new ProposalSession();
-  const handStore = createHandStore({ handPath: config.handPath, handDir: config.handDir });
+  const handStore = options.handStore ?? createHandStore({ handPath: config.handPath, handDir: config.handDir });
   const previewWorker = createPreviewWorkerRenderer(handStore);
   const thumbnailWorker = createPreviewWorkerRenderer(handStore, { omitPen: true });
   const previewPreparation = new PreviewPreparationCache({
-    render: (project, frame) => previewWorker.render(project, frame),
+    handStore,
+    render: (project, frame, hand) => previewWorker.render(project, frame, undefined, undefined, hand),
     cancelRender: () => previewWorker.cancel(),
-    identitySalt: (project) => JSON.stringify(handStore.describe(project.size)),
   });
 
   const server = createServer(async (req, res) => {
@@ -1165,52 +1164,47 @@ export function createStudioServer(options = {}) {
           const sceneId = searchParams.get('scene');
           const preparingForPlayback = sceneId === null && searchParams.get('priority') === 'playback';
           if (!preparingForPlayback) previewPreparation.pause();
+          const context = previewPreparation.captureHand(opened.project);
+          const requestHand = { resolve: () => context.hand ?? { ok: true, hand: null } };
           const prepared = sceneId === null && formatParsed.format === 'png'
-            ? previewPreparation.read(projectId, opened.project, frameParsed.frame)
+            ? previewPreparation.read(projectId, opened.project, frameParsed.frame, context)
             : null;
           if (preparingForPlayback && prepared === null) {
-            previewPreparation.prepare(projectId, opened.project, frameParsed.frame);
+            previewPreparation.prepareForPlayback(projectId, opened.project, frameParsed.frame, context);
             res.writeHead(204, {
               'Cache-Control': 'no-store',
-              'X-Preview-Ready': String(previewPreparation.status(projectId, opened.project).ready),
-              'X-Preview-Total': String(ticksToFrame(videoDurationTicks(opened.project))),
             });
             res.end();
             return;
           }
           if (prepared !== null) {
-            const status = previewPreparation.status(projectId, opened.project);
+            const status = preparingForPlayback ? null : previewPreparation.status(projectId, opened.project, context);
             res.writeHead(200, {
               'Content-Type': 'image/png',
               'Content-Length': prepared.byteLength,
               'Cache-Control': 'no-store',
               'X-Frame': String(frameParsed.frame),
-              'X-Preview-Ready': String(status.ready),
-              'X-Preview-Total': String(status.total),
+              ...(status ? { 'X-Preview-Ready': String(status.ready), 'X-Preview-Total': String(status.total) } : {}),
             });
             res.end(prepared);
             if (!preparingForPlayback) {
-              res.once('finish', () => previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1));
+              res.once('finish', () => previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1, context));
             }
             return;
           }
           if (req.destroyed || res.writableEnded) return;
-          const encoded = encodeStudioPreviewFrame(
-            opened.project,
-            frameParsed.frame,
-            formatParsed.format,
-            sceneId === null ? { hand: handStore } : { hand: handStore, sceneId },
-          );
+          const encoded = sceneId === null && formatParsed.format === 'png'
+            ? previewPreparation.renderAndStore(projectId, opened.project, frameParsed.frame,
+              (snapshot, frame, captured) => encodeStudioPreviewFrame(snapshot, frame, 'png', { hand: captured ? { resolve: () => captured } : requestHand }), context)
+            : encodeStudioPreviewFrame(opened.project, frameParsed.frame, formatParsed.format,
+              sceneId === null ? { hand: requestHand } : { hand: requestHand, sceneId });
           if (!encoded.ok) {
             sendErrors(res, 400, encoded.errors);
             return;
           }
           // Client moved on (scrub/play); skip the body so sockets do not linger in CLOSE_WAIT.
           if (req.destroyed || res.writableEnded) return;
-          if (sceneId === null && formatParsed.format === 'png') {
-            previewPreparation.store(projectId, opened.project, frameParsed.frame, encoded.body);
-          }
-          const preparationStatus = previewPreparation.status(projectId, opened.project);
+          const preparationStatus = previewPreparation.status(projectId, opened.project, context);
           res.writeHead(200, {
             'Content-Type': encoded.contentType,
             'Content-Length': encoded.body.byteLength,
@@ -1231,7 +1225,7 @@ export function createStudioServer(options = {}) {
           if (!preparingForPlayback) {
             res.once('finish', () => previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1));
           } else {
-            previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1);
+            previewPreparation.prepare(projectId, opened.project, frameParsed.frame + 1, context);
           }
           return;
         }

@@ -16,7 +16,7 @@ import { readPngHeader } from './png.js';
  *   schemaVersion: number, id: string, name: string,
  *   canvas: { width: number, height: number },
  *   colorRoles: Readonly<Record<string, string>>,
- *   source: { directory: string, manifest: string, manifestSha256: string },
+ *   source: { directory: string, manifest: string, manifestSha256: string, layerBytes?: Readonly<Record<string, Uint8Array>> },
  *   reference: { file: string, width: number, height: number },
  *   layers: ReadonlyArray<SceneLayer>,
  *   paths: ReadonlyArray<ScenePath>,

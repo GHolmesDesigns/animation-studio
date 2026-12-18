@@ -46,11 +46,11 @@ export function createPreviewWorkerRenderer(handStore, options = {}) {
   }
 
   return {
-    /** @param {Project} project @param {number} frame @param {string} [sceneId] @param {string} [layerId] */
-    render(project, frame, sceneId = undefined, layerId = undefined) {
+    /** @param {Project} project @param {number} frame @param {string} [sceneId] @param {string} [layerId] @param {import('./hand.js').HandResolution} [handOverride] */
+    render(project, frame, sceneId = undefined, layerId = undefined, handOverride = undefined) {
       const id = ++nextId;
       const active = startWorker();
-      const hand = options.omitPen ? { ok: true, hand: null } : handStore.resolve(project.size);
+      const hand = options.omitPen ? { ok: true, hand: null } : handOverride ?? handStore.resolve(project.size);
       return new Promise((resolve) => {
         pending.set(id, resolve);
         active.postMessage({ id, project, frame, sceneId, layerId, hand, omitPen: options.omitPen === true });

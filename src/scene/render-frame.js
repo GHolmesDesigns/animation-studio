@@ -297,7 +297,7 @@ export function layerNotDrawnShare(timeline, raster, brushDiameterPx = raster.re
 
 /**
  * @param {import('./timeline.js').Timeline} timeline
- * @param {ReadonlyMap<string, LayerRaster>} layerRasters
+ * @param {ReadonlyMap<string, Pick<LayerRaster, 'id' | 'stackIndex'>>} layerRasters
  * @returns {string[]}
  */
 function orderedLayerIds(timeline, layerRasters) {
@@ -312,6 +312,29 @@ function orderedLayerIds(timeline, layerRasters) {
   return [...stack.entries()]
     .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
     .map(([id]) => id);
+}
+
+/**
+ * Inputs determining the final picture when every raster layer is complete.
+ * Return null for a partial or unknown layer so callers retain the full timeline
+ * identity. This uses the same visibility and stacking rules as renderFrame.
+ * @param {import('./timeline.js').Timeline} timeline
+ * @param {ReadonlyArray<Pick<LayerRaster, 'id' | 'stackIndex'>>} layers
+ */
+export function completedRasterFrameInputs(timeline, layers) {
+  const ticks = frameToTicks(timeline.durationFrames);
+  if (!Number.isInteger(ticks) || ticks !== timeline.durationTicks || layers.length === 0) return null;
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  if (byId.size !== layers.length
+    || timeline.strokes.some((stroke) => !byId.has(stroke.layerId) || stroke.endTicks > ticks)
+    || (timeline.reveals ?? []).some((reveal) => !byId.has(reveal.layerId)
+      || reveal.startTicks + reveal.durationTicks > ticks)) return null;
+  return {
+    canvas: timeline.canvas,
+    layers,
+    order: orderedLayerIds(timeline, byId),
+    hidden: [...hiddenLayerIds(timeline, ticks)].sort(),
+  };
 }
 
 /**

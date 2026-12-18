@@ -52,7 +52,12 @@ export function loadLayerRasters(scene) {
   /** @type {Map<string, LayerRaster>} */
   const rasters = new Map();
   for (const layer of scene.layers) {
-    const bytes = readFileSync(join(scene.source.directory, ...layer.file.split('/')));
+    // Preview preparation may supply captured bytes so the renderer never
+    // reopens a source file that can change while a frame is in flight.
+    const captured = scene.source.layerBytes;
+    const data = captured?.[layer.file];
+    if (captured && !data) throw new Error('A captured layer is missing: ' + layer.file);
+    const bytes = captured ? Buffer.from(data) : readFileSync(join(scene.source.directory, ...layer.file.split('/')));
     const bitmap = decodePng(bytes);
     if (bitmap.width !== layer.bounds.width || bitmap.height !== layer.bounds.height) {
       throw new RangeError(
