@@ -172,8 +172,14 @@ export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw,
   if (parsed.ticks === originalTicks) {
     return { ok: /** @type {const} */ (true), posted: false, message: '', view };
   }
-  const action = field === 'cue' ? 'scene-cue' : 'scene-hold';
-  const body = field === 'cue'
+  // The last scene can have an authored, padded drawing window. Use the
+  // same end edit as the timeline so changing its pause preserves that window.
+  const end = field === 'hold' && view?.scenes.at(-1)?.id === sceneId
+    ? view.timelineDrag?.find((row) => row.kind === 'scene-end' && row.sceneId === sceneId) : null;
+  const action = end ? 'timeline-drag' : field === 'cue' ? 'scene-cue' : 'scene-hold';
+  const body = end && typeof parsed.ticks === 'number' && typeof originalTicks === 'number'
+    ? { kind: 'scene-end', sceneId, ticks: end.value + parsed.ticks - originalTicks }
+    : field === 'cue'
     ? { sceneId, cueTicks: parsed.ticks }
     : { sceneId, holdTicks: parsed.ticks };
   /** @type {Response} */

@@ -10,12 +10,32 @@ import {
   cuePreviewFrame,
   projectMetaRows,
   renderSceneTimingList,
+  saveSceneTiming,
   sceneTimingView,
   scrubMaxFrame,
   showSceneTimingError,
 } from './scene-timing.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+test('the final pause field uses the timeline end edit to preserve the authored window', async () => {
+  const view = sceneTimingView({ durationFrames: 300, scenes: [
+    { id: 'scn_a', order: 0, cueTicks: 0, durationTicks: 6000, holdTicks: 0 },
+    { id: 'scn_b', order: 1, cueTicks: 6000, durationTicks: 6000, holdTicks: 1200 },
+  ], timelineDrag: [{ kind: 'scene-end', sceneId: 'scn_b', value: 12000, offset: 10800 }] });
+  const calls = [];
+  const request = async (path, init) => {
+    calls.push({ path, body: JSON.parse(init.body) });
+    return Response.json({ ok: true, project: view });
+  };
+  const saved = await saveSceneTiming(request, 'cut', 'hold', 'scn_b', '3 s', view);
+  assert.equal(saved.ok, true);
+  assert.deepEqual(calls, [{ path: '/api/projects/cut/timing/timeline-drag',
+    body: { kind: 'scene-end', sceneId: 'scn_b', ticks: 12600 } }]);
+  await saveSceneTiming(request, 'cut', 'hold', 'scn_b', '2 s', view);
+  await saveSceneTiming(request, 'cut', 'hold', 'scn_b', 'invalid', view);
+  assert.equal(calls.length, 1, 'Unchanged or invalid input never writes');
+});
 
 /**
  * A small document stand-in so the scene list can be rendered without a browser.

@@ -10,7 +10,7 @@ import { createStudioServer } from '../src/studio/http.js';
 import { createEditorTaskFixture, SCENE_IDS, SCENE_NAMES, SCENE_TICKS } from './editor-task-fixture.mjs';
 import { openTaskBrowser, until } from './editor-task-browser.mjs';
 import { classifyEditorTask } from './editor-task-results.mjs';
-import { checkMatchedSceneTiming } from './editor-task-timing.mjs';
+import { checkMatchedSceneTiming, playbackAdvanced } from './editor-task-timing.mjs';
 import { layerFinishedFrame, sceneFinishedBoundaryFrame, sceneTimingView } from '../studio/scene-timing.js';
 import { formatMoment } from '../studio/time.js';
 import { ProjectSession } from '../src/project/index.js';
@@ -70,6 +70,16 @@ try {
   const { port } = await studio.listen();
   const base = 'http://127.0.0.1:' + port;
   browser = await openTaskBrowser(root, base);
+  // Hold preview responses during the history test to exercise edits made
+  // while a restored picture is still being prepared.
+  await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
+    "(() => { const original=window.fetch.bind(window); let release; " +
+    "const gate=new Promise(resolve => { release=resolve; }); " +
+    "window.holdTaskPreview=false; window.heldTaskPreviews=0; " +
+    "window.releaseTaskPreview=()=>{window.holdTaskPreview=false;release();}; " +
+    "window.fetch=async (...args)=>{if(window.holdTaskPreview && /\\/preview\\?/.test(String(args[0]))) {" +
+    "window.heldTaskPreviews++;await gate;}return original(...args);}; })();"
+  });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
   await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8 && !!document.querySelector('[data-word-index=\"0\"]')"), 'editor fixture');
@@ -255,9 +265,10 @@ try {
     await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[3].cueTicks / 20)), 'scene 4 playhead');
     const before = await evaluate("Number(document.querySelector('#scrub').value)");
     await click('#btn-play');
-    await until(() => evaluate("document.querySelector('#btn-play').textContent === 'Pause'"), 'playback');
-    await delay(400);
+    await until(async () => playbackAdvanced(before, await evaluate("({playing:document.querySelector('#btn-play').textContent === 'Pause',frame:Number(document.querySelector('#scrub').value)})")),
+      'playback advancement while Pause is active');
     await click('#btn-play');
+    await until(() => evaluate("document.querySelector('#btn-play').textContent === 'Play'"), 'playback paused');
     const after = await evaluate("Number(document.querySelector('#scrub').value)");
     assert.ok(after > before, 'Playback must advance from scene 4');
     return { startFrame: before, pausedFrame: after };
@@ -339,13 +350,81 @@ try {
   });
 
   await run(7, 'Make the end pause 1 s longer', async () => {
-    await selectScene(7);
+    const projectFile = join(copy, 'project.json');
+    const history = async () => (await (await fetch(base + '/api/projects/check/history')).json()).undoCount;
+    const beforeBytes = readFileSync(projectFile);
+    const beforeTree = fingerprint(copy);
+    const undoCount = await history();
+    await click('#timeline-end-pause-' + SCENE_IDS[7]);
+    await until(() => evaluate("document.activeElement?.id === 'selected-scene-hold-scn_008-'"), 'pause field focus');
+    assert.equal(await evaluate("document.querySelector('.selected-scene-title')?.id"), 'selected-scene-' + SCENE_IDS[7]);
+    assert.deepEqual(fingerprint(copy), beforeTree, 'Selecting the end pause must not write');
+    assert.equal(await history(), undoCount, 'Selecting the end pause adds no Undo step');
+    await evaluate("document.querySelector('#timeline-end-pause-scn_008').focus({preventScroll:true})");
+    assert.equal(await evaluate("document.activeElement?.id"), 'timeline-end-pause-' + SCENE_IDS[7]);
+    await key('Enter', 'Enter', 13, 0, '\r');
+    await until(() => evaluate("document.activeElement?.id === 'selected-scene-hold-scn_008-'"), 'keyboard pause field focus');
+    assert.deepEqual(fingerprint(copy), beforeTree, 'Keyboard selection must not write');
+    assert.equal(await history(), undoCount, 'Keyboard selection adds no Undo step');
     const before = disk().scenes[7].holdTicks;
     const desired = before + 600;
     await until(() => evaluate("!!document.querySelector('#selected-scene-hold-scn_008-')"), 'end pause field');
     await edit('#selected-scene-hold-scn_008-', (desired / 600).toFixed(2));
-    const project = await readWhen((p) => p.scenes[7].holdTicks === desired, 'saved end pause');
-    return { beforeTicks: before, savedTicks: project.scenes[7].holdTicks };
+    await readWhen((p) => p.scenes[7].holdTicks === desired, 'saved end pause');
+    const fieldBytes = readFileSync(projectFile);
+    assert.equal(await history(), undoCount + 1, 'The field adds one Undo step');
+    async function undo() {
+      await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo enabled');
+      await click('#history-undo');
+      await readWhen((p) => p.scenes[7].holdTicks === before, 'restored end pause');
+      assert.deepEqual(readFileSync(projectFile), beforeBytes, 'Undo restores the project bytes');
+      assert.equal(await history(), undoCount, 'Undo restores the previous history depth');
+    }
+    await evaluate('window.holdTaskPreview = true');
+    await undo();
+    await until(() => evaluate('window.heldTaskPreviews > 0'), 'held history preview');
+    const edge = '#timeline-drag-scene-end-' + SCENE_IDS[7];
+    const edgeVisibility = await control(edge, 'drag');
+    assert.equal(edgeVisibility.visible, true, 'The pause resize edge is visible at Whole video zoom');
+    const scenes = disk().scenes;
+    const scale = await evaluate("(() => {const a=document.querySelector('#timeline-scene-scn_001').getBoundingClientRect();" +
+      "const b=document.querySelector('#timeline-scene-scn_002').getBoundingClientRect();return b.left-a.left;})()")
+      / ((scenes[1].cueTicks - scenes[0].cueTicks) / 600);
+    const x = (edgeVisibility.rect.left + edgeVisibility.rect.right) / 2;
+    const y = (edgeVisibility.rect.top + edgeVisibility.rect.bottom) / 2;
+    task.clicks++;
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + scale, y, button: 'left', buttons: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + scale, y, button: 'left', clickCount: 1 });
+    await readWhen((p) => p.scenes[7].holdTicks === desired, 'dragged end pause');
+    const dragBytes = readFileSync(projectFile);
+    if (!dragBytes.equals(fieldBytes)) {
+      const differences = [];
+      const compare = (a, b, path = '') => {
+        if (a === b) return;
+        if (a && b && typeof a === 'object' && typeof b === 'object') {
+          for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) compare(a[key], b[key], path + '/' + key);
+        } else if (differences.length < 20) differences.push([path, a, b]);
+      };
+      compare(JSON.parse(fieldBytes), JSON.parse(dragBytes));
+      assert.fail('Field and drag project differences: ' + JSON.stringify(differences));
+    }
+    assert.equal(await history(), undoCount + 1, 'The drag adds one Undo step');
+    await evaluate('window.releaseTaskPreview()');
+    await undo();
+    await click(edge, true);
+    const accessible = await evaluate("(() => {const e=document.querySelector('#timeline-drag-scene-end-scn_008');" +
+      "return {focused:document.activeElement===e, label:e.getAttribute('aria-label'),tabIndex:e.tabIndex};})()");
+    assert.equal(accessible.focused, true, 'The resize edge accepts keyboard focus');
+    assert.match(accessible.label, /Resize end pause/);
+    assert.ok(accessible.tabIndex >= 0, 'The resize edge is in the tab order');
+    await key('ArrowRight', 'ArrowRight', 39, 8);
+    await readWhen((p) => p.scenes[7].holdTicks === desired, 'keyboard end pause');
+    assert.deepEqual(readFileSync(projectFile), fieldBytes, 'Keyboard and field save the same project bytes');
+    assert.equal(await history(), undoCount + 1, 'The keyboard edit adds one Undo step');
+    await undo();
+    return { beforeTicks: before, fieldTicks: desired, dragTicks: desired, keyboardTicks: desired,
+      allUndone: true, selectionUnchanged: true };
   });
 
   await run('C202', 'Check word picks and layer-only Match', async () => {

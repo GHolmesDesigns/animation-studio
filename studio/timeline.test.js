@@ -282,3 +282,22 @@ test('a controlled layer selection follows the panel and reports timeline choice
   assert.equal(doc.getElementById('timeline-layer-lyr_a').getAttribute('aria-pressed'), 'true');
   assert.equal(doc.getElementById('timeline-layer-lyr_b').getAttribute('aria-pressed'), 'false');
 });
+
+test('the end pause has a visible label at zero and selects the last scene without editing', () => {
+  const view = project(57, 6);
+  const before = structuredClone(view);
+  const { doc, root } = fakeDocument();
+  const selected = [];
+  const edits = [];
+  renderTimeline(doc, root, view, 'scn_1', 0, {
+    onSeek() {}, onSelectScene() {}, onSelectEndPause: (id) => selected.push(id),
+    onDrag: (...args) => edits.push(args),
+  });
+  const pause = doc.getElementById('timeline-end-pause-scn_6');
+  assert.ok(pause, 'The end pause is available even when it is zero');
+  assert.equal(pause.textContent, 'End pause 0 s');
+  pause.fire('click');
+  assert.deepEqual(selected, ['scn_6']);
+  assert.deepEqual(edits, []);
+  assert.deepEqual(view, before);
+});

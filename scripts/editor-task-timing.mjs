@@ -16,3 +16,8 @@ export function checkMatchedSceneTiming(project, expectedStarts, narrationTicks,
   assert.equal(videoEndTicks, narrationTicks, 'The matched video must end with the narration');
   return { sceneTiming, narrationEndTicks: narrationTicks, videoEndTicks };
 }
+
+/** Only a playing preview whose scrubber has moved can be paused for task 4. */
+export function playbackAdvanced(startFrame, state) {
+  return state?.playing === true && Number.isSafeInteger(state.frame) && state.frame > startFrame;
+}

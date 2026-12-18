@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sceneTimingView } from './scene-timing.js';
 import { buildTimelineModel } from './timeline.js';
-import { dragLabel, dragValue } from './timeline-drag.js';
+import { bindTimelineDrag, dragLabel, dragValue } from './timeline-drag.js';
 
 const target = { kind: 'layer-start', sceneId: 'scn_001', layerId: 'lyr_a', value: 1200,
   min: 0, max: 3600, offset: 0, minName: 'Scene', maxName: 'Outline' };
@@ -34,6 +34,47 @@ test('a scene end snaps in absolute time and labels its saved pause', () => {
   const nearby = { ...context, frame: 0, scenes: [], words: [{ startTicks: 6080 }] };
   assert.equal(dragValue(end, 6020, 20, nearby, false), 6080);
   assert.equal(dragLabel({ ...end, offset: 0 }, 6600, 6600), '11 s');
+});
+
+test('the end-pause edge previews and commits one frame-snapped edit on release', () => {
+  const elements = new Map();
+  const make = () => {
+    const listeners = {};
+    return { style: { cssText: '' }, textContent: '', setAttribute() {}, getAttribute() { return null; }, focus() {}, setPointerCapture() {},
+      addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
+      fire(type, event) { for (const fn of listeners[type] ?? []) fn({ preventDefault() {}, stopImmediatePropagation() {}, ...event }); },
+      remove() {} };
+  };
+  const track = { append(el) { elements.set(el.id, el); }, getBoundingClientRect: () => ({ width: 500 }) };
+  const pause = make();
+  pause.parentElement = track;
+  pause.style.left = '270px'; pause.style.width = '132px'; pause.textContent = 'End pause 1 s';
+  elements.set('timeline-end-pause-scn_a', pause);
+  const doc = { getElementById: (id) => elements.get(id), createElement: make, body: { append() {} } };
+  const root = { ownerDocument: doc, querySelector() {} };
+  const end = { kind: 'scene-end', sceneId: 'scn_a', value: 6000, min: 5400, max: null,
+    offset: 5400, minName: 'Outline', maxName: '' };
+  const edits = [];
+  bindTimelineDrag(root, { ...context, targets: [end], scenes: [] }, 30, (...args) => edits.push(args));
+  const handle = elements.get('timeline-drag-scene-end-scn_a');
+  assert.ok(handle, 'A keyboard and pointer resize handle exists');
+  const pointer = { button: 0, pointerId: 4, clientX: 100, clientY: 100, altKey: true };
+  handle.fire('pointerdown', pointer);
+  handle.fire('pointermove', { ...pointer, clientX: 130 });
+  assert.equal(pause.textContent, 'End pause 2 s');
+  assert.deepEqual(edits, [], 'Dragging previews without saving');
+  handle.fire('pointerup', { ...pointer, clientX: 130 });
+  assert.deepEqual(edits, [[end, 6600]]);
+  assert.equal(pause.textContent, 'End pause 1 s', 'The preview is restored until the save returns');
+  handle.fire('pointerdown', pointer);
+  handle.fire('pointermove', { ...pointer, clientX: 70 });
+  handle.fire('pointercancel', pointer);
+  assert.equal(edits.length, 1, 'Canceled drags do not save');
+  handle.fire('keydown', { key: 'ArrowRight', shiftKey: true });
+  assert.deepEqual(edits[1], [end, 6600], 'Shift+Right adds one second');
+  handle.fire('pointerdown', pointer);
+  handle.fire('pointerup', { ...pointer, clientX: 130 });
+  assert.deepEqual(edits[2], [end, 6600], 'A release after a coalesced move still saves the drag');
 });
 
 test('a pathless draw layer is shown at its actual visibility time', () => {
