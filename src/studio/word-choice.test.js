@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { matchPhrase, phraseTokens, spokenWords } from '../production/phrase.js';
-import { sceneWordBounds, sceneWordChoice } from './word-choice.js';
+import { sceneWordBounds, sceneWordChoice, savedSceneWordIndex } from './word-choice.js';
 
 function project(text, phrases = [null, null, null]) {
   const words = text.split(' ').map((word, i) => ({ text: word, startTicks: i * 60, endTicks: i * 60 + 40 }));
@@ -73,4 +73,14 @@ test('scene boundaries follow the matcher through markers and repeated words wit
   p.scenes[0].phrase = null;
   assert.match(sceneWordBounds(p, 'scn_1').message, /Scene 1 first/);
   assert.match(sceneWordBounds(p, 'missing').message, /no longer exists/);
+});
+
+test('the saved opening resolves repeated words in scene order without changing the project', () => {
+  const p = project('Open the blue door now [MUSIC] Open the green window today Finish with a smile',
+    ['Open the blue door', 'Open the green window', null]);
+  const before = structuredClone(p);
+  assert.equal(savedSceneWordIndex(p, 'scn_1', 0), 6);
+  assert.equal(savedSceneWordIndex(p, 'scn_2', 6), null);
+  assert.equal(savedSceneWordIndex(p, 'scn_1', 100), null);
+  assert.deepEqual(p, before);
 });

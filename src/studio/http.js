@@ -39,7 +39,7 @@ import { createPreviewWorkerRenderer } from './preview-worker-renderer.js';
 import { homeProjectExports } from './home.js';
 import { postStudioMusic, removeStudioMusic, setStudioMusicGain } from './music.js';
 import { createWaveformCache } from './audio-waveform.js';
-import { sceneWordBounds, sceneWordChoice } from './word-choice.js';
+import { sceneWordBounds, sceneWordChoice, savedSceneWordIndex } from './word-choice.js';
 import { resolvePathUnderRoot, resolveProjectPath, studioError } from './paths.js';
 import {
   decodePathSegment,
@@ -848,7 +848,10 @@ export function createStudioServer(options = {}) {
         const opened = openStudioProject(config.projectsDir, decoded.value);
         if (!opened.ok) { sendErrors(res, 404, opened.errors); return; }
         if (rawIndex === null) {
-          sendJson(res, 200, sceneWordBounds(opened.project, sceneId)); return;
+          const bounds = sceneWordBounds(opened.project, sceneId);
+          sendJson(res, 200, bounds.ok
+            ? { ...bounds, savedWordIndex: savedSceneWordIndex(opened.project, sceneId, bounds.afterIndex) }
+            : bounds); return;
         }
         const choice = sceneWordChoice(opened.project, sceneId, Number(rawIndex));
         if (!choice.ok) { sendErrors(res, 400, [studioError('word-choice.invalid', '/word-choice', choice.message)]); return; }

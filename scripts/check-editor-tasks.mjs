@@ -244,6 +244,14 @@ try {
       await readWhen((p) => p.scenes[i].phrase?.startsWith(SCENE_NAMES[i]), 'saved opening for ' + SCENE_NAMES[i]);
       await until(() => evaluate("!document.querySelector('.word-picker-action')?.disabled || !document.querySelector('.word-picker-words [aria-pressed=true]')"),
         'word choice completion');
+      const afterSave = fingerprint(copy);
+      await click('.opening-word-row[data-scene-id="' + SCENE_IDS[i] + '"]');
+      await until(() => evaluate("document.querySelector(" + JSON.stringify(opening)
+        + ")?.getAttribute('aria-label')?.includes('Saved opening word')"
+        + " && document.querySelector(" + JSON.stringify(opening) + ")?.getAttribute('aria-current') === 'true'"),
+        'saved opening mark after reselecting ' + SCENE_NAMES[i]);
+      assert.match(await evaluate("document.querySelector('.word-picker-note').textContent"), /match to narration/);
+      assert.deepEqual(fingerprint(copy), afterSave, 'Reselecting the saved opening must not write');
     }
     const phrases = disk().scenes.map((scene) => scene.phrase);
     assert.ok(phrases.every((phrase, i) => phrase?.startsWith(SCENE_NAMES[i])));
