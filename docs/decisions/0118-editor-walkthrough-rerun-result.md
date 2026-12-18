@@ -32,7 +32,8 @@ report covers them.
 
 ## Results
 
-Owner times are as reported. The saved-project column comes from the project
+Owner times are as reported. The owner accepted recording the timing gaps for this run.
+The saved-project column comes from the project
 file and its history after the run.
 
 | Task | Owner report and time | Saved project |
@@ -73,11 +74,11 @@ The private evidence remains outside the repository: `owner-run-notes-private.md
 `originals-before-private.json`, `originals-after-owner-run-private.json`,
 `owner-copy-before-private.json` and `owner-copy-after-private.json`.
 
-## Draft follow-up cards
+## Follow-up cards
 
-These drafts have not been filed.
+These follow-up cards were filed as #440 through #445. The next walkthrough is tracked in #446.
 
-| Draft | Outcome and scope |
+| Card | Outcome and scope |
 | --- | --- |
 | 1. Mark the saved opening word in the word list | Outline the scene's saved opening word rather than its current start. Say that starts move when Match to narration runs. Covers task 2. |
 | 2. Show every Match to narration result where the user is looking | Show success, refusal and cut offers beside the button at 1440 × 900 with no scrolling. Never ignore a click without saying why. Covers task 3. |
@@ -90,7 +91,8 @@ These drafts have not been filed.
 
 The Wave 23 exit test fails. The C193 check confirms that the controls can be
 reached and that they work. It cannot show whether a person reads the result
-correctly, and in this run the screen and the saved project disagreed twice.
+correctly, and in this run the owner reports for tasks 3 and 5 to 7 differed from the
+saved project. What appeared on screen is UNV.
 The next walkthrough should compare the owner's account with the saved project
 after each task. This record makes no product fixes and does not change the
 rule, matching, export, grading, Compose, Deliver or Home.
