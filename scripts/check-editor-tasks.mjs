@@ -76,9 +76,15 @@ try {
     "(() => { const original=window.fetch.bind(window); let release; " +
     "const gate=new Promise(resolve => { release=resolve; }); " +
     "window.holdTaskPreview=false; window.heldTaskPreviews=0; " +
+    "window.matchRequests=0; window.holdTaskMatch=false; window.holdTaskUndo=false; " +
+    "window.releaseTaskMatch=()=>{window.holdTaskMatch=false;window.matchRelease?.();}; " +
+    "window.releaseTaskUndo=()=>{window.holdTaskUndo=false;window.undoRelease?.();}; " +
     "window.releaseTaskPreview=()=>{window.holdTaskPreview=false;release();}; " +
     "window.fetch=async (...args)=>{if(window.holdTaskPreview && /\\/preview\\?/.test(String(args[0]))) {" +
-    "window.heldTaskPreviews++;await gate;}return original(...args);}; })();"
+    "window.heldTaskPreviews++;await gate;} const path=String(args[0]); " +
+    "if(path.endsWith('/time-to-narration')){window.matchRequests++;if(window.holdTaskMatch)await new Promise(r=>window.matchRelease=r);} " +
+    "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
+    "return original(...args);}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -259,9 +265,46 @@ try {
   });
 
   await run(3, 'Match to narration', async () => {
+    // A six-scene project with a short speech gap must offer a cut without saving.
+    const cutFixture = createEditorTaskFixture(join(root, 'cut-fixture'), { sceneCount: 6, shortGap: true });
+    const cutCopy = join(projects, 'cut');
+    cpSync(cutFixture.project, cutCopy, { recursive: true });
+    const cutBefore = fingerprint(cutCopy);
+    await browser.navigate(base + '/projects/cut?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'six-scene match control');
+    await evaluate('window.holdTaskMatch=true');
+    await click('#animate-time-to-narration');
+    await until(() => evaluate("typeof window.matchRelease === 'function'"), 'held match');
+    assert.equal((await control('#animate-time-to-narration-progress', 'read')).visible, true, 'Progress must be visible beside Match');
+    await evaluate('window.releaseTaskMatch()');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('Nothing has been saved.')"), 'cut refusal');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Refusal must be visible beside Match');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-result h3')?.textContent"), 'Timing refused');
+    assert.deepEqual(fingerprint(cutCopy), cutBefore, 'A refused match must leave the project untouched');
+    await click('.opening-word-row[data-scene-id="scn_003"]');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Selecting a scene must keep the refusal visible');
+    assert.deepEqual(fingerprint(cutCopy), cutBefore, 'Selecting a scene must leave the project untouched');
+    await browser.navigate(base + '/projects/check?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'original match control');
     const before = disk();
     await click('#animate-time-to-narration');
     await until(() => evaluate("!!document.querySelector('.animate-time-to-narration-summary')"), 'match summary');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Success must be visible beside Match');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), /updated\./);
+    const matchedBytes = readFileSync(join(copy, 'project.json'));
+    const beforeUndo = matchedBytes;
+    await evaluate('window.holdTaskUndo=true');
+    await click('#history-undo');
+    await until(() => evaluate("typeof window.undoRelease === 'function'"), 'held Undo');
+    const requests = await evaluate('window.matchRequests');
+    await click('#animate-time-to-narration');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('Wait for Undo')"), 'Undo explanation');
+    assert.equal(await evaluate('window.matchRequests'), requests, 'An ignored click must not start a match');
+    assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeUndo, 'An ignored click must not write');
+    await evaluate('window.releaseTaskUndo()');
+    await until(() => evaluate("!document.querySelector('#history-redo')?.disabled"), 'Undo completed');
+    await click('#history-redo');
+    await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
     // The matcher starts each later scene 21 frames before its opening word.
     const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
     return checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,

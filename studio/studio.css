@@ -1084,8 +1084,7 @@ body {
   margin: var(--space-2) 0 0;
 }
 
-.animate-time-to-narration-block #animate-time-to-narration-progress[hidden],
-.animate-time-to-narration-block #animate-time-to-narration-status:empty {
+.animate-time-to-narration-block #animate-time-to-narration-progress[hidden] {
   display: none;
 }
 

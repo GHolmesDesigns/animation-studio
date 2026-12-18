@@ -36,6 +36,7 @@ import { formatLength, formatMoment } from './time.js';
  *   nearMissProposal?: import('../src/studio/near-miss-fit.js').NearMissProposal,
  *   nearMissId?: string,
  *   stoppedAt?: { step?: string, scene?: string | null },
+ *   uncertain?: boolean,
  *   refused: true,
  * }} AnimateTimeToNarrationResult
  */
@@ -156,6 +157,21 @@ export function timeToNarrationProgressLabel(step, scene) {
   if (step === 'fit') return `Fitting scene drawing into its narration window${sceneLabel}…`;
   if (step === 'save') return 'Saving timed project…';
   return 'Matching to narration…';
+}
+
+/** @param {ReadonlyArray<import("./selected-item-panel.js").PanelEdit>} changes */
+export function timeToNarrationChangedStatus(changes) {
+  if (!changes.length) return "No timing changed.";
+  const scenes = changes.filter(change => change.field === "scene-cue" || change.field === "scene-hold").length;
+  const layers = changes.length - scenes;
+  const sceneText = scenes + (scenes === 1 ? " scene" : " scenes");
+  const layerText = layers + (layers === 1 ? " layer" : " layers");
+  return (scenes && layers ? sceneText + " and " + layerText : scenes ? sceneText : layerText) + " updated.";
+}
+
+/** A refusal leaves the saved project unchanged. */
+export function timeToNarrationRefusalStatus() {
+  return 'Timing refused. Nothing has been saved.';
 }
 
 /**
@@ -322,6 +338,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
     return {
       ok: false,
       refused: true,
+      uncertain: true,
       message: error instanceof Error ? error.message : 'Timing to narration was refused.',
     };
   }
@@ -408,6 +425,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
   return {
     ok: false,
     refused: true,
+    uncertain: true,
     message: 'Timing to narration was refused.',
   };
 }
@@ -447,8 +465,8 @@ function actionButton(doc, label, className, onClick, options = {}) {
  * }} [handlers]
  */
 export function renderAnimateTimeToNarration(doc, root, project, scenes, handlers = {}) {
-  const reason = timeToNarrationDisabledReason(project, scenes);
   const busy = handlers.busy === true;
+  const reason = busy ? 'Matching to narration is in progress.' : timeToNarrationDisabledReason(project, scenes);
   const disabled = busy || reason !== '';
   const reasonId = 'animate-time-to-narration-reason';
 

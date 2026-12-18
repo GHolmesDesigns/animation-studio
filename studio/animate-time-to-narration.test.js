@@ -18,6 +18,8 @@ import {
   renderAnimateTimeToNarrationResult,
   setAnimateTimeToNarrationStatus,
   timeToNarrationDisabledReason,
+  timeToNarrationChangedStatus,
+  timeToNarrationRefusalStatus,
   timeToNarrationProgressLabel,
 } from './animate-time-to-narration.js';
 import { renderSceneTimingList, sceneTimingView, TICKS_PER_FRAME } from './scene-timing.js';
@@ -683,4 +685,52 @@ test('a near-miss offer names the change and sends its identifier only after a c
     assert.deepEqual(result.nearMissProposal, nearMissProposal);
     assert.equal(result.nearMissId, id);
   }
+});
+
+test('an in-progress match explains why the button is unavailable', () => {
+  const doc = timeDocument();
+  renderAnimateTimeToNarration(doc, doc.root, sampleProject(), [
+    { sceneId: 'scn_open', phrase: 'hello world again' },
+    { sceneId: 'scn_close', phrase: null },
+  ], { busy: true });
+  const button = walk(doc.root).find((el) => el.id === 'animate-time-to-narration');
+  const reason = walk(doc.root).find((el) => el.id === 'animate-time-to-narration-reason');
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute('aria-describedby'), 'animate-time-to-narration-reason');
+  assert.match(reason?.textContent ?? '', /matching.*progress/i);
+});
+
+test('the adjacent result names saved scene and layer changes or confirms no timing changed', () => {
+  const status = { textContent: '', hidden: false };
+  setAnimateTimeToNarrationStatus(status, timeToNarrationChangedStatus([]));
+  assert.equal(status.textContent, 'No timing changed.');
+  setAnimateTimeToNarrationStatus(status, timeToNarrationChangedStatus([
+    { field: 'scene-cue', sceneId: 'a', raw: '' },
+    { field: 'layer-cue', sceneId: 'a', layerId: 'line', raw: '' },
+  ]));
+  assert.equal(status.textContent, '1 scene and 1 layer updated.');
+  assert.equal(status.hidden, false);
+});
+
+test('a refused match and a cut offer identify that nothing was saved beside the action', () => {
+  const status = { textContent: '', hidden: false };
+  for (const refusal of [
+    { message: 'The opening word was not found.' },
+    { message: 'The incoming wipe cannot fit.', cutProposal: [{ sceneId: 'scn_next', cueTicks: 820, firstDrawTicks: 820, wordStartTicks: 810, previousEndTicks: 805 }], cutProposalId: 'a'.repeat(64) },
+  ]) {
+    const doc = timeDocument();
+    renderAnimateTimeToNarrationResult(doc, doc.resultRoot, { project: { scenes: [{ id: 'scn_next', name: 'Next' }] }, refusal });
+    setAnimateTimeToNarrationStatus(status, timeToNarrationRefusalStatus());
+    assert.match(status.textContent, /Timing refused.*Nothing has been saved/);
+    assert.ok(walk(doc.resultRoot).some(el => el.textContent === 'Timing refused'));
+    assert.ok(walk(doc.resultRoot).some(el => el.textContent.includes(refusal.cutProposal ? 'incoming wipe' : 'opening word')));
+  }
+});
+
+test('match progress and status are adjacent to the action and announced', () => {
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  const line = html.split('class="narration-match-line"')[1]?.split('id="animate-time-to-narration-result"')[0] ?? '';
+  assert.match(line, /animate-time-to-narration-controls/);
+  assert.match(line, /animate-time-to-narration-progress[^>]*aria-live="polite"/);
+  assert.match(line, /animate-time-to-narration-status[^>]*aria-live="polite"/);
 });
