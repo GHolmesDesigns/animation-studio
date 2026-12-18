@@ -20,22 +20,20 @@ The completed-boundary picture matched, the source fixture's 61 file hashes
 were unchanged, and the browser made no external requests.
 
 The outgoing fingerprint uses the shared renderer’s completed-layer order and
-visibility, the layer metadata and the SHA-256 of each source file. Incomplete
-or unknown layers retain the full scene identity. Endpoint fingerprints are reused while their source hashes agree. Each access
-checks file identity, size and timestamps before reusing a source hash. Changed
-files are hashed again. Preparation jobs include source hashes, and a render is
-checked again before its picture is stored.
+visibility, layer metadata and the SHA-256 of each source file. Incomplete or
+unknown layers retain the full scene identity. Endpoint fingerprints are reused
+while their source hashes agree.
 
-A disposable six-scene benchmark used six separate 1920 × 1080 noisy PNGs of
-8,298,078 bytes each. One run measured synchronous preparation at 35.23 ms
-cold, 0.12 ms warm, and 0.28 ms after a scene edit. The baseline measured
-0.51 ms, 0.12 ms, and 0.11 ms respectively. These figures cover preparation
-scheduling and hashing, with no frame rendering. The operating system file
-cache was warm after fixture creation.
+Source hashes come from the bytes read on access. A scan hashes each distinct
+layer path once and shares the result within that scan. A render carries the
+captured layer bytes to the renderer, and the source identity is checked again
+before storing the picture. Cache reads validate the requested picture against
+current source bytes.
 
-A second synthetic run with six separate 8,298,078-byte HD PNGs measured
-35.03 ms cold preparation, 1.60 ms warm, and 0.83 ms after a scene edit.
-The prior implementation measured 34.61 ms, 0.13 ms, and 0.23 ms. One thousand
-cached reads took 95.40 ms with revalidation and 45.14 ms previously. These are
-single-run local timings with warm OS file cache. Unchanged files are not read
-in full on each access.
+Each preview request captures the resolved hand and its content identity once.
+The captured hand is used for both the request’s cache identity and its render.
+Background renders capture and recheck their own inputs. A playback miss avoids
+another project scan only while the same project object, generation and hand
+identity have an active preparation job. Saved replacements and changed hands
+receive the normal preparation checks. Out-of-band source changes are still checked on reads and
+render snapshots.
