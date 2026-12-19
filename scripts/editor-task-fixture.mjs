@@ -44,7 +44,9 @@ function localSpeech(root, texts) {
   } catch { return null; }
 }
 
-export function createEditorTaskFixture(root) {
+export function createEditorTaskFixture(root, options = {}) {
+  const names = SCENE_NAMES.slice(0, options.sceneCount ?? SCENE_NAMES.length);
+  const ids = SCENE_IDS.slice(0, names.length);
   mkdirSync(root, { recursive: true });
   const art = denseScene(root, [
     { id: 'lyr_first', name: 'First drawing', lengths: [90] },
@@ -52,17 +54,17 @@ export function createEditorTaskFixture(root) {
     { id: 'lyr_third', name: 'Third drawing', lengths: [130] },
   ]);
   const session = new ProjectSession();
-  requireOk(session.create('editor-check', 'Synthetic timing walkthrough', SCENE_NAMES.map((name, i) => ({
+  requireOk(session.create('editor-check', 'Synthetic timing walkthrough', names.map((name, i) => ({
     scene: remasterScene(art, SCENE_IDS[i], name), cueTicks: i * SCENE_TICKS,
   }))));
-  for (const id of SCENE_IDS) requireOk(session.fitSceneDrawWindow(id, SCENE_TICKS));
+  for (const id of ids) requireOk(session.fitSceneDrawWindow(id, SCENE_TICKS));
 
-  const texts = [...SCENE_NAMES, 'marks', 'the', 'scene'];
+  const texts = [...names, 'marks', 'the', 'scene'];
   const speech = localSpeech(root, texts);
   const rate = 12000;
-  const wav = buildPcmWav({ durationTicks: SCENE_NAMES.length * SCENE_TICKS, sampleRate: rate });
+  const wav = buildPcmWav({ durationTicks: names.length * SCENE_TICKS, sampleRate: rate });
   const words = [];
-  SCENE_NAMES.forEach((name, scene) => {
+  names.forEach((name, scene) => {
     [name, 'marks', 'the', 'scene'].forEach((text, position) => {
       const startSeconds = scene * 6 + position * 1.25;
       const source = speech?.[texts.indexOf(text)];
@@ -80,7 +82,8 @@ export function createEditorTaskFixture(root) {
         }
         wav.writeInt16LE(value, 44 + (start + i) * 2);
       }
-      words.push({ text, startSeconds, endSeconds: startSeconds + count / rate });
+      const endSeconds = options.shortGap && scene === 0 && position === 3 ? 5.99 : startSeconds + count / rate;
+      words.push({ text, startSeconds, endSeconds });
     });
   });
   const wavPath = join(root, 'narration.wav');
@@ -90,6 +93,7 @@ export function createEditorTaskFixture(root) {
   writeFileSync(wordsPath, JSON.stringify({ narrationSha256: session.project.narration.sha256,
     engine: 'synthetic', model: speech ? 'local-speech' : 'timed-tone-fixture', words }));
   requireOk(session.importNarrationWords(wordsPath));
+  if (options.shortGap) for (let i = 0; i < ids.length; i++) requireOk(session.setScenePhrase(ids[i], names[i] + ' marks the'));
   const project = join(root, 'project');
   requireOk(session.save(project));
   return { project, audioKind: speech ? 'local synthetic speech' : 'timed tone fallback' };

@@ -120,6 +120,8 @@ import {
   renderAnimateTimeToNarrationResult,
   setAnimateTimeToNarrationStatus,
   timeToNarrationProgressLabel,
+  timeToNarrationRefusalStatus,
+  timeToNarrationChangedStatus,
   timeToNarrationDisabledReason,
 } from './animate-time-to-narration.js';
 
@@ -253,6 +255,7 @@ function showSavedTiming(view, edit) {
 
 function noteStudioHistory() {
   timingReceipt.clear();
+  setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
   if (!historyControls) return;
   void historyControls.noteEdit();
 }
@@ -994,7 +997,6 @@ function setNarrationProgress(text) {
 function setTimeToNarrationProgress(text) {
   if (!animateTimeToNarrationProgress) return;
   animateTimeToNarrationProgress.textContent = text;
-  animateTimeToNarrationProgress.hidden = text === '';
 }
 
 /**
@@ -1261,28 +1263,39 @@ async function onNarrationWordsChosen(file) {
 
 /** @param {string[]} [cutSceneIds] @param {string} [cutProposalId] @param {string} [nearMissId] */
 async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
-  if (currentProjectId === null || timeToNarrationBusy || historyStepPending || currentTimingView === null) return;
+  if (timeToNarrationBusy) return;
+  if (historyStepPending) {
+    setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, 'Wait for Undo or Redo to finish, then match again. Nothing has been saved.');
+    return;
+  }
+  if (currentProjectId === null || currentTimingView === null) {
+    setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, 'Open a project before matching. Nothing has been saved.');
+    return;
+  }
   const projectId = currentProjectId;
   const generation = timingGeneration;
   timingReceipt.clear();
   timeToNarrationBusy = true;
+  setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
+  if (animateTimeToNarrationResult) renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
+  const hasPendingEdits = panelSaveQueue.pending() || timelineDragQueue.pending();
+  setTimeToNarrationProgress(timeToNarrationProgressLabel(hasPendingEdits ? 'waiting-for-edits' : undefined, null));
+  renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView);
+  let matchStarted = false;
   try {
     await timingWriteBarrier.run(generation, async () => {
       if (generation !== timingGeneration || currentProjectId !== projectId || !currentTimingView) return;
       const beforeSummary = currentProjectSummary;
       const beforeView = currentTimingView;
       const scenes = currentScenePhrases(beforeSummary ?? beforeView);
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
-      if (animateTimeToNarrationResult) {
-        renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
-      }
       setTimeToNarrationProgress(timeToNarrationProgressLabel(undefined, null));
-      renderTimeToNarrationControls(beforeSummary ?? beforeView);
+      matchStarted = true;
       const result = await postAnimateTimeToNarration(
         projectFetch,
         projectId,
         scenes,
         (progress) => {
+          if (generation !== timingGeneration || currentProjectId !== projectId) return;
           const scene = beforeSummary?.scenes?.find((item) => item.id === progress.scene);
           setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, scene?.name));
         },
@@ -1293,10 +1306,12 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
       if (generation !== timingGeneration || currentProjectId !== projectId) return;
       if (!result.ok) {
         setTimeToNarrationProgress('');
-        const failedScene = beforeSummary?.scenes?.find((scene) => scene.id === result.sceneId);
-        const reason = failedScene && !result.message.includes(failedScene.name)
-          ? failedScene.name + ': ' + result.message : result.message;
-        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, reason);
+        const refusedScene = beforeSummary?.scenes?.find((scene) => scene.id === result.sceneId)?.name;
+        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, timeToNarrationRefusalStatus(result, refusedScene));
+        if (result.uncertain) {
+          if (animateTimeToNarrationResult) renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
+          return;
+        }
         if (animateTimeToNarrationResult) {
           renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
             project: beforeSummary,
@@ -1320,13 +1335,6 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
       setTimeToNarrationProgress('');
       const afterView = sceneTimingView(result.project);
       const changes = matchedTimingChanges(beforeView, afterView);
-      const scenesChanged = changes.filter((change) => change.field === 'scene-cue' || change.field === 'scene-hold').length;
-      const layersChanged = changes.length - scenesChanged;
-      const sceneStatus = scenesChanged + (scenesChanged === 1 ? ' scene' : ' scenes');
-      const layerStatus = layersChanged + (layersChanged === 1 ? ' layer' : ' layers');
-      const countStatus = scenesChanged && layersChanged ? sceneStatus + ' and ' + layerStatus
-        : scenesChanged ? sceneStatus : layerStatus;
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, changes.length ? countStatus + ' updated.' : 'No timing changed.');
       if (animateTimeToNarrationResult) {
         renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, {
           project: result.project,
@@ -1335,6 +1343,7 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
         });
       }
       applyNarrationProject(result.project, { preservePanel: true });
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, timeToNarrationChangedStatus(changes));
       if (changes.length) {
         const change = changes.find((item) => item.sceneId === selectedObjectSceneId && item.layerId === selectedAnimateLayerId)
           ?? changes[0];
@@ -1345,6 +1354,13 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
         timingReceipt.show(target, message);
       }
     });
+  } catch {
+    if (generation === timingGeneration && currentProjectId === projectId) {
+      setTimeToNarrationProgress('');
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, matchStarted
+        ? 'Could not confirm the match result. Reload the project to check what was saved.'
+        : 'Could not finish pending timing edits. No match was started. Reload the project to check what was saved.');
+    }
   } finally {
     if (generation === timingGeneration && currentProjectId === projectId) {
       timeToNarrationBusy = false;
@@ -3255,6 +3271,7 @@ historyControls = bindHistoryControls(document, window, {
   async beforeStep() {
     historyNoticeTargetId = document.activeElement?.closest('.selected-item-field')?.id || timingReceipt.savedTargetId();
     timingReceipt.clear();
+    setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
     historyStepPending = true;
     selectedItemRoot?.setAttribute('aria-busy', 'true');
     const hadPending = timelineDragQueue.pending() || panelSaveQueue.pending() || timingWriteBarrier.isActive(timingGeneration);

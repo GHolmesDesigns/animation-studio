@@ -36,6 +36,7 @@ import { formatLength, formatMoment } from './time.js';
  *   nearMissProposal?: import('../src/studio/near-miss-fit.js').NearMissProposal,
  *   nearMissId?: string,
  *   stoppedAt?: { step?: string, scene?: string | null },
+ *   uncertain?: boolean,
  *   refused: true,
  * }} AnimateTimeToNarrationResult
  */
@@ -150,6 +151,7 @@ export function animateTimeToNarrationErrorMessage(body) {
  */
 export function timeToNarrationProgressLabel(step, scene) {
   const sceneLabel = typeof scene === 'string' && scene.length > 0 ? ` (${scene})` : '';
+  if (step === 'waiting-for-edits') return 'Waiting for timing edits to finish before matching…';
   if (step === 'propose') return 'Proposing starts and layer words…';
   if (step === 'cues') return 'Setting scene starts…';
   if (step === 'objects') return 'Setting layer words…';
@@ -158,16 +160,64 @@ export function timeToNarrationProgressLabel(step, scene) {
   return 'Matching to narration…';
 }
 
+/** @param {ReadonlyArray<import("./selected-item-panel.js").PanelEdit>} changes */
+export function timeToNarrationChangedStatus(changes) {
+  if (!changes.length) return "No timing changed.";
+  const scenes = changes.filter(change => change.field === "scene-cue" || change.field === "scene-hold").length;
+  const layers = changes.length - scenes;
+  const sceneText = scenes + (scenes === 1 ? " scene" : " scenes");
+  const layerText = layers + (layers === 1 ? " layer" : " layers");
+  return (scenes && layers ? sceneText + " and " + layerText : scenes ? sceneText : layerText) + " updated.";
+}
+
+/**
+ * Explain the refusal beside Match while leaving the full result below.
+ * @param {{ code?: string, message?: string, uncertain?: boolean, cutProposal?: unknown, cutProposalId?: string, nearMissProposal?: { kind?: string }, nearMissId?: string }} result
+ * @param {string | undefined} [sceneName]
+ */
+export function timeToNarrationRefusalStatus(result, sceneName) {
+  if (result.uncertain) return 'Could not confirm the match result. Reload the project to check what was saved.';
+  let reason;
+  if (Array.isArray(result.cutProposal) && result.cutProposal.length && result.cutProposalId) {
+    reason = 'The wipe and pen lift cannot fit. Select the proposed cuts, then choose Use cuts and match.';
+  } else if (result.nearMissProposal?.kind === 'scene-start' && result.nearMissId) {
+    reason = 'The next scene needs to start one frame later. Review and accept the proposed delay to match.';
+  } else if (result.code === 'phrase.not-found') {
+    reason = (sceneName ? 'The opening phrase for ' + sceneName : 'The opening phrase') + ' was not found. Choose a phrase from the narration and match again.';
+  } else if (result.code === 'phrase.out-of-order') {
+    reason = (sceneName ? 'The opening phrase for ' + sceneName : 'The opening phrase') + ' is out of order. Choose phrases in narration order and match again.';
+  } else if (result.code === 'transition.not-available') {
+    reason = result.message?.includes('changed') ? 'The cut proposal changed. Match again to review current timing.'
+      : 'The cut is no longer available. Match again to review current timing.';
+  } else if (result.code === 'near-miss.not-available') {
+    reason = 'The proposed delay is no longer available. Match again to review current timing.';
+  } else if (result.code === 'plan.phrase-short') {
+    reason = 'An opening phrase is too short. Add words to the phrase and match again.';
+  } else if (result.code === 'hold.too-short') {
+    reason = 'A scene cannot finish drawing in its window. Review scene timing and match again.';
+  } else if (result.code === 'cue.not-after-previous' || result.code === 'cue.no-words-order') {
+    reason = 'A scene would start before the previous scene. Review the opening phrases and match again.';
+  } else if (result.code === 'cue.no-words-no-time' || result.code === 'cue.no-words-no-speech') {
+    reason = 'The closing scene has no spoken word or time to draw. Choose an opening phrase and match again.';
+  } else if (result.code === 'cue.no-word-gap') {
+    reason = 'No frame fits between the spoken words. Review the scene opening and match again.';
+  } else if (result.code === 'cue.drawing-no-gap') {
+    reason = 'The wipe and pen lift leave too little time. Review the scene timing and match again.';
+  } else {
+    reason = (result.message ? result.message + ' ' : 'The current scene timing could not be matched. ') + 'Review the timing and match again.';
+  }
+  return 'Timing refused. ' + reason + ' Nothing has been saved.';
+}
+
 /**
  * Visible status helper. Empty clears it.
- * @param {{ textContent?: string, hidden?: boolean } | null | undefined} status
+ * @param {{ textContent?: string } | null | undefined} status
  * @param {string} text
  */
 export function setAnimateTimeToNarrationStatus(status, text) {
   if (!status) return;
   const message = String(text ?? '');
   status.textContent = message;
-  status.hidden = message === '';
 }
 
 /**
@@ -322,6 +372,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
     return {
       ok: false,
       refused: true,
+      uncertain: true,
       message: error instanceof Error ? error.message : 'Timing to narration was refused.',
     };
   }
@@ -336,6 +387,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
           refused: true,
           message: animateTimeToNarrationErrorMessage(payload),
           code: payload?.errors?.[0]?.code,
+          uncertain: response.status >= 500 || payload?.uncertain === true,
           candidates: payload?.errors?.[0]?.candidates,
           sceneId: refusedTimingSceneId(payload, scenes),
         };
@@ -343,13 +395,15 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
         return {
           ok: false,
           refused: true,
-          message: 'Timing to narration was refused.',
+          uncertain: true,
+          message: 'The match response could not be read.',
         };
       }
     }
     return {
       ok: false,
       refused: true,
+      uncertain: response.status >= 500,
       message: `Timing to narration was refused (${response.status}).`,
     };
   }
@@ -358,7 +412,8 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
     return {
       ok: false,
       refused: true,
-      message: 'Timing to narration was refused.',
+      uncertain: true,
+      message: 'The match response could not be read.',
     };
   }
 
@@ -393,6 +448,9 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
         refused: true,
         message: animateTimeToNarrationErrorMessage(event),
         code: errors?.[0]?.code,
+        uncertain: event.uncertain === true || Boolean(errors?.some(error =>
+          error.code === 'time.failed' || error.code === 'step.threw' || error.code?.startsWith('history.')
+          || error.code === 'project.unwritable' || error.code === 'scene.write-mismatch')),
         candidates: errors?.[0]?.candidates,
         cutProposal: Array.isArray(event.cutProposal) ? event.cutProposal : undefined,
         cutProposalId: typeof event.cutProposalId === 'string' ? event.cutProposalId : undefined,
@@ -408,6 +466,7 @@ export async function postAnimateTimeToNarration(fetchImpl, projectId, scenes, o
   return {
     ok: false,
     refused: true,
+    uncertain: true,
     message: 'Timing to narration was refused.',
   };
 }
@@ -447,8 +506,8 @@ function actionButton(doc, label, className, onClick, options = {}) {
  * }} [handlers]
  */
 export function renderAnimateTimeToNarration(doc, root, project, scenes, handlers = {}) {
-  const reason = timeToNarrationDisabledReason(project, scenes);
   const busy = handlers.busy === true;
+  const reason = busy ? 'Matching to narration is in progress.' : timeToNarrationDisabledReason(project, scenes);
   const disabled = busy || reason !== '';
   const reasonId = 'animate-time-to-narration-reason';
 

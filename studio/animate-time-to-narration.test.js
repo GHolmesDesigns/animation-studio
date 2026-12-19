@@ -18,6 +18,8 @@ import {
   renderAnimateTimeToNarrationResult,
   setAnimateTimeToNarrationStatus,
   timeToNarrationDisabledReason,
+  timeToNarrationChangedStatus,
+  timeToNarrationRefusalStatus,
   timeToNarrationProgressLabel,
 } from './animate-time-to-narration.js';
 import { renderSceneTimingList, sceneTimingView, TICKS_PER_FRAME } from './scene-timing.js';
@@ -609,7 +611,7 @@ test('status helper clears and shows timing messages', () => {
   const status = { textContent: 'x', hidden: false };
   setAnimateTimeToNarrationStatus(status, '');
   assert.equal(status.textContent, '');
-  assert.equal(status.hidden, true);
+  assert.equal(status.hidden, false, 'The live region stays mounted when empty');
   setAnimateTimeToNarrationStatus(status, 'Timed the project to its narration.');
   assert.equal(status.textContent, 'Timed the project to its narration.');
   assert.equal(status.hidden, false);
@@ -683,4 +685,90 @@ test('a near-miss offer names the change and sends its identifier only after a c
     assert.deepEqual(result.nearMissProposal, nearMissProposal);
     assert.equal(result.nearMissId, id);
   }
+});
+
+test('an in-progress match explains why the button is unavailable', () => {
+  const doc = timeDocument();
+  renderAnimateTimeToNarration(doc, doc.root, sampleProject(), [
+    { sceneId: 'scn_open', phrase: 'hello world again' },
+    { sceneId: 'scn_close', phrase: null },
+  ], { busy: true });
+  const button = walk(doc.root).find((el) => el.id === 'animate-time-to-narration');
+  const reason = walk(doc.root).find((el) => el.id === 'animate-time-to-narration-reason');
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute('aria-describedby'), 'animate-time-to-narration-reason');
+  assert.match(reason?.textContent ?? '', /matching.*progress/i);
+});
+
+test('the adjacent result names saved scene and layer changes or confirms no timing changed', () => {
+  const status = { textContent: '', hidden: false };
+  setAnimateTimeToNarrationStatus(status, timeToNarrationChangedStatus([]));
+  assert.equal(status.textContent, 'No timing changed.');
+  setAnimateTimeToNarrationStatus(status, timeToNarrationChangedStatus([
+    { field: 'scene-cue', sceneId: 'a', raw: '' },
+    { field: 'layer-cue', sceneId: 'a', layerId: 'line', raw: '' },
+  ]));
+  assert.equal(status.textContent, '1 scene and 1 layer updated.');
+  assert.equal(status.hidden, false);
+});
+
+test('a refused match and a cut offer identify that nothing was saved beside the action', () => {
+  const status = { textContent: '', hidden: false };
+  for (const refusal of [
+    { message: 'The opening word was not found.' },
+    { message: 'The incoming wipe cannot fit.', cutProposal: [{ sceneId: 'scn_next', cueTicks: 820, firstDrawTicks: 820, wordStartTicks: 810, previousEndTicks: 805 }], cutProposalId: 'a'.repeat(64) },
+  ]) {
+    const doc = timeDocument();
+    renderAnimateTimeToNarrationResult(doc, doc.resultRoot, { project: { scenes: [{ id: 'scn_next', name: 'Next' }] }, refusal });
+    setAnimateTimeToNarrationStatus(status, timeToNarrationRefusalStatus({ ...refusal, code: refusal.cutProposal ? 'cue.drawing-no-gap' : 'phrase.not-found' }));
+    assert.match(status.textContent, /Timing refused.*Nothing has been saved/);
+    assert.ok(walk(doc.resultRoot).some(el => el.textContent === 'Timing refused'));
+    assert.ok(walk(doc.resultRoot).some(el => el.textContent.includes(refusal.cutProposal ? 'incoming wipe' : 'opening word')));
+  }
+});
+
+test('match progress and status are adjacent to the action and announced', () => {
+  const html = readFileSync(join(ROOT, 'studio', 'index.html'), 'utf8');
+  const line = html.split('class="narration-match-line"')[1]?.split('id="animate-time-to-narration-result"')[0] ?? '';
+  assert.match(line, /animate-time-to-narration-controls/);
+  assert.match(line, /animate-time-to-narration-progress[^>]*aria-live="polite"/);
+  assert.match(line, /animate-time-to-narration-status[^>]*aria-live="polite"/);
+});
+
+test('each refused match explains its reason and next action beside Match', () => {
+  const cases = [
+    [{ code: 'cue.drawing-no-gap', cutProposal: [{ sceneId: 'next' }], cutProposalId: 'a'.repeat(64) }, /wipe.*pen lift.*cannot fit/i, /select.*cuts.*use cuts and match/i],
+    [{ code: 'cue.drawing-no-gap', nearMissProposal: { kind: 'scene-start' }, nearMissId: 'b'.repeat(64) }, /one frame/i, /review.*delay/i],
+    [{ code: 'phrase.not-found', message: 'Opening phrase not found.' }, /phrase.*not found/i, /choose.*phrase.*match again/i],
+    [{ code: 'phrase.out-of-order', message: 'Phrase out of order.' }, /out of order/i, /narration order.*match again/i],
+    [{ code: 'transition.not-available', message: 'The cut proposal changed.' }, /cut proposal changed/i, /match again/i],
+  ];
+  for (const [refusal, reason, next] of cases) {
+    const text = timeToNarrationRefusalStatus(refusal);
+    assert.match(text, reason);
+    assert.match(text, next);
+    assert.match(text, /Nothing has been saved/);
+  }
+});
+
+test('save failures and missing streams never claim that nothing was saved', async () => {
+  for (const code of ['time.failed', 'history.unreadable', 'project.unwritable']) {
+    const result = await postAnimateTimeToNarration(async () => ndjsonResponse([
+      JSON.stringify({ type: 'error', errors: [{ code, message: 'Write failed' }] }),
+    ]), 'lesson', []);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.uncertain, true, code);
+      assert.match(timeToNarrationRefusalStatus(result), /reload.*check.*saved/i);
+      assert.doesNotMatch(timeToNarrationRefusalStatus(result), /Nothing has been saved/);
+    }
+  }
+  const missing = await postAnimateTimeToNarration(async () => new Response(null, { status: 200 }), 'lesson', []);
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.uncertain, true);
+});
+
+test('waiting for pending timing edits is distinguishable from matching', () => {
+  assert.match(timeToNarrationProgressLabel('waiting-for-edits', null), /waiting.*timing edits/i);
+  assert.match(timeToNarrationProgressLabel(undefined, null), /matching to narration/i);
 });

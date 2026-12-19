@@ -76,9 +76,16 @@ try {
     "(() => { const original=window.fetch.bind(window); let release; " +
     "const gate=new Promise(resolve => { release=resolve; }); " +
     "window.holdTaskPreview=false; window.heldTaskPreviews=0; " +
+    "window.matchRequests=0; window.holdTaskMatch=false; window.holdTaskUndo=false; window.holdTaskPanelSave=false; window.completedTaskPanelSaves=0; " +
+    "window.releaseTaskMatch=()=>{window.holdTaskMatch=false;window.matchRelease?.();}; " +
+    "window.releaseTaskUndo=()=>{window.holdTaskUndo=false;window.undoRelease?.();}; " +
     "window.releaseTaskPreview=()=>{window.holdTaskPreview=false;release();}; " +
     "window.fetch=async (...args)=>{if(window.holdTaskPreview && /\\/preview\\?/.test(String(args[0]))) {" +
-    "window.heldTaskPreviews++;await gate;}return original(...args);}; })();"
+    "window.heldTaskPreviews++;await gate;} const path=String(args[0]); " +
+    "if(path.endsWith('/time-to-narration')){window.matchRequests++;if(window.holdTaskMatch)await new Promise(r=>window.matchRelease=r);} " +
+    "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
+    "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
+    "const response=await original(...args);if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -259,13 +266,133 @@ try {
   });
 
   await run(3, 'Match to narration', async () => {
+    // Match must explain the wait while a real panel save is still in flight.
+    const waitingCopy = join(projects, 'waiting-match');
+    cpSync(copy, waitingCopy, { recursive: true });
+    await browser.navigate(base + '/projects/waiting-match?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'waiting match control');
+    await selectScene(7);
+    const waitingProject = join(waitingCopy, 'project.json');
+    const waitingBefore = JSON.parse(readFileSync(waitingProject, 'utf8'));
+    const waitingHold = waitingBefore.scenes[7].holdTicks;
+    await evaluate('window.holdTaskPanelSave=true');
+    await edit('#selected-scene-hold-scn_008-', ((waitingHold + 600) / 600).toFixed(2));
+    await until(() => evaluate("typeof window.panelSaveRelease === 'function'"), 'held panel save');
+    try {
+      await click('#animate-time-to-narration');
+      const state = await evaluate("(() => { const button=document.querySelector('#animate-time-to-narration'); const progress=document.querySelector('#animate-time-to-narration-progress'); return { disabled:button.disabled, progress:progress.textContent, live:progress.getAttribute('aria-live') }; })()");
+      assert.equal(state.disabled, true, 'Match must be disabled while waiting for a pending timing save');
+      assert.match(state.progress, /waiting.*timing edits/i, 'The pending save must be explained beside Match');
+      assert.equal(state.live, 'polite', 'The wait must be announced');
+      assert.equal((await control('#animate-time-to-narration-progress', 'read')).visible, true, 'The wait must be visible beside Match');
+      const rect = (await control('#animate-time-to-narration', 'read')).rect;
+      const point = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+      assert.equal(await evaluate('window.matchRequests'), 0, 'Repeated clicks must wait for the pending save');
+      assert.deepEqual(JSON.parse(readFileSync(waitingProject, 'utf8')), waitingBefore, 'The held save has not reached disk');
+      await evaluate('window.holdTaskMatch=true');
+    } finally {
+      await evaluate('window.holdTaskPanelSave=false;window.panelSaveRelease?.()');
+    }
+    await until(() => evaluate("typeof window.matchRelease === 'function'"), 'match after panel save');
+    assert.equal(await evaluate('window.matchRequests'), 1, 'Only one match starts');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-progress').textContent"), /matching to narration/i);
+    assert.equal(JSON.parse(readFileSync(waitingProject, 'utf8')).scenes[7].holdTicks, waitingHold + 600, 'The panel save finishes before matching');
+    await evaluate('window.releaseTaskMatch()');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('updated.')"), 'match after pending save result');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'The eventual result remains visible');
+    // Changing projects while the save is held must abandon the old match.
+    const switchingCopy = join(projects, 'switching-match');
+    cpSync(copy, switchingCopy, { recursive: true });
+    const switchingProject = join(switchingCopy, 'project.json');
+    await browser.navigate(base + '/projects/switching-match?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'switching match control');
+    await selectScene(7);
+    const switchingHold = JSON.parse(readFileSync(switchingProject, 'utf8')).scenes[7].holdTicks;
+    await evaluate('window.holdTaskPanelSave=true');
+    await edit('#selected-scene-hold-scn_008-', ((switchingHold + 600) / 600).toFixed(2));
+    await until(() => evaluate("typeof window.panelSaveRelease === 'function'"), 'held save before project switch');
+    try {
+      await click('#animate-time-to-narration');
+      await until(() => evaluate("document.querySelector('#animate-time-to-narration-progress')?.textContent.includes('Waiting for timing edits')"), 'wait before project switch');
+      await evaluate("history.pushState({},'', '/projects/boundary?mode=animate');window.dispatchEvent(new PopStateEvent('popstate'))");
+      await until(() => evaluate("document.querySelector('#project-name')?.textContent === 'Boundary'"), 'new project');
+    } finally {
+      await evaluate('window.holdTaskPanelSave=false;window.panelSaveRelease?.()');
+    }
+    await until(() => evaluate('window.completedTaskPanelSaves === 1'), 'old panel save completed');
+    await until(() => {
+      try { return JSON.parse(readFileSync(switchingProject, 'utf8')).scenes[7].holdTicks === switchingHold + 600; }
+      catch { return false; }
+    }, 'old project saved its edit');
+    await delay(200);
+    assert.equal(await evaluate('window.matchRequests'), 0, 'Switching projects must not start the abandoned match');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-progress').textContent"), '', 'The new project has no stale progress');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), '', 'The new project has no stale result');
+    // A six-scene project with a short speech gap must offer a cut without saving.
+    const cutFixture = createEditorTaskFixture(join(root, 'cut-fixture'), { sceneCount: 6, shortGap: true });
+    const cutCopy = join(projects, 'cut');
+    cpSync(cutFixture.project, cutCopy, { recursive: true });
+    const cutBefore = fingerprint(cutCopy);
+    await browser.navigate(base + '/projects/cut?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'six-scene match control');
+    await evaluate('window.holdTaskMatch=true');
+    await click('#animate-time-to-narration');
+    await until(() => evaluate("typeof window.matchRelease === 'function'"), 'held match');
+    assert.equal((await control('#animate-time-to-narration-progress', 'read')).visible, true, 'Progress must be visible beside Match');
+    await evaluate('window.releaseTaskMatch()');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('Nothing has been saved.')"), 'cut refusal');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Refusal must be visible beside Match');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-result h3')?.textContent"), 'Timing refused');
+    assert.deepEqual(fingerprint(cutCopy), cutBefore, 'A refused match must leave the project untouched');
+    await click('.opening-word-row[data-scene-id="scn_003"]');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Selecting a scene must keep the refusal visible');
+    assert.deepEqual(fingerprint(cutCopy), cutBefore, 'Selecting a scene must leave the project untouched');
+    await browser.navigate(base + '/projects/check?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'original match control');
     const before = disk();
     await click('#animate-time-to-narration');
     await until(() => evaluate("!!document.querySelector('.animate-time-to-narration-summary')"), 'match summary');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'Success must be visible beside Match');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), /updated\./);
+    const matchedBytes = readFileSync(join(copy, 'project.json'));
+    const successStatus = await evaluate("document.querySelector('#animate-time-to-narration-status').textContent");
+    await selectScene(7);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), successStatus, 'Selecting a scene preserves the match result');
+    await click('#selected-scene-hold-scn_008-', true);
+    await key('a', 'KeyA', 65, 2);
+    await key('x', 'KeyX', 88, 0, 'x');
+    await key('Enter', 'Enter', 13, 0, '\r');
+    await until(() => evaluate("document.querySelector('#selected-scene-hold-scn_008-')?.getAttribute('aria-invalid') === 'true'"), 'refused pause');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), successStatus, 'A refused edit preserves the match result');
+    assert.deepEqual(readFileSync(join(copy, 'project.json')), matchedBytes, 'A refused edit leaves the matched project unchanged');
+    await key('Escape', 'Escape', 27);
+    const hold = disk().scenes[7].holdTicks;
+    await edit('#selected-scene-hold-scn_008-', ((hold + 600) / 600).toFixed(2));
+    await readWhen((p) => p.scenes[7].holdTicks === hold + 600, 'saved pause after match');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status').textContent === ''"), 'match status cleared by saved edit');
+    await click('#history-undo');
+    await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Undo restored matched project');
+    const beforeUndo = matchedBytes;
+    await evaluate('window.holdTaskUndo=true');
+    await click('#history-undo');
+    await until(() => evaluate("typeof window.undoRelease === 'function'"), 'held Undo');
+    const requests = await evaluate('window.matchRequests');
+    await click('#animate-time-to-narration');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('Wait for Undo')"), 'Undo explanation');
+    assert.equal(await evaluate('window.matchRequests'), requests, 'An ignored click must not start a match');
+    assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeUndo, 'An ignored click must not write');
+    await evaluate('window.releaseTaskUndo()');
+    await until(() => evaluate("!document.querySelector('#history-redo')?.disabled"), 'Undo completed');
+    await click('#history-redo');
+    await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
     // The matcher starts each later scene 21 frames before its opening word.
     const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
-    return checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
-      before.scenes.map((scene) => scene.holdTicks));
+    return { ...checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
+      before.scenes.map((scene) => scene.holdTicks)), matchStatusPreservedOnSelection: true,
+      matchStatusPreservedOnRefusal: true, matchStatusClearedOnSavedEdit: true, undoRestoredMatchedBytes: true,
+      pendingSaveWaitVisible: true, repeatClickStartedNoMatch: true, singleMatchAfterSave: true, projectSwitchAbandonedMatch: true };
   });
 
   await run(4, 'Play from scene 4', async () => {
