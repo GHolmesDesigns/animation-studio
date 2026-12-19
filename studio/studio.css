@@ -2667,8 +2667,8 @@ textarea:focus-visible {
 .scene-navigation { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 .scene-navigation .control { padding: 3px 7px; font-size: 13px; }
 .scene-navigation [aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
-.scene-navigation-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 4px; }
+.scene-navigation-heading { display: grid; grid-template-columns: minmax(0, 1fr) 135px; align-items: center; gap: 4px; }
 .scene-navigation-heading .type-heading, .scene-navigation-position { margin: 0; }
-.scene-navigation-position { white-space: nowrap; }
+.scene-navigation-position { min-height: 2.4em; line-height: 1.2; text-align: right; }
 #opening-word-list { max-height: min(40vh, 20rem); overflow: auto; }
 .opening-word-row[aria-pressed="true"] .opening-word-name { font-weight: 700; }

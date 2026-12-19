@@ -223,7 +223,16 @@ try {
   await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Violet'"), 'next scene');
   assert.equal(await evaluate("document.activeElement?.id"), 'next-scene', 'Navigation keeps keyboard focus');
   assert.equal(await evaluate("document.activeElement?.matches(':focus-visible')"), true, 'Keyboard focus is visible');
-  await evaluate("(() => {const b=document.querySelector('#next-scene'); for(let i=0;i<10;i++) b.click();})()");
+  // Real pointer clicks at one fixed point must advance through successive scenes.
+  const nextPoint = await evaluate("(() => {const r=document.querySelector('#next-scene').getBoundingClientRect();" +
+    "return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2};})()");
+  for (let i = 2; i < SCENE_NAMES.length; i++) {
+    const hit = await evaluate("document.elementFromPoint(" + nextPoint.x + ',' + nextPoint.y + ")?.id");
+    assert.equal(hit, 'next-scene', 'Next remains under the pointer after each selection');
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...nextPoint, button: 'left', clickCount: 1 });
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...nextPoint, button: 'left', clickCount: 1 });
+    await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === " + JSON.stringify(SCENE_NAMES[i])), 'pointer next scene');
+  }
   await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Scarlet'"), 'last scene');
   assert.equal(await evaluate("document.querySelector('#next-scene').getAttribute('aria-disabled')"), 'true');
   assert.match(await evaluate("document.querySelector('#scene-navigation-position').textContent"), /Scene 8.*last scene/);
