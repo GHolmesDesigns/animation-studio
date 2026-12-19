@@ -21,7 +21,7 @@ export function openingWordRows(scenes, closingId = null) {
     const closing = !word && index === scenes.length - 1 && scene.id === closingId;
     const blocked = firstMissing >= 0 && index > firstMissing ? scenes[firstMissing].name : null;
     return {
-      id: scene.id, name: scene.name,
+      id: scene.id, name: scene.name, number: index + 1,
       word: word || (closing ? 'No words (closing scene)' : 'Choose a word'),
       next: index === firstMissing,
       blocked: blocked ? 'Choose ' + blocked + ' first' : '',
@@ -54,7 +54,11 @@ export function createOpeningWordList(doc, root, onSelect) {
       button.setAttribute('aria-pressed', String(row.id === selectedId));
       if (row.next) button.setAttribute('aria-current', 'step');
       const name = doc.createElement('span');
-      name.className = 'opening-word-name'; name.textContent = row.name;
+      const number = 'Scene ' + row.number;
+      const sameName = row.name.trim().toLowerCase() === number.toLowerCase();
+      name.className = 'opening-word-name'; name.textContent = sameName ? number : row.number + '. ' + row.name;
+      button.setAttribute('aria-label', number + (sameName ? '' : ', ' + row.name) + ', ' + row.word
+        + (row.next ? ', next opening word' : row.blocked ? ', ' + row.blocked : ''));
       const word = doc.createElement('span');
       word.className = 'opening-word-value'; word.textContent = row.word;
       button.append(name, word);
@@ -70,6 +74,12 @@ export function createOpeningWordList(doc, root, onSelect) {
     }
     root.replaceChildren(list);
     if (focusedId) buttons.find((button) => button.dataset.sceneId === focusedId)?.focus({ preventScroll: true });
+    const selected = buttons.find((button) => button.dataset.sceneId === selectedId);
+    if (selected && typeof root.getBoundingClientRect === 'function') {
+      const bounds = root.getBoundingClientRect(), row = selected.getBoundingClientRect();
+      if (row.top < bounds.top) root.scrollTop += row.top - bounds.top;
+      else if (row.bottom > bounds.bottom) root.scrollTop += row.bottom - bounds.bottom;
+    }
   }
   function reset() { key = ''; root.replaceChildren(); }
   return { render, reset };

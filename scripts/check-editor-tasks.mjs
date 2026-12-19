@@ -209,6 +209,42 @@ try {
   await browser.navigate(base + '/projects/check?mode=animate');
   await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8 && document.querySelector('#current-time-value')?.textContent === '0:00.00'"), 'readout reset');
 
+  // Scene navigation uses selection only, including when opening words are missing.
+  const navigationBefore = fingerprint(copy);
+  const navigationHistory = async (id) => (await (await fetch(base + '/api/projects/' + id + '/history')).json()).undoCount;
+  const navigationUndo = await navigationHistory('check');
+  assert.equal(disk().scenes[0].phrase, null, 'The first opening is initially missing');
+  assert.equal(await evaluate("document.querySelector('#previous-scene').getAttribute('aria-disabled')"), 'true');
+  await evaluate("document.querySelector('#next-scene').focus()");
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Violet'"), 'next scene');
+  assert.equal(await evaluate("document.activeElement?.id"), 'next-scene', 'Navigation keeps keyboard focus');
+  assert.equal(await evaluate("document.activeElement?.matches(':focus-visible')"), true, 'Keyboard focus is visible');
+  await evaluate("(() => {const b=document.querySelector('#next-scene'); for(let i=0;i<10;i++) b.click();})()");
+  await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Scarlet'"), 'last scene');
+  assert.equal(await evaluate("document.querySelector('#next-scene').getAttribute('aria-disabled')"), 'true');
+  assert.equal(await evaluate("document.querySelector('#timeline-scene-scn_008').getAttribute('aria-pressed')"), 'true');
+  await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[7].cueTicks / 20)), 'last scene preview');
+  await evaluate("document.querySelector('#previous-scene').click()");
+  await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Purple'"), 'previous scene');
+  await evaluate("document.querySelector('#opening-word-list').style.maxHeight='60px'; document.querySelector('.opening-word-row[data-scene-id=scn_008]').click()");
+  await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Scarlet'"), 'direct scene with missing openings');
+  assert.equal(await evaluate("(() => {const r=document.querySelector('#opening-word-list').getBoundingClientRect();" +
+    "const b=document.querySelector('.opening-word-row[aria-pressed=true]').getBoundingClientRect();return b.top >= r.top && b.bottom <= r.bottom;})()"), true, 'Selected entry is scrolled into view');
+  await evaluate("document.querySelector('#opening-word-list').style.maxHeight=''");
+  assert.deepEqual(fingerprint(copy), navigationBefore, 'Navigation leaves project files unchanged');
+  assert.equal(await navigationHistory('check'), navigationUndo, 'Navigation leaves history unchanged');
+  await browser.navigate(base + '/projects/boundary?mode=animate');
+  await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Boundary scene'"), 'single scene project');
+  assert.equal(await evaluate("document.querySelector('#previous-scene').getAttribute('aria-disabled')"), 'true');
+  assert.equal(await evaluate("document.querySelector('#next-scene').getAttribute('aria-disabled')"), 'true');
+  assert.deepEqual(fingerprint(boundaryDir), boundaryBefore, 'Project switch leaves other project unchanged');
+  await browser.navigate(base + '/projects/check?mode=animate');
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'navigation reset');
+  assert.deepEqual(fingerprint(copy), navigationBefore, 'Switching back leaves project unchanged');
+  assert.equal(await navigationHistory('check'), navigationUndo, 'Switching projects leaves history unchanged');
+
   let beforeDrawing;
   let beforeDrawingBytes;
   let beforeLayerName;

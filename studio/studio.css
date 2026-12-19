@@ -2662,3 +2662,11 @@ textarea:focus-visible {
 @media (min-width: 1024px) and (max-width: 1279px) {
   #mode-panel-animate[data-controls-collapsed="true"] { grid-template-columns: 7rem minmax(0, 1fr) 285px; }
 }
+
+/* Scene navigation remains available while a long scene list scrolls. */
+.scene-navigation { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.scene-navigation .control { padding: 3px 7px; font-size: 13px; }
+.scene-navigation [aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.scene-navigation-position { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#opening-word-list { max-height: min(40vh, 20rem); overflow: auto; }
+.opening-word-row[aria-pressed="true"] .opening-word-name { font-weight: 700; }

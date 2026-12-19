@@ -212,6 +212,11 @@
         <aside class="animate-opening-controls" aria-label="Opening words and narration">
           <section class="opening-word-section" aria-labelledby="opening-word-heading">
             <h2 id="opening-word-heading" class="type-heading">Scene opening words</h2>
+            <nav class="scene-navigation" aria-label="Scene navigation">
+              <button type="button" class="control" id="previous-scene" aria-describedby="scene-navigation-position" aria-disabled="true">Previous scene</button>
+              <button type="button" class="control" id="next-scene" aria-describedby="scene-navigation-position" aria-disabled="true">Next scene</button>
+              <span id="scene-navigation-position" class="scene-navigation-position" aria-live="polite">No scenes</span>
+            </nav>
             <div id="opening-word-list"></div>
           </section>
           <section id="animate-time-to-narration-block" class="animate-time-to-narration-block" aria-labelledby="animate-time-to-narration-heading">
