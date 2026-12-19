@@ -58,6 +58,7 @@ export function createWordPicker(doc, root, handlers) {
   /** @type {Bounds | null} */
   let bounds = null;
   let notice = '';
+  const saveRecovery = ' Check the saved opening before trying again. Reload the project if the save was uncertain.';
   /** @type {HTMLButtonElement[]} */
   let buttons = [];
   let action = doc.createElement('button'), closing = doc.createElement('button'), note = doc.createElement('p');
@@ -188,12 +189,12 @@ export function createWordPicker(doc, root, handlers) {
       busy = true; update();
       let result;
       try { result = await handlers.onChoose(sceneId, layerId, index, phrase); }
-      catch { result = { ok: false, message: 'The save could not be confirmed. Check the saved opening before trying again.' }; }
+      catch { result = { ok: false, message: 'The save could not be confirmed.' }; }
       if (token !== saveRequest) return;
       busy = false;
       if (selected === index && context.sceneId === sceneId && context.layerId === layerId) {
         if (result.ok) { selected = null; choice = null; ++request; }
-        else { choice = result; notice = (result.message ?? 'The word could not be saved.') + ' Check the saved opening before trying again.'; }
+        else { choice = result; if (!layerId) notice = (result.message ?? 'The word could not be saved.') + saveRecovery; }
       }
       update();
     });
@@ -212,7 +213,7 @@ export function createWordPicker(doc, root, handlers) {
       busy = false;
       if (selected === index && context.sceneId === sceneId) {
         selected = null; choice = result.ok ? null : result; ++request;
-        if (!result.ok) notice = (result.message ?? 'The closing scene could not be saved.') + ' Check the saved opening before trying again.';
+        if (!result.ok) notice = (result.message ?? 'The closing scene could not be saved.') + saveRecovery;
       }
       update();
     });

@@ -218,7 +218,7 @@ test('a refused save stays on the scene and a late save cannot change a new sele
   assert.equal(root.children[0].children[4].disabled, false, 'An old save cannot disable the new scene');
   const refused = root.children[0].children[4].events.click();
   finish({ ok: false, message: 'Save refused.' }); await refused;
-  assert.match(root.children[0].children[3].textContent, /Save refused.*Check the saved opening/);
+  assert.match(root.children[0].children[3].textContent, /Save refused.*Check the saved opening.*Reload the project/);
   assert.equal(calls, 2);
 });
 
@@ -235,4 +235,18 @@ test('a blocked scene offers a direct link to the earlier scene', async () => {
   assert.equal(link.textContent, 'Go to Scene 1');
   link.events.click();
   assert.deepEqual(selected, ['a']);
+});
+
+test('a layer-word refusal keeps its layer-specific message', async () => {
+  const root = new Element('div');
+  const picker = createWordPicker(doc, root, {
+    onSeek() {}, resolve: async () => ({ ok: true }),
+    onChoose: async () => ({ ok: false, message: 'Layer word could not be saved.' }),
+    onClosing: async () => ({ ok: true }), bounds: async () => ({ ok: true }),
+  });
+  picker.render(view, { sceneId: 'a', layerId: 'layer' }); await flush();
+  picker.select(0); await flush();
+  await root.children[0].children[4].events.click();
+  assert.match(root.children[0].children[3].textContent, /Layer word could not be saved/);
+  assert.doesNotMatch(root.children[0].children[3].textContent, /opening|Reload/);
 });

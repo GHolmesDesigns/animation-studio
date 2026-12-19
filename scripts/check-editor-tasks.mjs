@@ -86,7 +86,7 @@ try {
     "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
     "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
     "if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic refusal.'}]}),{status:409}); " +
-    "const response=await original(...args);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('The save could not be confirmed. Reload the project to check the saved opening.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
+    "const response=await original(...args);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -393,6 +393,7 @@ try {
     await save();
     await until(() => evaluate("/Check the saved opening/.test(document.querySelector('.word-picker-note').textContent)"), 'uncertain save explanation');
     assert.equal(await selected(SCENE_NAMES[0]), true, 'An uncertain save stays on the current scene');
+    assert.match(await evaluate("document.querySelector('.word-picker-note').textContent"), /Reload the project/, 'Uncertain saves explain how to verify');
     assert.match(JSON.parse(readFileSync(join(uncertain, 'project.json'), 'utf8')).scenes[0].phrase, /^Amber/);
     assert.equal(await navigationHistory('guided-uncertain'), uncertainUndo + 1, 'An uncertain response may have saved once');
     await browser.navigate(base + '/projects/guided-uncertain?mode=animate');
