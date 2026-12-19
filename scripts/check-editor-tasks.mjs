@@ -215,6 +215,8 @@ try {
   const navigationUndo = await navigationHistory('check');
   assert.equal(disk().scenes[0].phrase, null, 'The first opening is initially missing');
   assert.equal(await evaluate("document.querySelector('#previous-scene').getAttribute('aria-disabled')"), 'true');
+  assert.match(await evaluate("document.querySelector('#scene-navigation-position').textContent"), /Scene 1.*first scene/);
+  assert.equal((await evaluate("window.measureTaskVisibility('#scene-navigation-position')")).visible, true, 'Boundary context is visible');
   await evaluate("document.querySelector('#next-scene').focus()");
   await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
   await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -224,6 +226,8 @@ try {
   await evaluate("(() => {const b=document.querySelector('#next-scene'); for(let i=0;i<10;i++) b.click();})()");
   await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Scarlet'"), 'last scene');
   assert.equal(await evaluate("document.querySelector('#next-scene').getAttribute('aria-disabled')"), 'true');
+  assert.match(await evaluate("document.querySelector('#scene-navigation-position').textContent"), /Scene 8.*last scene/);
+  assert.equal((await evaluate("window.measureTaskVisibility('#scene-navigation-position')")).visible, true, 'Boundary context is visible');
   assert.equal(await evaluate("document.querySelector('#timeline-scene-scn_008').getAttribute('aria-pressed')"), 'true');
   await until(() => evaluate("Number(document.querySelector('#scrub').value) === " + (disk().scenes[7].cueTicks / 20)), 'last scene preview');
   await evaluate("document.querySelector('#previous-scene').click()");

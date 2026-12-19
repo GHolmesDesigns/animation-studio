@@ -25,8 +25,8 @@ export function createSceneNavigation(doc, onSelect) {
     next?.setAttribute('aria-disabled', String(!state.nextId));
     if (previous) previous.title = state.index === 0 ? 'First scene' : '';
     if (next) next.title = state.index >= 0 && state.index === state.count - 1 ? 'Last scene' : '';
-    const label = state.index < 0 ? 'No scene selected' : 'Scene ' + (state.index + 1) + '. ' + state.count + ' scenes total'
-      + (state.count === 1 ? ', first and last scene' : state.index === 0 ? ', first scene' : state.index === state.count - 1 ? ', last scene' : '');
+    const label = state.index < 0 ? 'No scene selected' : 'Scene ' + (state.index + 1) + ' · ' + state.count + (state.count === 1 ? ' scene' : ' scenes')
+      + (state.count === 1 ? ' · only scene' : state.index === 0 ? ' · first scene' : state.index === state.count - 1 ? ' · last scene' : '');
     if (position && position.textContent !== label) position.textContent = label;
   }
   return { render };
