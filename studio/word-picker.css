@@ -10,3 +10,6 @@
 .word-picker-availability { margin: 2px 0; line-height: 1.2; }
 .word-picker-note { min-height: 1.2em; margin: 0; line-height: 1.2; }
 .word-picker-action, .word-picker-closing { margin: 2px 4px 2px 0; }
+.word-picker-previous { display: block; border: 0; padding: 0; background: transparent; color: var(--ink); text-decoration: underline; cursor: pointer; font: inherit; }
+.word-picker-previous[hidden] { display: none; }
+.word-picker-previous:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

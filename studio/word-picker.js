@@ -1,13 +1,14 @@
 // @ts-check
 import { isSpokenNarrationWord, narrationWordRows } from './object-timing.js';
 import { formatMoment, TICKS_PER_FRAME } from './time.js';
+import { closingSceneId } from './opening-word-list.js';
 
 /** @typedef {{ ok: boolean, phrase?: string, message?: string }} Choice */
-/** @typedef {{ ok: boolean, afterIndex?: number, previousName?: string | null, savedWordIndex?: number | null, message?: string }} Bounds */
+/** @typedef {{ ok: boolean, afterIndex?: number, previousName?: string | null, savedWordIndex?: number | null, message?: string, blockedSceneId?: string }} Bounds */
 /** @typedef {{ onSeek: (frame: number) => void, bounds: (sceneId: string) => Promise<Bounds>,
  * resolve: (sceneId: string, index: number) => Promise<Choice>,
  * onChoose: (sceneId: string, layerId: string | null, index: number, phrase?: string) => Promise<Choice>,
- * onClosing: (sceneId: string) => Promise<Choice> }} WordPickerHandlers */
+ * onClosing: (sceneId: string) => Promise<Choice>, onSelectScene?: (sceneId: string) => void }} WordPickerHandlers */
 
 /** Find the first spoken word at or after the scene's current start.
  * @param {ReturnType<typeof narrationWordRows>} words @param {number} startTicks */
@@ -25,6 +26,16 @@ export function wordPickerUnavailable(index, position, count, bounds) {
   return '';
 }
 
+/** Find the next scene without a saved opening, wrapping to earlier scenes when needed.
+ * @param {Array<{id: string, name: string, phrase: string | null}>} scenes
+ * @param {string | null} sceneId @param {string | null} closingId */
+export function nextOpeningScene(scenes, sceneId, closingId = null) {
+  const at = scenes.findIndex((scene) => scene.id === sceneId);
+  if (at < 0) return null;
+  const missing = (scene) => scene.id !== closingId && !scene.phrase?.trim();
+  return scenes.slice(at + 1).find(missing) ?? scenes.slice(0, at).find(missing) ?? null;
+}
+
 /** A transcript lets keyboard and pointer users select any word. Selection alone never saves.
  * @param {Document} doc @param {HTMLElement} root @param {WordPickerHandlers} handlers */
 export function createWordPicker(doc, root, handlers) {
@@ -36,7 +47,12 @@ export function createWordPicker(doc, root, handlers) {
   let positions = new Map();
   /** @type {number | null} */
   let selected = null, suggested = null;
-  let signature = '', rulesKey = '', request = 0, boundsRequest = 0, busy = false, startTicks = 0, hasSavedOpening = false;
+  let signature = '', rulesKey = '', request = 0, boundsRequest = 0, saveRequest = 0, busy = false, startTicks = 0, hasSavedOpening = false;
+  let activeSceneName = '', savedOpening = '', isClosingScene = false;
+  /** @type {{id: string, name: string} | null} */
+  let nextScene = null;
+  /** @type {Map<string, string>} */
+  let sceneNames = new Map();
   /** @type {Choice | null} */
   let choice = null;
   /** @type {Bounds | null} */
@@ -45,6 +61,7 @@ export function createWordPicker(doc, root, handlers) {
   /** @type {HTMLButtonElement[]} */
   let buttons = [];
   let action = doc.createElement('button'), closing = doc.createElement('button'), note = doc.createElement('p');
+  let previousLink = doc.createElement('button');
   let list = doc.createElement('div'), availability = doc.createElement('p'), details = doc.createElement('details');
 
   /** @param {number} index */
@@ -78,8 +95,17 @@ export function createWordPicker(doc, root, handlers) {
       : !bounds.ok ? (bounds.message ?? 'Choose the previous scene’s opening words first.')
         : bounds.previousName ? 'Unavailable words are at or before ' + bounds.previousName + '’s opening word, or have too few words after them.'
           : 'Unavailable words have too few words after them.';
+    if (!context.layerId) {
+      const contextNote = activeSceneName + ' · ' + (isClosingScene ? 'Closing scene, no opening needed.'
+        : savedOpening ? 'Saved opening: “' + savedOpening + '”.' : 'No opening saved.');
+      availability.textContent = contextNote + ' ' + availability.textContent;
+    }
+    previousLink.hidden = !bounds?.blockedSceneId || Boolean(context.layerId);
+    previousLink.textContent = bounds?.blockedSceneId ? 'Go to ' + (sceneNames.get(bounds.blockedSceneId) ?? 'earlier scene') : '';
+    if (!previousLink.hidden) availability.append(previousLink);
     availability.hidden = Boolean(context.layerId);
-    action.textContent = context.layerId ? 'Start this layer here' : 'Set opening word';
+    action.textContent = context.layerId ? 'Start this layer here' : nextScene
+      ? 'Save & next: ' + nextScene.name : 'Save opening word';
     action.disabled = busy || !context.sceneId || selected === null || !choice?.ok;
     closing.hidden = !context.last || Boolean(context.layerId);
     closing.disabled = busy;
@@ -158,29 +184,35 @@ export function createWordPicker(doc, root, handlers) {
     action.addEventListener('click', async () => {
       if (busy || !context.sceneId || selected === null || !choice?.ok) return;
       const { sceneId, layerId } = context, index = selected, phrase = choice.phrase;
+      const token = ++saveRequest;
       busy = true; update();
       let result;
       try { result = await handlers.onChoose(sceneId, layerId, index, phrase); }
-      catch { result = { ok: false, message: 'The word choice could not be saved.' }; }
+      catch { result = { ok: false, message: 'The save could not be confirmed. Check the saved opening before trying again.' }; }
+      if (token !== saveRequest) return;
       busy = false;
       if (selected === index && context.sceneId === sceneId && context.layerId === layerId) {
         if (result.ok) { selected = null; choice = null; ++request; }
-        else choice = result;
+        else { choice = result; notice = (result.message ?? 'The word could not be saved.') + ' Check the saved opening before trying again.'; }
       }
       update();
     });
+    previousLink = doc.createElement('button'); previousLink.type = 'button'; previousLink.className = 'word-picker-previous';
+    previousLink.addEventListener('click', () => { if (bounds?.blockedSceneId) handlers.onSelectScene?.(bounds.blockedSceneId); });
     closing = doc.createElement('button'); closing.type = 'button'; closing.className = 'control word-picker-closing';
     closing.textContent = 'No words in closing scene';
     closing.addEventListener('click', async () => {
       if (!context.sceneId || busy) return;
-      const index = selected, sceneId = context.sceneId;
+      const index = selected, sceneId = context.sceneId, token = ++saveRequest;
       busy = true; update();
       let result;
       try { result = await handlers.onClosing(sceneId); }
-      catch { result = { ok: false, message: 'The closing scene could not be saved.' }; }
+      catch { result = { ok: false, message: 'The save could not be confirmed. Check the saved opening before trying again.' }; }
+      if (token !== saveRequest) return;
       busy = false;
       if (selected === index && context.sceneId === sceneId) {
         selected = null; choice = result.ok ? null : result; ++request;
+        if (!result.ok) notice = (result.message ?? 'The closing scene could not be saved.') + ' Check the saved opening before trying again.';
       }
       update();
     });
@@ -208,7 +240,7 @@ export function createWordPicker(doc, root, handlers) {
     update(); reveal();
   }
 
-  /** @param {Record<string, any>} view @param {{ sceneId: string | null, layerId: string | null }} selection */
+  /** @param {Record<string, any>} view @param {{ sceneId: string | null, layerId: string | null, closingId?: string | null }} selection */
   function render(view, selection) {
     const nextWords = narrationWordRows(view).filter((word) => isSpokenNarrationWord(word.text));
     const key = JSON.stringify([view.narration?.sha256 ?? '', nextWords]);
@@ -223,11 +255,17 @@ export function createWordPicker(doc, root, handlers) {
     const rulesChanged = rulesKey !== nextRules;
     const scene = view.scenes.find((scene) => scene.id === next.sceneId);
     const nextStart = scene?.cueTicks ?? 0;
-    hasSavedOpening = typeof scene?.phrase === 'string' && Boolean(scene.phrase.trim());
+    activeSceneName = scene?.name ?? '';
+    savedOpening = typeof scene?.phrase === 'string' ? scene.phrase.trim().split(/\s+/u)[0] : '';
+    sceneNames = new Map(view.scenes.map((row) => [row.id, row.name]));
+    const closingId = closingSceneId(view, selection.closingId ?? null);
+    isClosingScene = Boolean(closingId && closingId === next.sceneId);
+    nextScene = next.layerId ? null : nextOpeningScene(view.scenes, next.sceneId, closingId);
+    hasSavedOpening = Boolean(savedOpening);
     const startChanged = startTicks !== nextStart;
     rulesKey = nextRules; context = next; startTicks = nextStart;
     if (changed || selectionChanged || rulesChanged) bounds = null;
-    if (selectionChanged || changed) { selected = null; choice = null; notice = ''; ++request; }
+    if (selectionChanged || changed) { selected = null; choice = null; notice = ''; busy = false; ++request; ++saveRequest; }
     else if (rulesChanged) { choice = null; notice = ''; void validate(); }
     suggested = wordPickerPosition(words, startTicks);
     update();
@@ -237,7 +275,7 @@ export function createWordPicker(doc, root, handlers) {
   }
   function reset() {
     signature = ''; rulesKey = ''; hasSavedOpening = false; selected = null; suggested = null; choice = null; bounds = null; notice = '';
-    words = []; positions.clear(); buttons = []; ++request; ++boundsRequest;
+    words = []; positions.clear(); buttons = []; busy = false; nextScene = null; sceneNames.clear(); ++request; ++boundsRequest; ++saveRequest;
     context = { sceneId: null, layerId: null, last: false }; root.replaceChildren();
   }
   return { render, reset, select, revealScene };

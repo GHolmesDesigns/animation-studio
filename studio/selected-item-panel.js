@@ -355,6 +355,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
       drafts.set(key, draft);
     }
     draft.value = edit.raw;
+    draft.error = '';
+    draft.suggestion = undefined;
     const input = liveField(key);
     if (input && 'value' in input) /** @type {HTMLInputElement} */ (input).value = edit.raw;
     if (edit.field === 'phrase') handlers.onPhraseChange?.();
