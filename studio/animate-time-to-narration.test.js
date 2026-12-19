@@ -767,3 +767,8 @@ test('save failures and missing streams never claim that nothing was saved', asy
   assert.equal(missing.ok, false);
   if (!missing.ok) assert.equal(missing.uncertain, true);
 });
+
+test('waiting for pending timing edits is distinguishable from matching', () => {
+  assert.match(timeToNarrationProgressLabel('waiting-for-edits', null), /waiting.*timing edits/i);
+  assert.match(timeToNarrationProgressLabel(undefined, null), /matching to narration/i);
+});

@@ -151,6 +151,7 @@ export function animateTimeToNarrationErrorMessage(body) {
  */
 export function timeToNarrationProgressLabel(step, scene) {
   const sceneLabel = typeof scene === 'string' && scene.length > 0 ? ` (${scene})` : '';
+  if (step === 'waiting-for-edits') return 'Waiting for timing edits to finish before matching…';
   if (step === 'propose') return 'Proposing starts and layer words…';
   if (step === 'cues') return 'Setting scene starts…';
   if (step === 'objects') return 'Setting layer words…';

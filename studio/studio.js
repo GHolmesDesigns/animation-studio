@@ -1276,23 +1276,26 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
   const generation = timingGeneration;
   timingReceipt.clear();
   timeToNarrationBusy = true;
+  setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
+  if (animateTimeToNarrationResult) renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
+  const hasPendingEdits = panelSaveQueue.pending() || timelineDragQueue.pending();
+  setTimeToNarrationProgress(timeToNarrationProgressLabel(hasPendingEdits ? 'waiting-for-edits' : undefined, null));
+  renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView);
+  let matchStarted = false;
   try {
     await timingWriteBarrier.run(generation, async () => {
       if (generation !== timingGeneration || currentProjectId !== projectId || !currentTimingView) return;
       const beforeSummary = currentProjectSummary;
       const beforeView = currentTimingView;
       const scenes = currentScenePhrases(beforeSummary ?? beforeView);
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, '');
-      if (animateTimeToNarrationResult) {
-        renderAnimateTimeToNarrationResult(document, animateTimeToNarrationResult, null);
-      }
       setTimeToNarrationProgress(timeToNarrationProgressLabel(undefined, null));
-      renderTimeToNarrationControls(beforeSummary ?? beforeView);
+      matchStarted = true;
       const result = await postAnimateTimeToNarration(
         projectFetch,
         projectId,
         scenes,
         (progress) => {
+          if (generation !== timingGeneration || currentProjectId !== projectId) return;
           const scene = beforeSummary?.scenes?.find((item) => item.id === progress.scene);
           setTimeToNarrationProgress(timeToNarrationProgressLabel(progress.step, scene?.name));
         },
@@ -1354,7 +1357,9 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
   } catch {
     if (generation === timingGeneration && currentProjectId === projectId) {
       setTimeToNarrationProgress('');
-      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, 'Could not confirm the match result. Reload the project to check what was saved.');
+      setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, matchStarted
+        ? 'Could not confirm the match result. Reload the project to check what was saved.'
+        : 'Could not finish pending timing edits. No match was started. Reload the project to check what was saved.');
     }
   } finally {
     if (generation === timingGeneration && currentProjectId === projectId) {

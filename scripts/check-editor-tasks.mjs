@@ -76,7 +76,7 @@ try {
     "(() => { const original=window.fetch.bind(window); let release; " +
     "const gate=new Promise(resolve => { release=resolve; }); " +
     "window.holdTaskPreview=false; window.heldTaskPreviews=0; " +
-    "window.matchRequests=0; window.holdTaskMatch=false; window.holdTaskUndo=false; " +
+    "window.matchRequests=0; window.holdTaskMatch=false; window.holdTaskUndo=false; window.holdTaskPanelSave=false; window.completedTaskPanelSaves=0; " +
     "window.releaseTaskMatch=()=>{window.holdTaskMatch=false;window.matchRelease?.();}; " +
     "window.releaseTaskUndo=()=>{window.holdTaskUndo=false;window.undoRelease?.();}; " +
     "window.releaseTaskPreview=()=>{window.holdTaskPreview=false;release();}; " +
@@ -84,7 +84,8 @@ try {
     "window.heldTaskPreviews++;await gate;} const path=String(args[0]); " +
     "if(path.endsWith('/time-to-narration')){window.matchRequests++;if(window.holdTaskMatch)await new Promise(r=>window.matchRelease=r);} " +
     "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
-    "return original(...args);}; })();"
+    "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
+    "const response=await original(...args);if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -265,6 +266,70 @@ try {
   });
 
   await run(3, 'Match to narration', async () => {
+    // Match must explain the wait while a real panel save is still in flight.
+    const waitingCopy = join(projects, 'waiting-match');
+    cpSync(copy, waitingCopy, { recursive: true });
+    await browser.navigate(base + '/projects/waiting-match?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'waiting match control');
+    await selectScene(7);
+    const waitingProject = join(waitingCopy, 'project.json');
+    const waitingBefore = JSON.parse(readFileSync(waitingProject, 'utf8'));
+    const waitingHold = waitingBefore.scenes[7].holdTicks;
+    await evaluate('window.holdTaskPanelSave=true');
+    await edit('#selected-scene-hold-scn_008-', ((waitingHold + 600) / 600).toFixed(2));
+    await until(() => evaluate("typeof window.panelSaveRelease === 'function'"), 'held panel save');
+    try {
+      await click('#animate-time-to-narration');
+      const state = await evaluate("(() => { const button=document.querySelector('#animate-time-to-narration'); const progress=document.querySelector('#animate-time-to-narration-progress'); return { disabled:button.disabled, progress:progress.textContent, live:progress.getAttribute('aria-live') }; })()");
+      assert.equal(state.disabled, true, 'Match must be disabled while waiting for a pending timing save');
+      assert.match(state.progress, /waiting.*timing edits/i, 'The pending save must be explained beside Match');
+      assert.equal(state.live, 'polite', 'The wait must be announced');
+      assert.equal((await control('#animate-time-to-narration-progress', 'read')).visible, true, 'The wait must be visible beside Match');
+      const rect = (await control('#animate-time-to-narration', 'read')).rect;
+      const point = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+      assert.equal(await evaluate('window.matchRequests'), 0, 'Repeated clicks must wait for the pending save');
+      assert.deepEqual(JSON.parse(readFileSync(waitingProject, 'utf8')), waitingBefore, 'The held save has not reached disk');
+      await evaluate('window.holdTaskMatch=true');
+    } finally {
+      await evaluate('window.holdTaskPanelSave=false;window.panelSaveRelease?.()');
+    }
+    await until(() => evaluate("typeof window.matchRelease === 'function'"), 'match after panel save');
+    assert.equal(await evaluate('window.matchRequests'), 1, 'Only one match starts');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-progress').textContent"), /matching to narration/i);
+    assert.equal(JSON.parse(readFileSync(waitingProject, 'utf8')).scenes[7].holdTicks, waitingHold + 600, 'The panel save finishes before matching');
+    await evaluate('window.releaseTaskMatch()');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('updated.')"), 'match after pending save result');
+    assert.equal((await control('#animate-time-to-narration-status', 'read')).visible, true, 'The eventual result remains visible');
+    // Changing projects while the save is held must abandon the old match.
+    const switchingCopy = join(projects, 'switching-match');
+    cpSync(copy, switchingCopy, { recursive: true });
+    const switchingProject = join(switchingCopy, 'project.json');
+    await browser.navigate(base + '/projects/switching-match?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration') && !document.querySelector('#animate-time-to-narration').disabled"), 'switching match control');
+    await selectScene(7);
+    const switchingHold = JSON.parse(readFileSync(switchingProject, 'utf8')).scenes[7].holdTicks;
+    await evaluate('window.holdTaskPanelSave=true');
+    await edit('#selected-scene-hold-scn_008-', ((switchingHold + 600) / 600).toFixed(2));
+    await until(() => evaluate("typeof window.panelSaveRelease === 'function'"), 'held save before project switch');
+    try {
+      await click('#animate-time-to-narration');
+      await until(() => evaluate("document.querySelector('#animate-time-to-narration-progress')?.textContent.includes('Waiting for timing edits')"), 'wait before project switch');
+      await evaluate("history.pushState({},'', '/projects/boundary?mode=animate');window.dispatchEvent(new PopStateEvent('popstate'))");
+      await until(() => evaluate("document.querySelector('#project-name')?.textContent === 'Boundary'"), 'new project');
+    } finally {
+      await evaluate('window.holdTaskPanelSave=false;window.panelSaveRelease?.()');
+    }
+    await until(() => evaluate('window.completedTaskPanelSaves === 1'), 'old panel save completed');
+    await until(() => {
+      try { return JSON.parse(readFileSync(switchingProject, 'utf8')).scenes[7].holdTicks === switchingHold + 600; }
+      catch { return false; }
+    }, 'old project saved its edit');
+    await delay(200);
+    assert.equal(await evaluate('window.matchRequests'), 0, 'Switching projects must not start the abandoned match');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-progress').textContent"), '', 'The new project has no stale progress');
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), '', 'The new project has no stale result');
     // A six-scene project with a short speech gap must offer a cut without saving.
     const cutFixture = createEditorTaskFixture(join(root, 'cut-fixture'), { sceneCount: 6, shortGap: true });
     const cutCopy = join(projects, 'cut');
@@ -326,7 +391,8 @@ try {
     const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
     return { ...checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
       before.scenes.map((scene) => scene.holdTicks)), matchStatusPreservedOnSelection: true,
-      matchStatusPreservedOnRefusal: true, matchStatusClearedOnSavedEdit: true, undoRestoredMatchedBytes: true };
+      matchStatusPreservedOnRefusal: true, matchStatusClearedOnSavedEdit: true, undoRestoredMatchedBytes: true,
+      pendingSaveWaitVisible: true, repeatClickStartedNoMatch: true, singleMatchAfterSave: true, projectSwitchAbandonedMatch: true };
   });
 
   await run(4, 'Play from scene 4', async () => {
