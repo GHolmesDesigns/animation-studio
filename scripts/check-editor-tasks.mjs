@@ -184,18 +184,46 @@ try {
   await browser.navigate(base + '/projects/check?mode=animate');
   await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'walkthrough restored');
 
+  // Check the transport's accessibility tree and read-only keyboard/playback behavior.
+  const readoutBefore = fingerprint(copy);
+  const readoutHistory = async () => (await (await fetch(base + '/api/projects/check/history')).json()).undoCount;
+  const readoutUndo = await readoutHistory();
+  const ax = await browser.send('Accessibility.getFullAXTree');
+  const names = ax.nodes.map((node) => node.name?.value ?? '');
+  assert.ok(names.some((name) => name.includes('Current time:')), 'Current time is exposed to accessibility tools');
+  assert.ok(names.some((name) => name.includes('Video length:')), 'Video length is exposed to accessibility tools');
+  assert.equal(await evaluate("document.querySelector('#frame-readout').getAttribute('aria-live')"), 'off');
+  await evaluate("document.querySelector('#btn-step-forward').focus()");
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  assert.equal(await evaluate("document.activeElement?.id"), 'scrub', 'Keyboard reaches the time control');
+  assert.equal(await evaluate("document.activeElement?.matches(':focus-visible')"), true, 'Keyboard focus is visible');
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await until(() => evaluate("document.querySelector('#current-time-value').textContent !== '0:00.00'"), 'keyboard time change');
+  await evaluate("document.querySelector('#btn-play').click()");
+  await until(() => evaluate("document.querySelector('#btn-play').textContent === 'Pause'"), 'read-only playback');
+  await evaluate("document.querySelector('#btn-play').click()");
+  assert.deepEqual(fingerprint(copy), readoutBefore, 'Viewing and playback leave saved files unchanged');
+  assert.equal(await readoutHistory(), readoutUndo, 'Viewing and playback leave history unchanged');
+  await browser.navigate(base + '/projects/check?mode=animate');
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8 && document.querySelector('#current-time-value')?.textContent === '0:00.00'"), 'readout reset');
+
   let beforeDrawing;
   let beforeDrawingBytes;
   let beforeLayerName;
   let historyWidths;
   await run(1, 'Say how long the video is', async () => {
     await control('#frame-readout', 'read');
+    await control('#video-length', 'read');
     const text = await evaluate("document.querySelector('#frame-readout').textContent");
+    const length = await evaluate("document.querySelector('#video-length').textContent");
     const project = disk();
     const ticks = Math.max(...project.scenes.map((scene) => scene.cueTicks + scene.timing.durationTicks));
     assert.equal(ticks, SCENE_IDS.length * SCENE_TICKS);
-    assert.match(text, /of 0:48$/);
-    return { readout: text, durationTicks: ticks };
+    assert.match(text, /^Current time: 0:00\.00$/);
+    assert.equal(length, 'Video length: 0:48.00');
+    return { readout: text, length, durationTicks: ticks };
   });
 
   await run(2, 'Choose where each scene starts', async () => {
@@ -546,6 +574,12 @@ try {
     await edit('#selected-scene-hold-scn_008-', (desired / 600).toFixed(2));
     await readWhen((p) => p.scenes[7].holdTicks === desired, 'saved end pause');
     const fieldBytes = readFileSync(projectFile);
+    const savedLength = formatMoment(Math.max(...disk().scenes.map((scene) => scene.cueTicks + scene.timing.durationTicks)));
+    await until(() => evaluate("document.querySelector('#video-length-value')?.textContent === " + JSON.stringify(savedLength)), 'saved video length');
+    await browser.navigate(base + '/projects/check?mode=animate');
+    await until(() => evaluate("document.querySelector('#video-length-value')?.textContent === " + JSON.stringify(savedLength)), 'reopened video length');
+    assert.deepEqual(readFileSync(projectFile), fieldBytes, 'Reopening must not change saved bytes');
+    assert.equal(await history(), undoCount + 1, 'Reopening must not change history');
     assert.equal(await history(), undoCount + 1, 'The field adds one Undo step');
     async function undo() {
       await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo enabled');
@@ -553,6 +587,8 @@ try {
       await readWhen((p) => p.scenes[7].holdTicks === before, 'restored end pause');
       assert.deepEqual(readFileSync(projectFile), beforeBytes, 'Undo restores the project bytes');
       assert.equal(await history(), undoCount, 'Undo restores the previous history depth');
+      const restoredLength = formatMoment(Math.max(...disk().scenes.map((scene) => scene.cueTicks + scene.timing.durationTicks)));
+      await until(() => evaluate("document.querySelector('#video-length-value')?.textContent === " + JSON.stringify(restoredLength)), 'restored video length');
     }
     await evaluate('window.holdTaskPreview = true');
     await undo();
