@@ -24,6 +24,7 @@ import { createTimelineDragQueue } from './timeline-drag-queue.js';
 import { createWaveformLoader } from './timeline-audio.js';
 import { createWordPicker } from './word-picker.js';
 import { closingSceneId, createOpeningWordList } from './opening-word-list.js';
+import { createSceneNavigation } from './scene-navigation.js';
 import { createPanelSaveQueue } from './panel-save-queue.js';
 import { createTimingReceipt, matchedTimingChanges, timingChangeMessage, timingFieldId } from './timing-receipt.js';
 import { createTimingWriteBarrier } from './timing-write-barrier.js';
@@ -289,6 +290,7 @@ const selectedPanel = selectedItemRoot ? createSelectedItemPanel(document, selec
 let chosenClosingSceneId = null;
 const openingWordRoot = document.getElementById('opening-word-list');
 const openingWordList = openingWordRoot ? createOpeningWordList(document, openingWordRoot, chooseAnimateScene) : null;
+const sceneNavigation = createSceneNavigation(document, chooseAnimateScene);
 const wordPickerRoot = document.getElementById('word-picker');
 const wordPicker = wordPickerRoot ? createWordPicker(document, wordPickerRoot, {
   onSeek(frame) { stopPlayback(); void showFrame(frame); },
@@ -855,6 +857,7 @@ function clearSceneTiming() {
   selectedPanel?.reset();
   wordPicker?.reset();
   openingWordList?.reset();
+  sceneNavigation.render([], null);
   chosenClosingSceneId = null;
   timeToNarrationControlsKey = '';
   if (timelineRoot) resetTimeline(timelineRoot);
@@ -864,6 +867,7 @@ function clearSceneTiming() {
 
 /** @param {import('./scene-timing.js').SceneTimingView} view */
 function renderWordPicker(view) {
+  sceneNavigation.render(view.scenes, selectedObjectSceneId);
   openingWordList?.render(view.scenes, selectedObjectSceneId, closingSceneId(view, chosenClosingSceneId));
   wordPicker?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
 }

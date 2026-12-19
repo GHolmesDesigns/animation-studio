@@ -57,3 +57,18 @@ test('the last spoken scene needs a word until it is marked closing or starts af
   view.scenes[1].phrase = 'spoken words here';
   assert.equal(closingSceneId(view, 'b'), null, 'A saved word takes precedence');
 });
+test('scene entries expose their number and selected state for direct navigation', () => {
+  class Element {
+    constructor() { this.children = []; this.dataset = {}; this.attributes = {}; }
+    setAttribute(k, v) { this.attributes[k] = v; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+    addEventListener() {}
+  }
+  const doc = { createElement: () => new Element() };
+  const root = new Element();
+  createOpeningWordList(doc, root, () => {}).render(scenes.map((scene, index) => ({ ...scene, name: ['Amber', 'Violet', 'Silver', 'Copper'][index] })), 'c');
+  const buttons = root.children[0].children.map((li) => li.children[0]);
+  assert.equal(buttons[2].children[0].textContent, '3. Silver');
+  assert.equal(buttons[2].attributes['aria-pressed'], 'true');
+});
