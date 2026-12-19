@@ -2303,6 +2303,8 @@ textarea:focus-visible {
 .selected-item-inputs > input, .selected-item-inputs > select { flex: 1 1 0; }
 .selected-item-inputs > .selected-item-suggestion { flex: 0 0 auto; }
 .selected-item-suggestion[hidden] { display: none; }
+.selected-item-pending { font-weight: 600; color: var(--ink); }
+.selected-item-pending:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .selected-item-error:empty { margin: 0; }
 .selected-item-field [aria-invalid="true"] { border-color: var(--ink); border-width: 2px; }
 

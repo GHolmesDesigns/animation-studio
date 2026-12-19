@@ -203,7 +203,8 @@ export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw,
       return {
         ok: /** @type {const} */ (false),
         posted: true,
-        message: 'The timing change was refused.',
+        uncertain: /** @type {const} */ (true),
+        message: 'The timing save could not be confirmed.',
         view,
       };
     }
@@ -212,7 +213,8 @@ export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw,
     return {
       ok: /** @type {const} */ (false),
       posted: true,
-      message: error instanceof Error ? error.message : 'The timing change was refused.',
+      uncertain: /** @type {const} */ (true),
+      message: error instanceof Error ? error.message : 'The timing save could not be confirmed.',
       view,
     };
   }
@@ -220,6 +222,7 @@ export async function saveSceneTiming(fetchImpl, projectId, field, sceneId, raw,
     return {
       ok: /** @type {const} */ (false),
       posted: true,
+      ...(response.status >= 500 || (response.ok && payload?.ok !== false) ? { uncertain: /** @type {const} */ (true) } : {}),
       message: timingErrorMessage(payload),
       view,
     };

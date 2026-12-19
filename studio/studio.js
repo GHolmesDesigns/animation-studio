@@ -1529,7 +1529,7 @@ async function saveSelectedItem(edit, id, generation) {
   const scene = view.scenes.find((row) => row.id === edit.sceneId);
   if (!scene) return { ok: false, message: 'This scene no longer exists.' };
   stopPlayback();
-  /** @type {{ ok: boolean, posted?: boolean, message?: string, suggestedTicks?: number, view?: import('./scene-timing.js').SceneTimingView | null }} */
+  /** @type {{ ok: boolean, posted?: boolean, uncertain?: boolean, message?: string, suggestedTicks?: number, view?: import('./scene-timing.js').SceneTimingView | null }} */
   let result;
   if (edit.field === 'scene-cue' || edit.field === 'scene-hold') {
     result = await saveSceneTiming(projectFetch, id, edit.field === 'scene-cue' ? 'cue' : 'hold', edit.sceneId, edit.raw, view);
@@ -1561,6 +1561,7 @@ async function saveSelectedItem(edit, id, generation) {
   }
   if (id !== currentProjectId || generation !== timingGeneration) return { ok: false, message: 'The project is no longer open.' };
   if (!result.ok) {
+    if (result.uncertain) return { ok: false, message: 'The save could not be confirmed. Reload the project to check the saved timing before trying again.' };
     const suggestedValue = typeof result.suggestedTicks === 'number'
       ? (edit.field === 'layer-cue' ? formatMoment(result.suggestedTicks) : formatLength(result.suggestedTicks))
       : undefined;

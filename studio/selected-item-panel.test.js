@@ -310,3 +310,85 @@ test('fade and wipe use the bounded duration and show their saved length; pop ha
   panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
   assert.equal(field('layer-duration:scn_1:lyr_a'), undefined);
 });
+
+test('timing drafts announce unsaved changes beside each field and Escape restores the saved value', () => {
+  const { doc, panel, view, field, saves } = mount();
+  for (const [selection, keys] of [
+    [{ sceneId: 'scn_1', layerId: null }, ['scene-cue:scn_1:', 'scene-hold:scn_1:']],
+    [{ sceneId: 'scn_1', layerId: 'lyr_a' }, ['layer-cue:scn_1:lyr_a', 'layer-duration:scn_1:lyr_a']],
+  ]) {
+    panel.render(view, selection);
+    for (const key of keys) {
+      const input = field(key), original = input.value;
+      const status = doc.getElementById(input.id + '-pending');
+      assert.ok(status, 'A timing field has an adjacent status: ' + key);
+      assert.equal(status.getAttribute('role'), 'status');
+      assert.ok(input.getAttribute('aria-describedby').includes(status.id));
+      assert.equal(status.textContent, '');
+      input.value = '4.02 s'; input.fire('input');
+      assert.match(status.textContent, /unsaved.*Enter.*leave.*save/i);
+      assert.equal(saves.length, 0, 'Typing does not save');
+      input.fire('keydown', { key: 'Escape' });
+      assert.equal(input.value, original);
+      assert.equal(status.textContent, '');
+      input.fire('blur');
+      assert.equal(saves.length, 0, 'Escape followed by blur does not save');
+    }
+  }
+});
+
+test('a held timing save announces progress, deduplicates blur and shows the snapped result', async () => {
+  let finish;
+  const { doc, panel, view, field, saves } = mount(() => new Promise((resolve) => { finish = resolve; }));
+  const input = field('scene-cue:scn_1:');
+  const status = doc.getElementById(input.id + '-pending');
+  assert.ok(status);
+  input.value = '2.04'; input.fire('input');
+  input.fire('keydown', { key: 'Enter' }); input.fire('blur');
+  assert.equal(saves.length, 1);
+  assert.match(status.textContent, /saving/i);
+  finish({ ok: true, value: '0:02.03' }); await settle();
+  assert.equal(input.value, '0:02.03');
+  assert.equal(status.textContent, '');
+  input.fire('blur'); assert.equal(saves.length, 1);
+});
+
+test('refused and uncertain timing saves clear pending and explain how to recover', async () => {
+  const { doc, field, saves } = mount(async (edit) => {
+    if (edit.raw === 'bad') return { ok: false, message: 'Enter a valid time.' };
+    throw Error('Connection lost');
+  });
+  const input = field('scene-hold:scn_1:');
+  const status = doc.getElementById(input.id + '-pending');
+  assert.ok(status);
+  input.value = 'bad'; input.fire('input'); input.fire('blur'); await settle();
+  assert.equal(status.textContent, '');
+  assert.match(doc.getElementById(input.id + '-error').textContent, /valid time/);
+  input.value = '2 s'; input.fire('input'); input.fire('keydown', { key: 'Enter' }); await settle();
+  assert.equal(status.textContent, '');
+  assert.match(doc.getElementById(input.id + '-error').textContent, /reload.*check.*saved/i);
+  assert.equal(saves.length, 2);
+});
+
+test('lost, malformed and server-error timing responses are uncertain, while explicit refusals are confirmed', async () => {
+  const view = fixture();
+  const operations = [
+    (fetch) => saveSceneTiming(fetch, 'check', 'cue', 'scn_1', '3 s', view),
+    (fetch) => saveObjectTiming(fetch, 'check', 'cue', 'scn_1', 'lyr_a', '2 s', view),
+  ];
+  for (const save of operations) {
+    for (const fetch of [
+      async () => { throw Error('Connection lost'); },
+      async () => new Response('not JSON'),
+      async () => Response.json({}),
+      async () => Response.json({ ok: false }, { status: 500 }),
+    ]) {
+      const result = await save(fetch);
+      assert.equal(result.ok, false);
+      assert.equal(result.uncertain, true, 'A response may have been lost after saving');
+    }
+    const refused = await save(async () => Response.json({ ok: false, errors: [{ message: 'Too late.' }] }, { status: 409 }));
+    assert.equal(refused.ok, false);
+    assert.notEqual(refused.uncertain, true, 'An explicit refusal is reported as a refusal');
+  }
+});
