@@ -85,7 +85,8 @@ try {
     "if(path.endsWith('/time-to-narration')){window.matchRequests++;if(window.holdTaskMatch)await new Promise(r=>window.matchRelease=r);} " +
     "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
     "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
-    "const response=await original(...args);if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
+    "if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic refusal.'}]}),{status:409}); " +
+    "const response=await original(...args);if(path.endsWith('/history/redo')&&window.holdTaskRedo)await new Promise(r=>window.redoRelease=r);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -257,6 +258,160 @@ try {
   await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'navigation reset');
   assert.deepEqual(fingerprint(copy), navigationBefore, 'Switching back leaves project unchanged');
   assert.equal(await navigationHistory('check'), navigationUndo, 'Switching projects leaves history unchanged');
+
+
+  await run('C219', 'Save and continue through opening words', async () => {
+    const guided = join(projects, 'guided-check');
+    cpSync(original, guided, { recursive: true });
+    const guidedFile = join(guided, 'project.json');
+    const guidedDisk = () => JSON.parse(readFileSync(guidedFile, 'utf8'));
+    const history = () => navigationHistory('guided-check');
+    const initial = fingerprint(guided);
+    const initialUndo = await history();
+    await browser.navigate(base + '/projects/guided-check?mode=animate');
+    const selected = (name) => evaluate("document.querySelector('.selected-scene-title')?.textContent === " + JSON.stringify(name));
+    const chooseScene = async (i) => {
+      await evaluate("document.querySelector('.opening-word-row[data-scene-id=" + SCENE_IDS[i] + "]').click()");
+      await until(() => selected(SCENE_NAMES[i]), 'guided scene ' + i);
+    };
+    const wordSelector = (index) => '[data-word-index="' + index + '"]';
+    const pointer = async (selector) => {
+      task.clicks++;
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+      const point = await evaluate("(() => {const r=" + selectorCode(selector) + ".getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2};})()");
+      await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    };
+    const keyboard = async (selector) => {
+      task.keys.push('Tab', 'Shift+Tab', 'Enter');
+      await evaluate(selectorCode(selector) + '.focus()');
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+      assert.equal(await evaluate(selectorCode(selector) + " === document.activeElement && document.activeElement.matches(':focus-visible')"), true, 'Keyboard focus is visible');
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    };
+    const chooseWord = async (index, viaKeyboard = false) => {
+      await until(() => evaluate(selectorCode(wordSelector(index)) + "?.getAttribute('aria-disabled') === 'false'"), 'available guided word');
+      await (viaKeyboard ? keyboard : pointer)(wordSelector(index));
+      await until(() => evaluate("!document.querySelector('.word-picker-action')?.disabled"), 'guided action for word ' + index);
+    };
+    const actionText = () => evaluate("document.querySelector('.word-picker-action').textContent");
+    const save = () => evaluate("document.querySelector('.word-picker-action').click()");
+    await until(() => selected(SCENE_NAMES[0]), 'guided project');
+    assert.match(await evaluate("document.querySelector('.word-picker-availability').textContent"), /Amber.*No opening saved/);
+    await chooseScene(2);
+    await until(() => evaluate("!document.querySelector('.word-picker-previous')?.hidden"), 'earlier scene link');
+    assert.match(await evaluate("document.querySelector('.word-picker-previous').textContent"), /Amber/);
+    await evaluate("document.querySelector('.word-picker-previous').click()");
+    await until(() => selected(SCENE_NAMES[0]), 'earlier scene link selects first');
+    await chooseWord(0);
+    assert.match(await actionText(), /Save & next: Violet/);
+    assert.deepEqual(fingerprint(guided), initial, 'Word selection must not save');
+    assert.equal(await history(), initialUndo);
+    await evaluate("window.guidedMode='refuse'");
+    await keyboard('.word-picker-action');
+    await until(() => evaluate("/Check the saved opening/.test(document.querySelector('.word-picker-note').textContent)"), 'refusal explanation');
+    assert.equal(await evaluate("document.activeElement?.dataset.wordIndex"), '0', 'Refused save returns focus to the chosen word');
+    assert.equal(await selected(SCENE_NAMES[0]), true, 'Refusal stays on the scene');
+    assert.deepEqual(fingerprint(guided), initial, 'Refusal does not write');
+    assert.equal(await history(), initialUndo);
+    await evaluate("window.guidedMode='';");
+    await chooseWord(0, true);
+    await keyboard('.word-picker-action');
+    await until(() => selected(SCENE_NAMES[1]), 'successful save advances');
+    await until(() => evaluate("document.activeElement?.matches('.word-picker summary') && document.activeElement.getAttribute('aria-label')?.includes('Violet')"), 'focus on the next scene picker');
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    task.keys.push('Tab');
+    assert.equal(await evaluate("document.activeElement?.dataset.wordIndex"), '4', 'Tab reaches Violet’s narration words');
+    assert.equal(await evaluate("document.activeElement?.matches(':focus-visible')"), true, 'Next word focus is visible');
+    assert.match(guidedDisk().scenes[0].phrase, /^Amber/);
+    assert.equal(await history(), initialUndo + 1, 'One save creates one Undo step');
+    await browser.navigate(base + '/projects/guided-check?mode=animate');
+    await until(() => selected(SCENE_NAMES[0]), 'reopened guided project');
+    await until(() => evaluate(selectorCode(wordSelector(0)) + "?.getAttribute('aria-label')?.includes('Saved opening word')"), 'reopened saved word');
+    assert.match(await evaluate("document.querySelector('.word-picker-availability').textContent"), /Saved opening: “Amber”/);
+    const savedBytes = fingerprint(guided);
+    await chooseWord(0, true);
+    await pointer('.word-picker-action');
+    await until(() => selected(SCENE_NAMES[1]), 'repeated saved opening advances');
+    assert.deepEqual(fingerprint(guided), savedBytes, 'Repeating the saved word does not write');
+    assert.equal(await history(), initialUndo + 1, 'Repeating does not add an Undo step');
+    await chooseScene(1);
+    await chooseWord(4);
+    await evaluate("window.guidedMode='hold'");
+    await save();
+    await until(() => evaluate("typeof window.releaseGuided === 'function'"), 'held save response');
+    await chooseScene(2);
+    await evaluate("document.querySelector('#btn-step-forward').focus()");
+    await evaluate("window.releaseGuided()");
+    await until(() => evaluate("window.guidedFinished === true"), 'released save response');
+    await evaluate("new Promise(r=>setTimeout(r,0))");
+    assert.equal(await selected(SCENE_NAMES[2]), true, 'Late save must not redirect after scene switch');
+    assert.equal(await evaluate("document.activeElement?.id"), 'btn-step-forward', 'Late save must not steal focus');
+    assert.match(guidedDisk().scenes[1].phrase, /^Violet/);
+    assert.equal(await history(), initialUndo + 2, 'Late successful save creates only one step');
+    for (let i = 2; i < 7; i++) {
+      await chooseScene(i);
+      await chooseWord(i * 4, i % 2 === 0);
+      assert.equal(await actionText(), 'Save & next: ' + SCENE_NAMES[i + 1]);
+      await pointer('.word-picker-action');
+      await until(() => selected(SCENE_NAMES[i + 1]), 'guided progression ' + i);
+      assert.match(guidedDisk().scenes[i].phrase, new RegExp('^' + SCENE_NAMES[i]));
+    }
+    await chooseScene(7);
+    await chooseWord(28);
+    assert.equal(await actionText(), 'Save opening word', 'Final missing opening has no next destination');
+    await save();
+    await until(() => guidedDisk().scenes[7].phrase?.startsWith('Scarlet'), 'final opening save');
+    await until(() => selected(SCENE_NAMES[7]), 'final scene remains selected');
+    await until(() => evaluate("document.querySelector('.word-picker-availability').textContent.includes('Saved opening: “Scarlet”')"), 'final saved opening shown');
+    assert.equal(await history(), initialUndo + 8);
+    await chooseScene(0);
+    await chooseWord(3);
+    await evaluate("window.guidedFinished=false;window.releaseGuided=null;window.guidedMode='hold'");
+    await save();
+    await until(() => evaluate("typeof window.releaseGuided === 'function'"), 'held save before project switch');
+    await evaluate("history.pushState({},'', '/projects/boundary?mode=animate');window.dispatchEvent(new PopStateEvent('popstate'))");
+    await until(() => evaluate("document.querySelector('#project-name')?.textContent === 'Boundary'"), 'switched project');
+    await evaluate("window.releaseGuided()");
+    await until(() => evaluate("window.guidedFinished === true"), 'released old project save');
+    await evaluate("new Promise(r=>setTimeout(r,0))");
+    assert.equal(await selected('Boundary scene'), true, 'Late save must not redirect a different project');
+    assert.deepEqual(fingerprint(boundaryDir), boundaryBefore, 'The new project remains unchanged');
+    assert.equal(await history(), initialUndo + 9, 'Old project saves only once');
+    await browser.navigate(base + '/projects/guided-check?mode=animate');
+    await until(() => selected(SCENE_NAMES[0]), 'return to guided project');
+    await chooseScene(7);
+    await until(() => evaluate("!document.querySelector('.word-picker-closing')?.hidden"), 'closing action');
+    await pointer('.word-picker-closing');
+    await until(() => guidedDisk().scenes[7].phrase === null, 'closing without words');
+    await until(() => evaluate("document.querySelector('.word-picker-availability').textContent.includes('Closing scene')"), 'closing scene shown');
+    assert.equal(await history(), initialUndo + 10, 'Closing adds one Undo step');
+    assert.equal(await selected(SCENE_NAMES[7]), true);
+    const uncertain = join(projects, 'guided-uncertain');
+    cpSync(original, uncertain, { recursive: true });
+    await browser.navigate(base + '/projects/guided-uncertain?mode=animate');
+    await until(() => selected(SCENE_NAMES[0]), 'uncertain save project');
+    const uncertainUndo = await navigationHistory('guided-uncertain');
+    await chooseWord(0);
+    await evaluate("window.guidedMode='uncertain'");
+    await save();
+    await until(() => evaluate("/Check the saved opening/.test(document.querySelector('.word-picker-note').textContent)"), 'uncertain save explanation');
+    assert.equal(await selected(SCENE_NAMES[0]), true, 'An uncertain save stays on the current scene');
+    assert.match(await evaluate("document.querySelector('.word-picker-note').textContent"), /Reload the project/, 'Uncertain saves explain how to verify');
+    assert.match(JSON.parse(readFileSync(join(uncertain, 'project.json'), 'utf8')).scenes[0].phrase, /^Amber/);
+    assert.equal(await navigationHistory('guided-uncertain'), uncertainUndo + 1, 'An uncertain response may have saved once');
+    await browser.navigate(base + '/projects/guided-uncertain?mode=animate');
+    await until(() => evaluate(selectorCode(wordSelector(0)) + "?.getAttribute('aria-label')?.includes('Saved opening word')"), 'uncertain save after reopen');
+    return { refusedUnchanged: true, savedAndAdvanced: true, repeatedWithoutWrite: true, keyboardAndPointer: true, reopened: true,
+      lateSceneAndProjectResponsesIgnored: true, finalStayed: true, closingSaved: true, uncertainStayed: true, undoSteps: 10 };
+  });
+  await browser.navigate(base + '/projects/check?mode=animate');
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'guided check reset');
 
   let beforeDrawing;
   let beforeDrawingBytes;
@@ -462,14 +617,34 @@ try {
     assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeUndo, 'An ignored click must not write');
     await evaluate('window.releaseTaskUndo()');
     await until(() => evaluate("!document.querySelector('#history-redo')?.disabled"), 'Undo completed');
-    await click('#history-redo');
-    await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
+    // The server can save Redo before the browser receives it and rebuilds the timeline.
+    // Hold that response to verify the next pointer action waits for the rendered receipt.
+    await evaluate('window.holdTaskRedo=true;window.redoRelease=null');
+    let redoLabel;
+    try {
+      await click('#history-redo');
+      await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
+      await until(() => evaluate("typeof window.redoRelease === 'function'"), 'held Redo response');
+      redoLabel = (await (await fetch(base + '/api/projects/check/history')).json()).undoLabel;
+      assert.ok(redoLabel, 'Redone match has a named history step');
+      assert.equal(await evaluate("document.querySelector('#timing-announcement')?.textContent.startsWith('Redone: ')"), false,
+        'Persisted bytes can precede the rendered Redo receipt');
+    } finally {
+      await evaluate('window.holdTaskRedo=false;window.redoRelease?.()');
+    }
+    const redoMessage = 'Redone: ' + redoLabel;
+    await until(() => evaluate("(() => {const expected=" + JSON.stringify(redoMessage)
+      + ";const receipt=document.querySelector('.history-receipt');const selector=receipt?'.history-receipt':'#history-status';"
+      + "const status=document.querySelector(selector);return status?.textContent===expected && "
+      + "document.querySelector('#timing-announcement')?.textContent===expected && window.measureTaskVisibility(selector)?.visible;})()"),
+      'visible Redone receipt before the next task');
     // The matcher starts each later scene 21 frames before its opening word.
     const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
     return { ...checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
       before.scenes.map((scene) => scene.holdTicks)), matchStatusPreservedOnSelection: true,
       matchStatusPreservedOnRefusal: true, matchStatusClearedOnSavedEdit: true, undoRestoredMatchedBytes: true,
-      pendingSaveWaitVisible: true, repeatClickStartedNoMatch: true, singleMatchAfterSave: true, projectSwitchAbandonedMatch: true };
+      pendingSaveWaitVisible: true, repeatClickStartedNoMatch: true, singleMatchAfterSave: true, projectSwitchAbandonedMatch: true,
+      delayedRedoRenderedBeforePlayback: true };
   });
 
   await run(4, 'Play from scene 4', async () => {

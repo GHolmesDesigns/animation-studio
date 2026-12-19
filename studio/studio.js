@@ -22,7 +22,7 @@ import {
 } from './timeline.js';
 import { createTimelineDragQueue } from './timeline-drag-queue.js';
 import { createWaveformLoader } from './timeline-audio.js';
-import { createWordPicker } from './word-picker.js';
+import { createWordPicker, nextOpeningScene } from './word-picker.js';
 import { closingSceneId, createOpeningWordList } from './opening-word-list.js';
 import { createSceneNavigation } from './scene-navigation.js';
 import { createPanelSaveQueue } from './panel-save-queue.js';
@@ -298,6 +298,7 @@ const wordPicker = wordPickerRoot ? createWordPicker(document, wordPickerRoot, {
   bounds: getSceneWordBounds,
   onChoose: choosePickedWord,
   onClosing: chooseWordlessClosing,
+  onSelectScene(id) { chooseAnimateScene(id); document.getElementById('selected-scene-' + id)?.focus(); },
 }) : null;
 const composeSceneList = document.getElementById('compose-scene-list');
 const composeSceneEmpty = document.getElementById('compose-scene-empty');
@@ -869,7 +870,7 @@ function clearSceneTiming() {
 function renderWordPicker(view) {
   sceneNavigation.render(view.scenes, selectedObjectSceneId);
   openingWordList?.render(view.scenes, selectedObjectSceneId, closingSceneId(view, chosenClosingSceneId));
-  wordPicker?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId });
+  wordPicker?.render(view, { sceneId: selectedObjectSceneId, layerId: selectedAnimateLayerId, closingId: closingSceneId(view, chosenClosingSceneId) });
 }
 
 /** Read-only bounds use the same saved opening words as the matcher. */
@@ -897,22 +898,24 @@ async function resolveSceneWord(sceneId, index) {
     : { ok: false, message: body.errors?.[0]?.message ?? 'This word cannot be used.' };
 }
 
-/** @param {string} sceneId @param {string | null} layerId @param {number} index @param {string} [phrase] */
-async function choosePickedWord(sceneId, layerId, index, phrase) {
+/** @param {string} sceneId @param {string | null} layerId @param {number} index @param {string} [phrase] @param {boolean} [focusNext] */
+async function choosePickedWord(sceneId, layerId, index, phrase, focusNext = false) {
   if (!selectedPanel || !currentTimingView || sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
     return { ok: false, message: 'The selected item changed. Choose the word again.' };
+  const projectId = currentProjectId, generation = timingGeneration, selectionAtStart = animateSelectionRevision;
   await panelSaveQueue.settled();
-  if (sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
+  if (projectId !== currentProjectId || generation !== timingGeneration || selectionAtStart !== animateSelectionRevision
+    || sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
     return { ok: false, message: 'The selected item changed. Choose the word again.' };
   if (!narrationWordRows(currentTimingView).some((word) => word.index === index && isSpokenNarrationWord(word.text))) {
     return { ok: false, message: 'Choose a spoken narration word.' };
   }
-  const selectionAtStart = animateSelectionRevision;
   const beforeWord = currentTimingView.scenes.find((scene) => scene.id === sceneId)?.objectCues.find((cue) => cue.layerId === layerId)?.anchor?.wordIndex ?? null;
   const result = await selectedPanel.pick(layerId
     ? { field: 'layer-anchor', sceneId, layerId, raw: String(index) }
     : { field: 'phrase', sceneId, raw: phrase ?? '' });
-  if (!result.ok || !currentTimingView || selectionAtStart !== animateSelectionRevision) return result;
+  if (!result.ok || !currentTimingView || projectId !== currentProjectId || generation !== timingGeneration
+    || selectionAtStart !== animateSelectionRevision) return result;
   if (layerId) {
     renderSelectedPanel(currentTimingView);
     const afterWord = currentTimingView.scenes.find((scene) => scene.id === sceneId)?.objectCues.find((cue) => cue.layerId === layerId)?.anchor?.wordIndex ?? null;
@@ -920,11 +923,12 @@ async function choosePickedWord(sceneId, layerId, index, phrase) {
     return result;
   }
   if (chosenClosingSceneId === sceneId) chosenClosingSceneId = null;
-  const scenes = currentScenePhrases(currentProjectSummary ?? currentTimingView);
-  const at = scenes.findIndex((scene) => scene.sceneId === sceneId);
-  const missing = (scene) => typeof scene.phrase !== 'string' || scene.phrase.trim() === '';
-  const next = scenes.slice(at + 1).find(missing) ?? scenes.slice(0, at).find(missing);
-  if (next) chooseAnimateScene(next.sceneId);
+  const next = nextOpeningScene(currentTimingView.scenes, sceneId, closingSceneId(currentTimingView, chosenClosingSceneId));
+  if (next) {
+    chooseAnimateScene(next.id);
+    if (focusNext && (document.activeElement === document.body || document.activeElement?.classList.contains('word-picker-action')))
+      wordPicker?.focusScenePicker(next.id);
+  }
   return result;
 }
 
@@ -932,11 +936,14 @@ async function choosePickedWord(sceneId, layerId, index, phrase) {
 async function chooseWordlessClosing(sceneId) {
   if (!selectedPanel || currentTimingView?.scenes.at(-1)?.id !== sceneId || selectedAnimateLayerId)
     return { ok: false, message: 'Only the last scene can have no words.' };
+  const projectId = currentProjectId, generation = timingGeneration, selectionAtStart = animateSelectionRevision;
   await panelSaveQueue.settled();
-  if (currentTimingView?.scenes.at(-1)?.id !== sceneId || selectedObjectSceneId !== sceneId || selectedAnimateLayerId)
+  if (projectId !== currentProjectId || generation !== timingGeneration || selectionAtStart !== animateSelectionRevision
+    || currentTimingView?.scenes.at(-1)?.id !== sceneId || selectedObjectSceneId !== sceneId || selectedAnimateLayerId)
     return { ok: false, message: 'The selected item changed. Choose the word again.' };
   const result = await selectedPanel.pick({ field: 'phrase', sceneId, raw: '' });
-  if (result.ok && currentTimingView && selectedObjectSceneId === sceneId) {
+  if (result.ok && currentTimingView && projectId === currentProjectId && generation === timingGeneration
+    && selectionAtStart === animateSelectionRevision && selectedObjectSceneId === sceneId) {
     chosenClosingSceneId = sceneId;
     renderWordPicker(currentTimingView);
     renderTimeToNarrationControls(currentProjectSummary ?? currentTimingView);

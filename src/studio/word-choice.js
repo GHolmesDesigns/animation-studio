@@ -15,11 +15,11 @@ export function sceneWordBounds(project, sceneId) {
   let afterIndex = -1;
   for (let i = 0; i < index; i += 1) {
     const previous = project.scenes[i];
-    if (!previous.phrase) return reject('Choose a starting word for ' + previous.scene.name + ' first.');
+    if (!previous.phrase) return { ...reject('Choose a starting word for ' + previous.scene.name + ' first.'), blockedSceneId: previous.scene.id };
     const tokens = phraseTokens(previous.phrase);
-    if (tokens.length < PHRASE_MIN_WORDS) return reject('Complete the opening words for ' + previous.scene.name + ' first.');
+    if (tokens.length < PHRASE_MIN_WORDS) return { ...reject('Complete the opening words for ' + previous.scene.name + ' first.'), blockedSceneId: previous.scene.id };
     const match = matchPhrase(spoken, tokens, afterIndex);
-    if (!match.ok) return reject('Check the opening words for ' + previous.scene.name + ' first.');
+    if (!match.ok) return { ...reject('Check the opening words for ' + previous.scene.name + ' first.'), blockedSceneId: previous.scene.id };
     afterIndex = match.start;
   }
   return { ok: /** @type {const} */ (true), afterIndex,

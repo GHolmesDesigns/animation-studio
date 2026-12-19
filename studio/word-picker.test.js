@@ -185,3 +185,68 @@ test('a saved opening stays marked after selecting another scene and undo restor
   assert.equal(list.children[4].attrs['aria-current'], undefined, 'Undo removes the saved mark');
   assert.equal(list.children[3].attrs['aria-current'], 'true');
 });
+test('a valid scene choice names the next missing opening before it is saved', async () => {
+  const root = new Element('div'), saves = [];
+  const picker = createWordPicker(doc, root, {
+    onSeek() {}, resolve: async () => ({ ok: true, phrase: 'Hello world Again.' }),
+    onChoose: async (...args) => { saves.push(args); return { ok: true }; },
+    onClosing: async () => ({ ok: true }), bounds: async () => ({ ok: true, afterIndex: -1 }),
+  });
+  picker.render(view, { sceneId: 'a', layerId: null });
+  await flush();
+  picker.select(0);
+  await flush();
+  assert.match(root.children[0].children[4].textContent, /Save & next.*Scene 2/);
+  assert.deepEqual(saves, [], 'Choosing a word alone must not save');
+});
+test('a refused save stays on the scene and a late save cannot change a new selection', async () => {
+  const root = new Element('div');
+  let finish, calls = 0;
+  const picker = createWordPicker(doc, root, {
+    onSeek() {}, resolve: async () => ({ ok: true, phrase: 'Hello world Again.' }),
+    onChoose: async () => { calls++; return await new Promise((resolve) => { finish = resolve; }); },
+    onClosing: async () => ({ ok: true }), bounds: async () => ({ ok: true, afterIndex: -1 }),
+  });
+  picker.render(view, { sceneId: 'a', layerId: null }); await flush();
+  picker.select(0); await flush();
+  const pending = root.children[0].children[4].events.click();
+  assert.equal(calls, 1);
+  picker.render(view, { sceneId: 'b', layerId: null }); await flush();
+  picker.select(3); await flush();
+  finish({ ok: false, message: 'Save refused.' }); await pending;
+  assert.match(root.children[0].children[3].textContent, /Selected “Next”/);
+  assert.equal(root.children[0].children[4].disabled, false, 'An old save cannot disable the new scene');
+  const refused = root.children[0].children[4].events.click();
+  finish({ ok: false, message: 'Save refused.' }); await refused;
+  assert.match(root.children[0].children[3].textContent, /Save refused.*Check the saved opening.*Reload the project/);
+  assert.equal(calls, 2);
+});
+
+test('a blocked scene offers a direct link to the earlier scene', async () => {
+  const root = new Element('div'), selected = [];
+  const picker = createWordPicker(doc, root, {
+    onSeek() {}, resolve: async () => ({ ok: true }), onChoose: async () => ({ ok: true }),
+    onClosing: async () => ({ ok: true }), onSelectScene: (id) => selected.push(id),
+    bounds: async () => ({ ok: false, message: 'Choose a starting word for Scene 1 first.', blockedSceneId: 'a' }),
+  });
+  picker.render(view, { sceneId: 'b', layerId: null }); await flush();
+  const availability = root.children[0].children[1], link = availability.children.at(-1);
+  assert.match(availability.textContent, /Scene 1 first/);
+  assert.equal(link.textContent, 'Go to Scene 1');
+  link.events.click();
+  assert.deepEqual(selected, ['a']);
+});
+
+test('a layer-word refusal keeps its layer-specific message', async () => {
+  const root = new Element('div');
+  const picker = createWordPicker(doc, root, {
+    onSeek() {}, resolve: async () => ({ ok: true }),
+    onChoose: async () => ({ ok: false, message: 'Layer word could not be saved.' }),
+    onClosing: async () => ({ ok: true }), bounds: async () => ({ ok: true }),
+  });
+  picker.render(view, { sceneId: 'a', layerId: 'layer' }); await flush();
+  picker.select(0); await flush();
+  await root.children[0].children[4].events.click();
+  assert.match(root.children[0].children[3].textContent, /Layer word could not be saved/);
+  assert.doesNotMatch(root.children[0].children[3].textContent, /opening|Reload/);
+});
