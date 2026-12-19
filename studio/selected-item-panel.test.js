@@ -411,3 +411,46 @@ test('opening readiness follows draft, held save, refusal and Escape across scen
   field('phrase:scn_1:').fire('keydown', { key: 'Escape' });
   assert.equal(panel.openingDraft(), null);
 });
+test('a lost opening response cannot be discarded, resubmitted or cleared by a stale refresh', async () => {
+  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = mkdtempSync(join(tmpdir(), 'c221-lost-opening-'));
+  const file = join(root, 'opening.json');
+  try {
+    writeFileSync(file, JSON.stringify({ phrase: 'First opening' }));
+    const { panel, view, field, saves } = mount(async (edit) => {
+      writeFileSync(file, JSON.stringify({ phrase: edit.raw }));
+      throw Error('Response lost after save');
+    });
+    const input = field('phrase:scn_1:');
+    input.value = 'First changed opening';
+    input.fire('input');
+    input.fire('keydown', { key: 'Enter' });
+    await settle();
+    const saved = readFileSync(file);
+    assert.equal(JSON.parse(saved).phrase, 'First changed opening');
+    assert.deepEqual(panel.openingDraft(), { sceneId: 'scn_1', saving: false, uncertain: true });
+    input.fire('keydown', { key: 'Escape' });
+    assert.equal(input.value, 'First changed opening', 'Escape cannot restore a stale saved value');
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    input.value = 'Another opening';
+    input.fire('input');
+    input.fire('keydown', { key: 'Enter' });
+    input.fire('blur');
+    assert.equal((await panel.pick({ field: 'phrase', sceneId: 'scn_1', raw: 'Picked opening' })).ok, false);
+    panel.refresh(view);
+    panel.reset();
+    panel.render(view, { sceneId: 'scn_1', layerId: null });
+    assert.deepEqual(panel.openingDraft(), { sceneId: 'scn_1', saving: false, uncertain: true });
+    assert.equal(saves.length, 1, 'Unconfirmed writes cannot be repeated');
+    assert.deepEqual(readFileSync(file), saved);
+    view.scenes[0].phrase = JSON.parse(saved).phrase;
+    panel.reset({ authoritative: true });
+    panel.render(view, { sceneId: 'scn_1', layerId: null });
+    assert.equal(panel.openingDraft(), null);
+    assert.equal(field('phrase:scn_1:').value, 'First changed opening');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

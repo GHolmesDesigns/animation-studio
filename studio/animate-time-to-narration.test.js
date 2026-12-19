@@ -802,6 +802,7 @@ test('readiness names the scene to fix and never treats an unsaved opening as re
   assert.deepEqual(timeToNarrationReadiness(project, ready), { reason: '', sceneId: null });
   assert.match(timeToNarrationReadiness(project, ready, { sceneId: 'scn_open', saving: true }).reason, /finish saving/);
   assert.match(timeToNarrationReadiness(project, ready, { sceneId: 'scn_open', saving: false }).reason, /Save or discard/);
+  assert.match(timeToNarrationReadiness(project, ready, { sceneId: 'scn_open', saving: false, uncertain: true }).reason, /reload the project/i);
   assert.match(timeToNarrationReadiness(sampleProject({ words: [] }), ready).reason, /Add narration words/);
   const doc = timeDocument();
   const selected = [];

@@ -761,7 +761,44 @@ try {
     assert.equal(await evaluate("!!document.querySelector('.animate-time-to-narration-summary')"), false, 'No unconfirmed success is shown');
     await browser.navigate(base + '/projects/match-uncertain?mode=animate');
     await until(() => evaluate("!document.querySelector('#history-undo')?.disabled"), 'reopened saved history');
+
+    // A lost opening response may follow a real save. Escape cannot make the
+    // old browser value authoritative or allow Match to overwrite the new bytes.
+    const lostOpening = join(projects, 'match-opening-uncertain');
+    cpSync(copy, lostOpening, { recursive: true });
+    await browser.navigate(base + '/projects/match-opening-uncertain?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'opening uncertainty ready');
+    const lostBefore = readFileSync(file(lostOpening)), lostHistory = await history('match-opening-uncertain');
+    await reveal('.typed-opening-words summary');
+    await click('.typed-opening-words summary');
+    await reveal(phrase);
+    await click(phrase, true);
+    await key('a', 'KeyA', 65, 2);
+    await browser.send('Input.insertText', { text: 'Amber marks the scene' });
+    await evaluate("window.guidedMode='uncertain'");
+    await key('Enter', 'Enter', 13);
+    await until(() => evaluate("document.querySelector('#selected-phrase-scn_001-')?.getAttribute('aria-invalid') === 'true'"), 'lost opening response');
+    const savedOpening = readFileSync(file(lostOpening));
+    assert.notDeepEqual(savedOpening, lostBefore, 'The opening may be saved despite a lost response');
+    assert.equal(JSON.parse(savedOpening).scenes[0].phrase, 'Amber marks the scene');
+    assert.equal(await history('match-opening-uncertain'), lostHistory + 1);
+    await key('Escape', 'Escape', 27);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration').disabled"), true,
+      'Escape must leave Match blocked until the opening is reconciled');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-reason')?.textContent || ''"), /reload/i);
+    assert.deepEqual(readFileSync(file(lostOpening)), savedOpening, 'Escape leaves the saved opening unchanged');
+    assert.equal(await history('match-opening-uncertain'), lostHistory + 1);
+    const requests = await evaluate('window.matchRequests');
+    await evaluate("document.querySelector('#animate-time-to-narration').click()");
+    assert.equal(await evaluate('window.matchRequests'), requests, 'An uncertain opening cannot start a match');
+    assert.deepEqual(readFileSync(file(lostOpening)), savedOpening);
+    await press('#animate-time-to-narration-reload');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'reloaded opening reconciled');
+    assert.equal(await evaluate("document.querySelector('#selected-phrase-scn_001-')?.value"), 'Amber marks the scene');
+    assert.deepEqual(readFileSync(file(lostOpening)), savedOpening);
+    assert.equal(await history('match-opening-uncertain'), lostHistory + 1);
     return { missingSceneLinkKeyboard: true, noNarration: true, pendingOpeningBlocked: true, promptVisible: true,
+      uncertainOpeningRequiresReload: true,
       progressAndResultVisible: true, matchUndoRestoredBytes: true, explicitCutRequiredAndUndone: true, uncertainReopened: true };
   });
   await run(3, 'Match to narration', async () => {

@@ -185,6 +185,9 @@ let selectedAnimateLayerId = null;
 let animateSelectionRevision = 0;
 /** Panel and drag edits share the same project write boundary. */
 const panelSaveQueue = createPanelSaveQueue(() => timelineDragQueue.settled());
+// Reloading a project must read after its outstanding opening writes finish.
+/** @type {Map<string, Promise<import('./selected-item-panel.js').PanelResult>>} */
+const pendingOpeningWrites = new Map();
 /** @type {string | null} */
 let selectedComposeSceneId = null;
 /** @type {string | null} */
@@ -855,7 +858,7 @@ function clearSceneTiming() {
   selectedObjectSceneId = null;
   selectedAnimateLayerId = null;
   void updateSelectedSceneThumbnail(null);
-  selectedPanel?.reset();
+  selectedPanel?.reset({ authoritative: true });
   wordPicker?.reset();
   openingWordList?.reset();
   sceneNavigation.render([], null);
@@ -1052,7 +1055,9 @@ function renderTimeToNarrationControls(project) {
   // Blurring the field can start that save between pointer down and click.
   const reasonNode = document.getElementById('animate-time-to-narration-reason');
   const sceneLink = document.getElementById('animate-time-to-narration-scene');
-  if (!timeToNarrationBusy && readiness.reason && readiness.sceneId && reasonNode && sceneLink) {
+  const reload = document.getElementById('animate-time-to-narration-reload');
+  if (!timeToNarrationBusy && readiness.reason && readiness.sceneId && reasonNode && sceneLink
+    && Boolean(reload) === Boolean(draft?.uncertain)) {
     const scene = project?.scenes?.find((row) => row.id === readiness.sceneId);
     const label = 'Go to ' + (scene?.name ?? 'scene');
     if (reasonNode.textContent !== readiness.reason) reasonNode.textContent = readiness.reason;
@@ -1065,7 +1070,8 @@ function renderTimeToNarrationControls(project) {
   }
   const activeId = document.activeElement?.id;
   const restoreFocus = activeId === 'animate-time-to-narration'
-    || activeId === 'animate-time-to-narration-scene' || activeId === 'animate-time-to-narration-reason';
+    || activeId === 'animate-time-to-narration-scene' || activeId === 'animate-time-to-narration-reason'
+    || activeId === 'animate-time-to-narration-reload';
   renderAnimateTimeToNarration(
     document,
     animateTimeToNarrationControls,
@@ -1074,6 +1080,7 @@ function renderTimeToNarrationControls(project) {
     {
       busy: timeToNarrationBusy,
       draft,
+      onReload: () => { if (currentProjectId) void loadProject(currentProjectId); },
       onSelectScene: (id) => {
         chooseAnimateScene(id);
         document.getElementById('selected-scene-' + id)?.focus();
@@ -1554,7 +1561,13 @@ function queueSelectedItemSave(edit) {
   const generation = timingGeneration;
   if (historyStepPending) return Promise.resolve({ ok: false, message: 'History is changing. Try again when it finishes.' });
   if (timingWriteBarrier.isActive(generation)) return Promise.resolve({ ok: false, message: 'Matching to narration is in progress. Try again when it finishes.' });
-  return panelSaveQueue.enqueue(() => saveSelectedItem(edit, id, generation));
+  const saving = panelSaveQueue.enqueue(() => saveSelectedItem(edit, id, generation));
+  if (edit.field === 'phrase' && id) {
+    pendingOpeningWrites.set(id, saving);
+    const clear = () => { if (pendingOpeningWrites.get(id) === saving) pendingOpeningWrites.delete(id); };
+    void saving.then(clear, clear);
+  }
+  return saving;
 }
 
 /** @param {import('./selected-item-panel.js').PanelEdit} edit @param {string | null} id @param {number} generation */
@@ -1584,7 +1597,8 @@ async function saveSelectedItem(edit, id, generation) {
     const body = await response.json();
     result = response.ok && body?.ok === true && body.project
       ? { ok: true, posted: true, view: sceneTimingView(body.project) }
-      : { ok: false, message: timingErrorMessage(body) };
+      : { ok: false, uncertain: response.status >= 500 || response.status === 408 || body?.ok !== false,
+        message: timingErrorMessage(body) };
   } else {
     if (!edit.layerId) return { ok: false, message: 'Select a layer first.' };
     let raw = edit.raw;
@@ -1599,7 +1613,7 @@ async function saveSelectedItem(edit, id, generation) {
   }
   if (id !== currentProjectId || generation !== timingGeneration) return { ok: false, message: 'The project is no longer open.' };
   if (!result.ok) {
-    if (result.uncertain) return { ok: false, message: 'The save could not be confirmed. Reload the project to check the saved timing before trying again.' };
+    if (result.uncertain) return { ok: false, uncertain: true, message: 'The save could not be confirmed. Reload the project to check the saved timing before trying again.' };
     const suggestedValue = typeof result.suggestedTicks === 'number'
       ? (edit.field === 'layer-cue' ? formatMoment(result.suggestedTicks) : formatLength(result.suggestedTicks))
       : undefined;
@@ -2490,6 +2504,10 @@ async function loadProject(projectId, options = {}) {
     }
   }
 
+  // A same-project reload must not read ahead of an opening save whose
+  // response is still in flight.
+  await pendingOpeningWrites.get(projectId)?.catch(() => {});
+  if (generation !== timingGeneration) return;
   const { response, body } = await api(`/api/projects/${encodeURIComponent(projectId)}`);
   if (!response.ok) {
     if (projectName) projectName.textContent = 'Project';
@@ -2544,6 +2562,8 @@ async function loadProject(projectId, options = {}) {
   if (projectName) projectName.textContent = project.name;
   if (!options.keepExport) currentFrame = 0;
   const view = sceneTimingView(project);
+  // The project GET reconciles any opening whose save response was lost.
+  selectedPanel?.reset({ authoritative: true });
   const picture = applyTimingView(view);
   setSceneTimingStatus(view.scenes.length === 0 ? 'This project has no scenes.' : '');
   applyComposeScenes(parseComposeScene(window.location.search) ?? selectedComposeSceneId);
