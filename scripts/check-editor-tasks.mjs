@@ -312,8 +312,9 @@ try {
     assert.deepEqual(fingerprint(guided), initial, 'Word selection must not save');
     assert.equal(await history(), initialUndo);
     await evaluate("window.guidedMode='refuse'");
-    await save();
+    await keyboard('.word-picker-action');
     await until(() => evaluate("/Check the saved opening/.test(document.querySelector('.word-picker-note').textContent)"), 'refusal explanation');
+    assert.equal(await evaluate("document.activeElement?.dataset.wordIndex"), '0', 'Refused save returns focus to the chosen word');
     assert.equal(await selected(SCENE_NAMES[0]), true, 'Refusal stays on the scene');
     assert.deepEqual(fingerprint(guided), initial, 'Refusal does not write');
     assert.equal(await history(), initialUndo);
@@ -321,6 +322,12 @@ try {
     await chooseWord(0, true);
     await keyboard('.word-picker-action');
     await until(() => selected(SCENE_NAMES[1]), 'successful save advances');
+    await until(() => evaluate("document.activeElement?.matches('.word-picker summary') && document.activeElement.getAttribute('aria-label')?.includes('Violet')"), 'focus on the next scene picker');
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    task.keys.push('Tab');
+    assert.equal(await evaluate("document.activeElement?.dataset.wordIndex"), '4', 'Tab reaches Violet’s narration words');
+    assert.equal(await evaluate("document.activeElement?.matches(':focus-visible')"), true, 'Next word focus is visible');
     assert.match(guidedDisk().scenes[0].phrase, /^Amber/);
     assert.equal(await history(), initialUndo + 1, 'One save creates one Undo step');
     await browser.navigate(base + '/projects/guided-check?mode=animate');
@@ -339,10 +346,12 @@ try {
     await save();
     await until(() => evaluate("typeof window.releaseGuided === 'function'"), 'held save response');
     await chooseScene(2);
+    await evaluate("document.querySelector('#btn-step-forward').focus()");
     await evaluate("window.releaseGuided()");
     await until(() => evaluate("window.guidedFinished === true"), 'released save response');
     await evaluate("new Promise(r=>setTimeout(r,0))");
     assert.equal(await selected(SCENE_NAMES[2]), true, 'Late save must not redirect after scene switch');
+    assert.equal(await evaluate("document.activeElement?.id"), 'btn-step-forward', 'Late save must not steal focus');
     assert.match(guidedDisk().scenes[1].phrase, /^Violet/);
     assert.equal(await history(), initialUndo + 2, 'Late successful save creates only one step');
     for (let i = 2; i < 7; i++) {

@@ -7,7 +7,7 @@ import { closingSceneId } from './opening-word-list.js';
 /** @typedef {{ ok: boolean, afterIndex?: number, previousName?: string | null, savedWordIndex?: number | null, message?: string, blockedSceneId?: string }} Bounds */
 /** @typedef {{ onSeek: (frame: number) => void, bounds: (sceneId: string) => Promise<Bounds>,
  * resolve: (sceneId: string, index: number) => Promise<Choice>,
- * onChoose: (sceneId: string, layerId: string | null, index: number, phrase?: string) => Promise<Choice>,
+ * onChoose: (sceneId: string, layerId: string | null, index: number, phrase?: string, focusNext?: boolean) => Promise<Choice>,
  * onClosing: (sceneId: string) => Promise<Choice>, onSelectScene?: (sceneId: string) => void }} WordPickerHandlers */
 
 /** Find the first spoken word at or after the scene's current start.
@@ -49,6 +49,7 @@ export function createWordPicker(doc, root, handlers) {
   let selected = null, suggested = null;
   let signature = '', rulesKey = '', request = 0, boundsRequest = 0, saveRequest = 0, busy = false, startTicks = 0, hasSavedOpening = false;
   let activeSceneName = '', savedOpening = '', isClosingScene = false;
+  let pendingFocus = '';
   /** @type {{id: string, name: string} | null} */
   let nextScene = null;
   /** @type {Map<string, string>} */
@@ -62,7 +63,7 @@ export function createWordPicker(doc, root, handlers) {
   /** @type {HTMLButtonElement[]} */
   let buttons = [];
   let action = doc.createElement('button'), closing = doc.createElement('button'), note = doc.createElement('p');
-  let previousLink = doc.createElement('button');
+  let previousLink = doc.createElement('button'), summary = doc.createElement('summary');
   let list = doc.createElement('div'), availability = doc.createElement('p'), details = doc.createElement('details');
 
   /** @param {number} index */
@@ -75,6 +76,7 @@ export function createWordPicker(doc, root, handlers) {
 
   function update() {
     if (!signature) return;
+    summary.setAttribute('aria-label', 'Choose a narration word' + (activeSceneName && !context.layerId ? ' for ' + activeSceneName : ''));
     const savedIndex = !context.layerId && hasSavedOpening ? bounds?.savedWordIndex ?? null : null;
     const marked = !context.layerId && hasSavedOpening ? savedIndex : suggested;
     const tabIndex = selected ?? marked ?? words[0]?.index;
@@ -125,6 +127,19 @@ export function createWordPicker(doc, root, handlers) {
     list.scrollTop += itemTop - listTop - 3;
   }
 
+  function focusPicker() {
+    details.open = true;
+    reveal(); summary.focus();
+  }
+
+  /** Focus the next scene's picker before its words in keyboard order.
+   * @param {string} sceneId */
+  function focusScenePicker(sceneId) {
+    if (context.sceneId !== sceneId || context.layerId) return;
+    if (bounds) { focusPicker(); return; }
+    pendingFocus = sceneId;
+  }
+
   async function validate() {
     const token = ++request;
     choice = null;
@@ -156,7 +171,7 @@ export function createWordPicker(doc, root, handlers) {
     root.replaceChildren();
     details = doc.createElement('details');
     details.className = 'word-picker'; details.open = true;
-    const summary = doc.createElement('summary'); summary.textContent = 'Choose a narration word';
+    summary = doc.createElement('summary'); summary.textContent = 'Choose a narration word';
     availability = doc.createElement('p'); availability.id = 'word-picker-availability';
     availability.className = 'type-caption word-picker-availability';
     list = doc.createElement('div'); list.className = 'word-picker-words';
@@ -185,10 +200,10 @@ export function createWordPicker(doc, root, handlers) {
     action.addEventListener('click', async () => {
       if (busy || !context.sceneId || selected === null || !choice?.ok) return;
       const { sceneId, layerId } = context, index = selected, phrase = choice.phrase;
-      const token = ++saveRequest;
+      const token = ++saveRequest, hadFocus = doc.activeElement === action;
       busy = true; update();
       let result;
-      try { result = await handlers.onChoose(sceneId, layerId, index, phrase); }
+      try { result = await handlers.onChoose(sceneId, layerId, index, phrase, hadFocus); }
       catch { result = { ok: false, message: 'The save could not be confirmed.' }; }
       if (token !== saveRequest) return;
       busy = false;
@@ -197,6 +212,9 @@ export function createWordPicker(doc, root, handlers) {
         else { choice = result; if (!layerId) notice = (result.message ?? 'The word could not be saved.') + saveRecovery; }
       }
       update();
+      if (hadFocus && (doc.activeElement === doc.body || doc.activeElement === action)) {
+        buttons.find((button) => Number(button.dataset.wordIndex) === index)?.focus();
+      }
     });
     previousLink = doc.createElement('button'); previousLink.type = 'button'; previousLink.className = 'word-picker-previous';
     previousLink.addEventListener('click', () => { if (bounds?.blockedSceneId) handlers.onSelectScene?.(bounds.blockedSceneId); });
@@ -239,6 +257,10 @@ export function createWordPicker(doc, root, handlers) {
     bounds = result;
     suggested = wordPickerPosition(words, startTicks);
     update(); reveal();
+    if (pendingFocus === sceneId && context.sceneId === sceneId) {
+      pendingFocus = '';
+      if (doc.activeElement === doc.body || doc.activeElement === action) focusPicker();
+    }
   }
 
   /** @param {Record<string, any>} view @param {{ sceneId: string | null, layerId: string | null, closingId?: string | null }} selection */
@@ -266,7 +288,7 @@ export function createWordPicker(doc, root, handlers) {
     const startChanged = startTicks !== nextStart;
     rulesKey = nextRules; context = next; startTicks = nextStart;
     if (changed || selectionChanged || rulesChanged) bounds = null;
-    if (selectionChanged || changed) { selected = null; choice = null; notice = ''; busy = false; ++request; ++saveRequest; }
+    if (selectionChanged || changed) { selected = null; choice = null; notice = ''; busy = false; pendingFocus = ''; ++request; ++saveRequest; }
     else if (rulesChanged) { choice = null; notice = ''; void validate(); }
     suggested = wordPickerPosition(words, startTicks);
     update();
@@ -276,8 +298,8 @@ export function createWordPicker(doc, root, handlers) {
   }
   function reset() {
     signature = ''; rulesKey = ''; hasSavedOpening = false; selected = null; suggested = null; choice = null; bounds = null; notice = '';
-    words = []; positions.clear(); buttons = []; busy = false; nextScene = null; sceneNames.clear(); ++request; ++boundsRequest; ++saveRequest;
+    words = []; positions.clear(); buttons = []; busy = false; nextScene = null; pendingFocus = ''; sceneNames.clear(); ++request; ++boundsRequest; ++saveRequest;
     context = { sceneId: null, layerId: null, last: false }; root.replaceChildren();
   }
-  return { render, reset, select, revealScene };
+  return { render, reset, select, revealScene, focusScenePicker };
 }

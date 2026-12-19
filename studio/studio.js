@@ -898,8 +898,8 @@ async function resolveSceneWord(sceneId, index) {
     : { ok: false, message: body.errors?.[0]?.message ?? 'This word cannot be used.' };
 }
 
-/** @param {string} sceneId @param {string | null} layerId @param {number} index @param {string} [phrase] */
-async function choosePickedWord(sceneId, layerId, index, phrase) {
+/** @param {string} sceneId @param {string | null} layerId @param {number} index @param {string} [phrase] @param {boolean} [focusNext] */
+async function choosePickedWord(sceneId, layerId, index, phrase, focusNext = false) {
   if (!selectedPanel || !currentTimingView || sceneId !== selectedObjectSceneId || layerId !== selectedAnimateLayerId)
     return { ok: false, message: 'The selected item changed. Choose the word again.' };
   const projectId = currentProjectId, generation = timingGeneration, selectionAtStart = animateSelectionRevision;
@@ -924,7 +924,11 @@ async function choosePickedWord(sceneId, layerId, index, phrase) {
   }
   if (chosenClosingSceneId === sceneId) chosenClosingSceneId = null;
   const next = nextOpeningScene(currentTimingView.scenes, sceneId, closingSceneId(currentTimingView, chosenClosingSceneId));
-  if (next) chooseAnimateScene(next.id);
+  if (next) {
+    chooseAnimateScene(next.id);
+    if (focusNext && (document.activeElement === document.body || document.activeElement?.classList.contains('word-picker-action')))
+      wordPicker?.focusScenePicker(next.id);
+  }
   return result;
 }
 
