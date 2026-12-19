@@ -2281,7 +2281,8 @@ textarea:focus-visible {
   white-space: nowrap;
   border: 0;
 }
-.timing-receipt {
+.timing-receipt,
+.history-receipt {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2289,6 +2290,16 @@ textarea:focus-visible {
   padding: var(--space-2);
   border-left: 2px solid var(--brand);
   font-size: 0.875rem;
+}
+.selected-item-field:has(> .history-receipt) { position: relative; }
+.selected-item-field > .history-receipt {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  background: var(--canvas);
+  pointer-events: none;
 }
 .timing-receipt > span { flex: 1 1 8rem; }
 .timing-receipt-undo { flex: 0 0 auto; }

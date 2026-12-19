@@ -175,6 +175,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
     if (!spec.options) {
       const textInput = /** @type {HTMLInputElement} */ (input);
       textInput.type = 'text';
+      if (edit.field !== 'phrase') textInput.title = 'Ctrl+Z / Cmd+Z edits this field. Use the project Undo button to undo a saved step.';
       if (spec.placeholder) textInput.placeholder = spec.placeholder;
       if (edit.field === 'phrase') textInput.maxLength = MAX_SCENE_PHRASE_LENGTH;
       textInput.readOnly = spec.readOnly === true;

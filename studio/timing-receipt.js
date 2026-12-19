@@ -42,10 +42,12 @@ export function timingFieldId(edit) {
 export function createTimingReceipt(doc, onUndo) {
   /** @type {HTMLElement | null} */
   let receipt = null;
+  let anchorId = '';
   const announcement = doc.getElementById('timing-announcement');
   function clear() {
     receipt?.remove();
     receipt = null;
+    anchorId = '';
     if (announcement) announcement.textContent = '';
   }
   /**
@@ -81,9 +83,26 @@ export function createTimingReceipt(doc, onUndo) {
       target.after(container);
     }
     receipt = container;
+    anchorId = target.id || '';
     if (announcement) announcement.textContent = message + ' Undo available.';
   }
-  return { clear, show };
+  /** @param {Element | null} target @param {string} message */
+  function showNotice(target, message) {
+    clear();
+    if (!target || !message) return;
+    const container = doc.createElement('div');
+    container.className = 'history-receipt';
+    container.textContent = message;
+    if (target.classList.contains('selected-item-field')) target.insertBefore(container, target.children[1] ?? null);
+    else target.after(container);
+    receipt = container;
+    if (announcement) announcement.textContent = message;
+  }
+  function clearNotice() {
+    if (receipt?.classList.contains('history-receipt')) clear();
+  }
+  function savedTargetId() { return anchorId; }
+  return { clear, clearNotice, savedTargetId, show, showNotice };
 }
 
 /** Compare the saved timing values changed by Match, including layer-only changes.

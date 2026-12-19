@@ -12,6 +12,11 @@ export const HISTORY_STALE_MESSAGE = 'The project changed outside the studio. Th
 
 /** @typedef {'undo' | 'redo'} HistoryDirection */
 
+/** @param {HistoryDirection} direction @param {string} label */
+export function historyResultMessage(direction, label) {
+  return label ? (direction === 'undo' ? 'Undone: ' : 'Redone: ') + label : '';
+}
+
 /**
  * @typedef {{
  *   ok: true,
@@ -281,6 +286,8 @@ export async function postHistoryStep(fetchImpl, projectId, direction) {
  *   afterStep?: () => void,
  *   canRequest?: (direction: HistoryDirection) => boolean,
  *   onApplied?: (result: HistoryStepOk) => void | Promise<void>,
+ *   showApplied?: (message: string) => boolean,
+ *   clearApplied?: () => void,
  *   onReload?: () => void,
  * }} options
  */
@@ -288,6 +295,7 @@ export function bindHistoryControls(doc, host, options) {
   const undoButton = doc.getElementById('history-undo');
   const redoButton = doc.getElementById('history-redo');
   const statusEl = doc.getElementById('history-status');
+  const announcement = doc.getElementById('timing-announcement');
   const reloadButton = doc.getElementById('history-reload');
   /** @type {{ undoLabel: string | null, redoLabel: string | null }} */
   let labels = { undoLabel: null, redoLabel: null };
@@ -309,11 +317,14 @@ export function bindHistoryControls(doc, host, options) {
       statusEl.hidden = false;
       statusEl.textContent = message;
     }
+    if (announcement) announcement.textContent = message;
     if (reloadButton) reloadButton.hidden = !offerReload;
   }
 
   function hideNotice() {
+    options.clearApplied?.();
     if (statusEl) {
+      if (announcement && announcement.textContent === statusEl.textContent) announcement.textContent = '';
       statusEl.hidden = true;
       statusEl.textContent = '';
     }
@@ -358,6 +369,7 @@ export function bindHistoryControls(doc, host, options) {
     }
     const id = projectId;
     if (!id || labelFor(direction) === null) {
+      hideNotice();
       return {
         ok: false,
         stale: false,
@@ -390,10 +402,12 @@ export function bindHistoryControls(doc, host, options) {
         message: 'The history step was refused.',
       };
     }
+    const message = historyResultMessage(direction, cleanStepLabel(result.label) ?? labelFor(direction) ?? '');
     halted = false;
     setLabels(result);
     hideNotice();
     if (typeof options.onApplied === 'function') await options.onApplied(result);
+    if (message && !options.showApplied?.(message)) showStatus(message, false);
     return result;
   }
 
@@ -462,7 +476,10 @@ export function bindHistoryControls(doc, host, options) {
       const direction = historyShortcutDirection(event);
       if (!direction) return;
       if (typeof event.preventDefault === 'function') event.preventDefault();
-      if (labelFor(direction) === null && !options.canRequest?.(direction)) return;
+      if (labelFor(direction) === null && !options.canRequest?.(direction)) {
+        hideNotice();
+        return;
+      }
       void request(direction);
     });
   }

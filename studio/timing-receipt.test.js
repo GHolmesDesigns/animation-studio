@@ -133,3 +133,32 @@ test('matching distinguishes scene changes, layer duration, and word links', () 
   after.scenes[0].objectCues[0].anchor.wordIndex = 3;
   assert.deepEqual(matchedTimingChanges(before, after).map((edit) => edit.field), ['layer-anchor']);
 });
+
+test('a history notice replaces the saved receipt and announces the actual step', () => {
+  const { doc, field, announcement } = dom();
+  const receipt = createTimingReceipt(doc, () => {});
+  receipt.show(field, 'Scene 3 now starts at 0:01.00.');
+  receipt.showNotice(field, 'Undone: Set scene start');
+  assert.equal(field.children.length, 3);
+  assert.equal(field.children[1].className, 'history-receipt');
+  assert.equal(field.children[1].textContent, 'Undone: Set scene start');
+  assert.equal(announcement.textContent, 'Undone: Set scene start');
+  receipt.clear();
+  assert.equal(field.children.length, 2);
+  assert.equal(announcement.textContent, '');
+});
+
+test('only the history notice clears when work resumes, and a saved receipt retains its anchor', () => {
+  const { doc, field, announcement } = dom();
+  field.id = 'timing-field';
+  const receipt = createTimingReceipt(doc, () => {});
+  receipt.show(field, 'Scene 3 now starts at 0:01.00.');
+  receipt.clearNotice();
+  assert.equal(receipt.savedTargetId(), 'timing-field');
+  assert.equal(field.children[1].className, 'timing-receipt');
+  receipt.showNotice(field, 'Undone: Set scene start');
+  receipt.clearNotice();
+  assert.equal(field.children.length, 2);
+  assert.equal(announcement.textContent, '');
+  assert.equal(receipt.savedTargetId(), '');
+});

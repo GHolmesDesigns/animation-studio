@@ -347,14 +347,53 @@ try {
       const shot = await browser.send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(process.env.EDITOR_TASK_ARTIFACT_DIR, 'c202-saved-timing.png'), Buffer.from(shot.data, 'base64'));
     }
+    const projectFile = join(copy, 'project.json');
+    const drawnBytes = readFileSync(projectFile);
+    const historyView = await (await fetch(base + '/api/projects/check/history')).json();
+    const step = historyView.undoLabel;
+    assert.ok(step, 'The drawing save must have a named history step');
+    async function checkNotice(message) {
+      await until(() => evaluate("((document.querySelector('.history-receipt')?.textContent || (!document.querySelector('#history-status')?.hidden && document.querySelector('#history-status')?.textContent)) === " + JSON.stringify(message) + ")"
+        + " && document.querySelector('#timing-announcement')?.textContent === " + JSON.stringify(message)), message);
+      const besideField = await evaluate("!!document.querySelector('.history-receipt')");
+      await control(besideField ? '.history-receipt' : '#history-status', 'read');
+    }
+    async function checkBytes(bytes, description) {
+      await until(() => { try { return readFileSync(projectFile).equals(bytes); } catch { return false; } }, description);
+      assert.deepEqual(readFileSync(projectFile), bytes, description);
+    }
     await click('.timing-receipt-undo');
-    const project = await readWhen((p) => JSON.stringify(p) === JSON.stringify(beforeDrawing), 'restored project');
+    await checkBytes(beforeDrawingBytes, 'Message Undo restores exact project bytes');
+    await checkNotice('Undone: ' + step);
+    await until(() => evaluate("!document.querySelector('.timing-receipt')"), 'saved receipt cleared after Undo');
+    await click('#history-redo');
+    await checkBytes(drawnBytes, 'Redo restores exact drawing bytes');
+    await checkNotice('Redone: ' + step);
+    await click('#history-undo');
+    await checkBytes(beforeDrawingBytes, 'Top bar Undo restores exact project bytes');
+    await checkNotice('Undone: ' + step);
+    await click('#history-redo');
+    await checkBytes(drawnBytes, 'Second Redo restores exact drawing bytes');
+    await checkNotice('Redone: ' + step);
+    await key('z', 'KeyZ', 90, 2);
+    await checkBytes(beforeDrawingBytes, 'Keyboard Undo restores exact project bytes');
+    await checkNotice('Undone: ' + step);
+    const cueField = '#selected-layer-cue-scn_001-lyr_first';
+    const fieldValue = await evaluate('document.querySelector(' + JSON.stringify(cueField) + ').value');
+    assert.match(await evaluate('document.querySelector(' + JSON.stringify(cueField) + ').title'), /edits this field/);
+    await click(cueField, true);
+    await key('End', 'End', 35);
+    await key('1', 'Digit1', 49, 0, '1');
+    await key('z', 'KeyZ', 90, 2);
+    await until(() => evaluate('document.querySelector(' + JSON.stringify(cueField) + ').value === ' + JSON.stringify(fieldValue)), 'native field Undo');
+    await key('Escape', 'Escape', 27);
+    await checkBytes(beforeDrawingBytes, 'Field Undo leaves the saved project unchanged');
+    const project = disk();
     assert.deepEqual(project, beforeDrawing);
-    assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeDrawingBytes, 'Undo must restore exact project bytes');
-    await until(() => evaluate("!document.querySelector('.timing-receipt')"), 'receipt cleared after Undo');
     assert.deepEqual(await evaluate("['#history-undo','#history-redo'].map(s => document.querySelector(s).getBoundingClientRect().width)"), historyWidths, 'History buttons must retain their width after Undo');
-    return { receipt: receipt.text, historyWidths, byteIdentical: true, restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks,
-      projectRestored: true };
+    return { receipt: receipt.text, historyWidths, byteIdentical: true, namedStep: step,
+      triggers: ['message Undo', 'top bar Undo', 'Ctrl+Z', 'Redo'],
+      restoredTicks: project.scenes[0].objectCues.find((cue) => cue.layerId === 'lyr_first').cueTicks, projectRestored: true };
   });
 
   await run(7, 'Make the end pause 1 s longer', async () => {
@@ -478,6 +517,61 @@ try {
     await until(() => evaluate("document.querySelector('#selected-item-panel')?.getAttribute('aria-busy') !== 'true'"), 'Match Undo completion');
 
     return { wordPickByteIdenticalUndo: true, layerMatchByteIdenticalUndo: true, matchReceipt };
+  });
+  await run('C213', 'Check empty keyboard Undo and timeline receipt placement', async () => {
+    const isolated = join(projects, 'history-check');
+    cpSync(original, isolated, { recursive: true });
+    const file = join(isolated, 'project.json');
+    const originalBytes = readFileSync(file);
+    await browser.navigate(base + '/projects/history-check?mode=animate');
+    await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'isolated history project');
+    async function reveal(selector) {
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'nearest',inline:'nearest'})");
+    }
+    async function bytesEqual(bytes, description) {
+      await until(() => readFileSync(file).equals(bytes), description);
+      assert.deepEqual(readFileSync(file), bytes, description);
+    }
+    await reveal('#timeline-scene-scn_002');
+    await selectScene(1);
+    const cue = '#selected-scene-cue-scn_002-';
+    await reveal(cue);
+    await edit(cue, '6.30');
+    await until(() => !readFileSync(file).equals(originalBytes), 'single saved change');
+    const history = async () => (await (await fetch(base + '/api/projects/history-check/history')).json());
+    await until(async () => (await history()).undoCount === 1, 'one saved step');
+    await reveal('#history-undo');
+    await until(() => evaluate("!document.querySelector('#history-undo').disabled"), 'Undo button enabled');
+    await evaluate("document.querySelector('#history-undo').focus()");
+    assert.equal(await evaluate("document.activeElement?.id"), 'history-undo');
+    await key('z', 'KeyZ', 90, 2);
+    await bytesEqual(originalBytes, 'Last keyboard Undo restores original bytes');
+    await until(() => evaluate("!!document.querySelector('.history-receipt') || !document.querySelector('#history-status')?.hidden"), 'named last Undo');
+    await key('z', 'KeyZ', 90, 2);
+    await until(() => evaluate("!document.querySelector('.history-receipt') && document.querySelector('#history-status')?.hidden && !document.querySelector('#timing-announcement')?.textContent"), 'empty keyboard Undo clears the prior notice');
+    await bytesEqual(originalBytes, 'Empty keyboard Undo leaves saved bytes unchanged');
+    assert.equal((await history()).undoCount, 0);
+    await reveal('#timeline-scene-scn_002');
+    await selectScene(1);
+    await reveal(cue);
+    await edit(cue, '6.30');
+    await until(() => evaluate("!document.querySelector('#timeline-sequence-notice')?.hidden"), 'timeline placement offer');
+    const movedBytes = readFileSync(file);
+    const place = '#timeline-sequence-notice button';
+    await reveal(place);
+    await click(place);
+    await until(() => evaluate("!!document.querySelector('.timing-receipt-undo') && document.querySelector('.timing-receipt')?.previousElementSibling?.id === 'timeline-status'"), 'timeline saved receipt');
+    const placedBytes = readFileSync(file);
+    assert.notDeepEqual(placedBytes, movedBytes);
+    const namedStep = (await history()).undoLabel;
+    await reveal('.timing-receipt-undo');
+    await click('.timing-receipt-undo');
+    await bytesEqual(movedBytes, 'Timeline placement Undo restores exact bytes');
+    await until(() => evaluate("document.querySelector('.history-receipt')?.textContent === " + JSON.stringify('Undone: ' + namedStep)), 'timeline Undo notice');
+    const notice = await evaluate("({anchor:document.querySelector('.history-receipt')?.previousElementSibling?.id, announcement:document.querySelector('#timing-announcement')?.textContent})");
+    assert.equal(notice.anchor, 'timeline-status', 'Undo notice remains beside the timeline receipt');
+    assert.equal(notice.announcement, 'Undone: ' + namedStep);
+    return { emptyUndoClearsNotice: true, timelineNoticeAnchor: notice.anchor, namedStep };
   });
   // Keep the full walkthrough's visibility checks intact. Hold the status
   // response at a known point to verify the live announcement independently

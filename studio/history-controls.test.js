@@ -818,3 +818,59 @@ test('a saved edit during an undo refreshes the history buttons after the step',
   assert.equal(buttons.undo.textContent, 'Undo');
   assert.equal(buttons.redo.disabled, true);
 });
+
+test('successful history steps announce their actual labels after each trigger, and empty history stays quiet', async () => {
+  const doc = fakeDocument();
+  const buttons = historyButtons(doc);
+  const { host } = fakeHost();
+  const labels = { undoLabel: 'Set opening word', redoLabel: null };
+  const posts = [];
+  const controls = bindHistoryControls(doc, host, {
+    fetchImpl: async (path, init) => {
+      if (init?.method !== 'POST') return jsonResponse({ ok: true, ...labels });
+      posts.push(path);
+      const undo = path.endsWith('/undo');
+      return jsonResponse({ ok: true, label: 'Set opening word',
+        undoLabel: undo ? null : 'Set opening word',
+        redoLabel: undo ? 'Set opening word' : null,
+        project: project([scene('scn_open', 'Open')]) });
+    },
+    isActive: () => true,
+  });
+  await controls.load('lesson');
+  await controls.request('undo');
+  assert.equal(buttons.status.textContent, 'Undone: Set opening word');
+  assert.equal(buttons.status.hidden, false);
+  await controls.request('redo');
+  assert.equal(buttons.status.textContent, 'Redone: Set opening word');
+  await controls.request('undo');
+  await controls.request('undo');
+  assert.equal(buttons.status.textContent, '');
+  assert.equal(buttons.status.hidden, true);
+  assert.equal(posts.length, 3, 'Empty history must not write');
+});
+
+test('an empty keyboard Undo clears the last notice without posting or announcing', async () => {
+  const doc = fakeDocument();
+  const buttons = historyButtons(doc);
+  const announcement = doc.createElement('p');
+  announcement.id = 'timing-announcement';
+  const { host, dispatch } = fakeHost();
+  const posts = [];
+  const controls = bindHistoryControls(doc, host, {
+    fetchImpl: async (path, init) => {
+      if (init?.method !== 'POST') return jsonResponse({ ok: true, undoLabel: 'Set opening word', redoLabel: null });
+      posts.push(path);
+      return jsonResponse({ ok: true, label: 'Set opening word', undoLabel: null, redoLabel: 'Set opening word',
+        project: project([scene('scn_open', 'Open')]) });
+    },
+    isActive: () => true,
+  });
+  await controls.load('lesson');
+  await controls.request('undo');
+  assert.equal(announcement.textContent, 'Undone: Set opening word');
+  dispatch({ key: 'z', code: 'KeyZ', ctrlKey: true, target: { tagName: 'BUTTON' }, preventDefault() {} });
+  assert.equal(buttons.status.hidden, true);
+  assert.equal(announcement.textContent, '');
+  assert.deepEqual(posts, ['/api/projects/lesson/history/undo']);
+});
