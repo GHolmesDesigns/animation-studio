@@ -86,7 +86,7 @@ try {
     "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
     "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
     "if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic refusal.'}]}),{status:409}); " +
-    "const response=await original(...args);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
+    "const response=await original(...args);if(path.endsWith('/history/redo')&&window.holdTaskRedo)await new Promise(r=>window.redoRelease=r);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -617,14 +617,34 @@ try {
     assert.deepEqual(readFileSync(join(copy, 'project.json')), beforeUndo, 'An ignored click must not write');
     await evaluate('window.releaseTaskUndo()');
     await until(() => evaluate("!document.querySelector('#history-redo')?.disabled"), 'Undo completed');
-    await click('#history-redo');
-    await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
+    // The server can save Redo before the browser receives it and rebuilds the timeline.
+    // Hold that response to verify the next pointer action waits for the rendered receipt.
+    await evaluate('window.holdTaskRedo=true;window.redoRelease=null');
+    let redoLabel;
+    try {
+      await click('#history-redo');
+      await until(() => readFileSync(join(copy, 'project.json')).equals(matchedBytes), 'Redo restored match');
+      await until(() => evaluate("typeof window.redoRelease === 'function'"), 'held Redo response');
+      redoLabel = (await (await fetch(base + '/api/projects/check/history')).json()).undoLabel;
+      assert.ok(redoLabel, 'Redone match has a named history step');
+      assert.equal(await evaluate("document.querySelector('#timing-announcement')?.textContent.startsWith('Redone: ')"), false,
+        'Persisted bytes can precede the rendered Redo receipt');
+    } finally {
+      await evaluate('window.holdTaskRedo=false;window.redoRelease?.()');
+    }
+    const redoMessage = 'Redone: ' + redoLabel;
+    await until(() => evaluate("(() => {const expected=" + JSON.stringify(redoMessage)
+      + ";const receipt=document.querySelector('.history-receipt');const selector=receipt?'.history-receipt':'#history-status';"
+      + "const status=document.querySelector(selector);return status?.textContent===expected && "
+      + "document.querySelector('#timing-announcement')?.textContent===expected && window.measureTaskVisibility(selector)?.visible;})()"),
+      'visible Redone receipt before the next task');
     // The matcher starts each later scene 21 frames before its opening word.
     const expectedStarts = SCENE_IDS.map((_, i) => i ? i * SCENE_TICKS - 420 : 0);
     return { ...checkMatchedSceneTiming(disk(), expectedStarts, SCENE_IDS.length * SCENE_TICKS,
       before.scenes.map((scene) => scene.holdTicks)), matchStatusPreservedOnSelection: true,
       matchStatusPreservedOnRefusal: true, matchStatusClearedOnSavedEdit: true, undoRestoredMatchedBytes: true,
-      pendingSaveWaitVisible: true, repeatClickStartedNoMatch: true, singleMatchAfterSave: true, projectSwitchAbandonedMatch: true };
+      pendingSaveWaitVisible: true, repeatClickStartedNoMatch: true, singleMatchAfterSave: true, projectSwitchAbandonedMatch: true,
+      delayedRedoRenderedBeforePlayback: true };
   });
 
   await run(4, 'Play from scene 4', async () => {
