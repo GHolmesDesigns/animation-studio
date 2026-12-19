@@ -98,7 +98,8 @@ import {
 import { applyFrameAspect } from './frame-size.js';
 import { isPlaybackShortcut, previewAudioUrl, PreviewAudioClock, PreviewFrameQueue, PreviewPlayback } from './preview-transport.js';
 import { hidePreviewPicture, previewClockMaximum, previewPreparationProgress, updatePreviewPictureStatus } from './preview-picture.js';
-import { formatExportProgress, formatLength, formatMoment, formatPlayhead, formatPreviewPreparation, TICKS_PER_FRAME } from './time.js';
+import { formatExportProgress, formatLength, formatMoment, formatPreviewPreparation, TICKS_PER_FRAME } from './time.js';
+import { renderPreviewTime } from './preview-time.js';
 import {
   renderExportQueueResult,
   renderOutputMatrix,
@@ -385,7 +386,8 @@ let scenePictureId = null;
 const previewVoiceAudio = new Audio();
 const previewMusicAudio = new Audio();
 const scrub = /** @type {HTMLInputElement} */ (document.getElementById('scrub'));
-const frameReadout = document.getElementById('frame-readout');
+const currentTimeValue = document.getElementById('current-time-value');
+const videoLengthValue = document.getElementById('video-length-value');
 const exportStatus = document.getElementById('export-status');
 const exportResult = document.getElementById('export-result');
 const exportProgress = document.getElementById('export-progress');
@@ -585,7 +587,7 @@ function updatePlayhead(frame, playing) {
   scrub.value = String(frame);
   scrub.setAttribute('aria-valuetext', formatMoment(frame * TICKS_PER_FRAME));
   setTimelinePlayhead(document, frame, playing, previewSceneBoundary && frame === durationFrames);
-  if (frameReadout) frameReadout.textContent = formatPlayhead(frame, currentTimingView?.durationTicks ?? durationFrames * TICKS_PER_FRAME);
+  renderPreviewTime(currentTimeValue, videoLengthValue, frame, currentTimingView?.durationTicks);
   btnPlay.textContent = playing ? 'Pause' : 'Play';
   const music = currentProjectSummary?.mixPlan?.clips?.find((clip) => clip.track === 'music');
   if (music) {
@@ -846,6 +848,7 @@ function setTimelineStatus(text) {
 function clearSceneTiming() {
   setScenePreview(null);
   currentTimingView = null;
+  renderPreviewTime(currentTimeValue, videoLengthValue, null, null);
   selectedObjectSceneId = null;
   selectedAnimateLayerId = null;
   void updateSelectedSceneThumbnail(null);
@@ -959,6 +962,7 @@ function applyTimingView(view, options = {}) {
   frameQueue.invalidate();
   currentTimingView = view;
   durationFrames = view.durationFrames;
+  renderPreviewTime(currentTimeValue, videoLengthValue, currentFrame, view.durationTicks);
   fillMeta(projectMetaRows(view));
   applyFrameAspect(projectView, view.size);
   const maxFrame = scrubMaxFrame(durationFrames);
@@ -967,7 +971,6 @@ function applyTimingView(view, options = {}) {
   if (currentFrame <= maxFrame) {
     scrub.value = String(currentFrame);
     scrub.setAttribute('aria-valuetext', formatMoment(currentFrame * TICKS_PER_FRAME));
-    if (frameReadout) frameReadout.textContent = formatPlayhead(currentFrame, view.durationTicks);
   }
   const timelineNotice = document.getElementById('timeline-sequence-notice');
   if (timelineNotice) renderSceneSequenceNotice(document, timelineNotice, view.sceneSequenceIssue, () => { void onPlaceScenes(true); });
