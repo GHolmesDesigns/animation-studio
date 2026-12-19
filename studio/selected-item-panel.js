@@ -5,6 +5,9 @@ import { formatLength, formatMoment, parseTime } from './time.js';
 
 export const MAX_SCENE_PHRASE_LENGTH = 200;
 
+const TIMING_FIELDS = new Set(['scene-cue', 'scene-hold', 'layer-cue', 'layer-duration']);
+const UNCERTAIN_TIMING = 'The save could not be confirmed. Reload the project to check the saved timing before trying again.';
+
 /** @typedef {'scene-cue' | 'scene-hold' | 'phrase' | 'layer-cue' | 'layer-duration' | 'layer-anchor'} PanelField */
 /** @typedef {{ field: PanelField, sceneId: string, layerId?: string, raw: string }} PanelEdit */
 /** @typedef {{ sceneId: string | null, layerId: string | null }} PanelSelection */
@@ -97,7 +100,16 @@ export function createSelectedItemPanel(doc, root, handlers) {
   function liveField(key) {
     return [...root.querySelectorAll('input, select')].find((node) => node.getAttribute('data-panel-key') === key);
   }
-  /** @param {string} key @param {{ error: string, suggestion?: string }} draft */
+  /** @param {{ saved: string, value: string, error: string, pending: string | null }} draft */
+  function pendingMessage(draft) {
+    if (draft.error) return '';
+    if (draft.pending !== null) return draft.value === draft.pending ? 'Saving timing…'
+      : 'Saving the earlier value. Current timing is unsaved. Press Enter or leave this field to save.';
+    return draft.value === draft.saved ? ''
+      : 'Unsaved timing. Press Enter or leave this field to save. Press Escape to restore the saved value.';
+  }
+
+  /** @param {string} key @param {{ saved: string, value: string, pending: string | null, error: string, suggestion?: string }} draft */
   function showError(key, draft) {
     const input = liveField(key);
     if (!input) return;
@@ -105,6 +117,11 @@ export function createSelectedItemPanel(doc, root, handlers) {
     if (error) error.textContent = draft.error;
     if (draft.error) input.setAttribute('aria-invalid', 'true');
     else input.removeAttribute('aria-invalid');
+    const status = doc.getElementById(input.id + '-pending');
+    if (status) {
+      const message = pendingMessage(draft);
+      if (status.textContent !== message) status.textContent = message;
+    }
     const button = doc.getElementById(input.id + '-suggestion');
     if (button) {
       button.hidden = !draft.suggestion;
@@ -116,7 +133,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
   async function submit(edit, draft) {
     const key = panelFieldKey(edit);
     const raw = draft.value;
-    if (raw === draft.saved || raw === draft.pending) return { ok: true, value: draft.saved };
+    if ((raw === draft.saved && draft.pending === null) || raw === draft.pending) return { ok: true, value: draft.saved };
     if (draft.error) return { ok: false, message: draft.error };
     draft.pending = raw;
     draft.error = '';
@@ -126,7 +143,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
     try {
       result = await handlers.onSave({ ...edit, raw });
     } catch (error) {
-      result = { ok: false, message: error instanceof Error ? error.message : 'The change could not be saved.' };
+      result = { ok: false, message: TIMING_FIELDS.has(edit.field) ? UNCERTAIN_TIMING
+        : error instanceof Error ? error.message : 'The change could not be saved.' };
     }
     if (result.ok) {
       const value = result.value ?? raw;
@@ -198,6 +216,16 @@ export function createSelectedItemPanel(doc, root, handlers) {
     const controls = doc.createElement('div');
     controls.className = 'selected-item-inputs';
     wrap.append(label, controls);
+    if (TIMING_FIELDS.has(edit.field)) {
+      const status = doc.createElement('p');
+      status.id = id + '-pending';
+      status.className = 'selected-item-pending type-caption';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      status.textContent = pendingMessage(state);
+      wrap.append(status);
+      description.unshift(status.id);
+    }
     const suggestion = doc.createElement('button');
     suggestion.type = 'button';
     suggestion.id = id + '-suggestion';
@@ -228,7 +256,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
     input.addEventListener('input', () => {
       state.value = input.value;
       if (edit.field === 'phrase') handlers.onPhraseChange?.();
-      if (state.error) { state.error = ''; state.suggestion = undefined; showError(key, state); }
+      if (state.error) { state.error = ''; state.suggestion = undefined; }
+      showError(key, state);
     });
     input.addEventListener('change', () => {
       state.value = input.value;
@@ -241,9 +270,10 @@ export function createSelectedItemPanel(doc, root, handlers) {
         save();
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        state.value = state.saved;
+        state.value = state.pending ?? state.saved;
         state.error = '';
-        input.value = state.saved;
+        state.suggestion = undefined;
+        input.value = state.value;
         showError(key, state);
       }
     });

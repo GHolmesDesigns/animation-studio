@@ -86,6 +86,7 @@ try {
     "if(path.endsWith('/history/undo')&&window.holdTaskUndo)await new Promise(r=>window.undoRelease=r); " +
     "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
     "if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic refusal.'}]}),{status:409}); " +
+    "if(window.timingProbe&&path.includes('/timing/')&&args[1]?.method==='POST'){window.timingPosts=(window.timingPosts||0)+1;if(window.timingMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic timing refusal.'}]}),{status:409,headers:{'content-type':'application/json'}});const response=await original(...args);if(window.timingMode==='hold')await new Promise(r=>window.timingRelease=r);if(window.timingMode==='uncertain')throw Error('Synthetic connection lost.');return response;} " +
     "const response=await original(...args);if(path.endsWith('/history/redo')&&window.holdTaskRedo)await new Promise(r=>window.redoRelease=r);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
@@ -412,6 +413,139 @@ try {
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'guided check reset');
+
+
+  await run('C220', 'Identify and save pending timing values', async () => {
+    const timingDir = join(projects, 'timing-check');
+    cpSync(original, timingDir, { recursive: true });
+    const file = join(timingDir, 'project.json');
+    const savedBytes = () => readFileSync(file);
+    const history = () => navigationHistory('timing-check');
+    const initial = fingerprint(timingDir), initialBytes = savedBytes(), initialUndo = await history();
+    await browser.navigate(base + '/projects/timing-check?mode=animate');
+    await until(() => evaluate("document.querySelector('.selected-scene-title')?.textContent === 'Amber'"), 'timing project');
+    await evaluate('window.timingProbe=true;window.timingPosts=0;window.timingMode=""');
+    const status = (selector) => selector + '-pending';
+    const error = (selector) => selector + '-error';
+    const value = (selector) => evaluate(selectorCode(selector) + '.value');
+    const text = (selector) => evaluate(selectorCode(selector) + '?.textContent');
+    const focus = async (selector) => {
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center'});"
+        + selectorCode(selector) + '.focus()');
+      assert.equal(await evaluate(selectorCode(selector) + ' === document.activeElement'), true, 'Timing field is focused');
+    };
+    const type = async (selector, raw) => {
+      await focus(selector);
+      await key('a', 'KeyA', 65, 2);
+      for (const ch of raw) {
+        if (ch === '.') await key('.', 'Period', 190, 0, '.');
+        else if (/\d/.test(ch)) await key(ch, 'Digit' + ch, ch.charCodeAt(0), 0, ch);
+        else await key(ch, 'Key' + ch.toUpperCase(), ch.toUpperCase().charCodeAt(0), 0, ch);
+      }
+    };
+    const enter = () => key('Enter', 'Enter', 13, 0, '\r');
+    const escape = () => key('Escape', 'Escape', 27);
+    const cue = '#selected-scene-cue-scn_001-', pause = '#selected-scene-hold-scn_001-';
+    const checkPending = async (selector) => {
+      const region = await evaluate("(() => {const i=" + selectorCode(selector) + ",s=" + selectorCode(status(selector))
+        + ";return {role:s?.getAttribute('role'),live:s?.getAttribute('aria-live'),linked:i.getAttribute('aria-describedby')?.includes(s?.id),text:s?.textContent};})()");
+      assert.equal(region.role, 'status');
+      assert.equal(region.live, 'polite');
+      assert.equal(region.linked, true);
+      assert.match(region.text, /Unsaved timing.*Enter.*leave.*save/);
+      assert.equal((await evaluate("window.measureTaskVisibility(" + JSON.stringify(status(selector)) + ")"))?.visible, true, 'Pending feedback is visible beside the field');
+    };
+    await type(cue, '2.04'); await checkPending(cue);
+    await escape();
+    assert.equal(await value(cue), '0:00.00');
+    assert.equal(await text(status(cue)), '');
+    await type(pause, '1.04'); await checkPending(pause); await escape();
+    assert.equal(await text(status(pause)), '');
+    assert.deepEqual(fingerprint(timingDir), initial, 'Typing and Escape leave all saved bytes alone');
+    assert.equal(await history(), initialUndo);
+
+    await evaluate("document.querySelector('#selected-layer-lyr_first').click()");
+    const layer = '#selected-layer-cue-scn_001-lyr_first';
+    await until(() => evaluate("!!document.querySelector(" + JSON.stringify(layer) + ")"), 'layer timing field');
+    const duration = '#selected-layer-duration-scn_001-lyr_first';
+    const savedDuration = await value(duration);
+    await type(duration, '2.04'); await checkPending(duration); await escape();
+    assert.equal(await value(duration), savedDuration, 'Escape restores the layer duration');
+    assert.deepEqual(fingerprint(timingDir), initial, 'Layer draft and Escape do not write');
+    assert.equal(await history(), initialUndo);
+    await type(layer, '0.52'); await checkPending(layer);
+    await evaluate("window.timingMode='hold'");
+    await enter();
+    // Leaving after Enter must not submit a second write while the response is held.
+    await evaluate("document.querySelector('#btn-step-forward').focus()");
+    await until(() => evaluate("typeof window.timingRelease === 'function'"), 'held timing response');
+    assert.match(await text(status(layer)), /Saving timing/);
+    assert.equal(await evaluate('window.timingPosts'), 1);
+    assert.equal(await history(), initialUndo + 1, 'Held response has one saved step');
+    assert.notDeepEqual(savedBytes(), initialBytes, 'The held response follows a real save');
+    await evaluate("window.timingMode='';window.timingRelease()");
+    await until(() => evaluate(selectorCode(layer) + ".value === '0:00.53' && " + selectorCode(status(layer)) + ".textContent === ''"), 'snapped layer value');
+    const afterLayer = fingerprint(timingDir), layerBytes = savedBytes();
+    assert.equal(await history(), initialUndo + 1);
+    await type(layer, '0.75');
+    await checkPending(layer);
+    await key('z', 'KeyZ', 90, 2);
+    assert.notEqual(await value(layer), '0.75', 'Native text Undo changes the typed value');
+    assert.deepEqual(fingerprint(timingDir), afterLayer, 'Text Undo leaves the saved layer unchanged');
+    assert.equal(await history(), initialUndo + 1, 'Text Undo leaves project history unchanged');
+    await escape();
+    assert.equal(await value(layer), '0:00.53');
+    await type(layer, 'bad'); await enter();
+    await until(() => evaluate(selectorCode(error(layer)) + ".textContent.includes('Enter a time')"), 'invalid timing feedback');
+    assert.equal(await text(status(layer)), '');
+    assert.deepEqual(savedBytes(), layerBytes, 'Invalid input does not write');
+    assert.equal(await history(), initialUndo + 1);
+    await escape();
+    await evaluate("window.timingMode='refuse'");
+    await type(layer, '1.20'); await enter();
+    await until(() => evaluate(selectorCode(error(layer)) + ".textContent.includes('Synthetic timing refusal')"), 'refused timing feedback');
+    assert.equal(await text(status(layer)), '');
+    assert.deepEqual(fingerprint(timingDir), afterLayer, 'Refusal leaves saved files unchanged');
+    assert.equal(await history(), initialUndo + 1);
+    await escape();
+    await evaluate("window.timingMode='uncertain'");
+    await type(layer, '0.80'); await enter();
+    await until(() => evaluate(selectorCode(error(layer)) + ".textContent.includes('Reload the project to check the saved timing')"), 'uncertain timing feedback');
+    assert.equal(await text(status(layer)), '');
+    assert.equal(await history(), initialUndo + 2, 'A lost response may have saved exactly once');
+    assert.notDeepEqual(savedBytes(), layerBytes);
+    await browser.navigate(base + '/projects/timing-check?mode=animate');
+    await until(() => evaluate("document.querySelector('#selected-layer-lyr_first') !== null"), 'reopened timing project');
+    await evaluate("document.querySelector('#selected-layer-lyr_first').click()");
+    await until(() => evaluate(selectorCode(layer) + "?.value === '0:00.80'"), 'saved value after uncertain response');
+    await evaluate("document.querySelector('.opening-word-row[data-scene-id=scn_008]').click()");
+    const lastPause = '#selected-scene-hold-scn_008-';
+    await until(() => evaluate("!!" + selectorCode(lastPause)), 'last scene pause');
+    await evaluate('window.timingProbe=true;window.timingPosts=0;window.timingMode=""');
+    await type(lastPause, '1.04'); await checkPending(lastPause);
+    await evaluate("document.querySelector('#btn-step-forward').focus()");
+    await until(() => evaluate(selectorCode(lastPause) + ".value === '1.03 s' && " + selectorCode(status(lastPause)) + ".textContent === ''"), 'pause saved on blur');
+    assert.equal(await evaluate('window.timingPosts'), 1, 'Blur saves the pause once');
+    assert.equal(await history(), initialUndo + 3);
+    await click('#history-undo');
+    await until(() => evaluate("document.querySelector('#timing-announcement')?.textContent.startsWith('Undone: ')"), 'project Undo rendered');
+    assert.equal(await history(), initialUndo + 2);
+    await evaluate("document.querySelector('.opening-word-row[data-scene-id=scn_002]').click()");
+    const secondCue = '#selected-scene-cue-scn_002-';
+    await until(() => evaluate("!!" + selectorCode(secondCue)), 'second scene start');
+    await type(secondCue, '6.04'); await checkPending(secondCue);
+    await enter();
+    await until(() => evaluate(selectorCode(secondCue) + ".value === '0:06.03' && " + selectorCode(status(secondCue)) + ".textContent === ''"), 'snapped scene start');
+    const finalProject = JSON.parse(savedBytes().toString('utf8'));
+    assert.equal(finalProject.scenes[1].cueTicks, 3620, 'Scene start is stored on the nearest frame');
+    assert.equal(await history(), initialUndo + 3, 'Scene start adds one Undo step');
+    assert.equal(await evaluate('window.timingPosts'), 2);
+    return { pendingAnnounced: true, enterBlurOnce: true, snapped: true, textUndoScoped: true, escapeRestored: true,
+      invalidAndRefusedUnchanged: true, uncertainReopened: true, blurSavedPause: true, projectUndoSeparate: true,
+      sceneStartSaved: true, layerDurationDraftRestored: true };
+  });
+  await browser.navigate(base + '/projects/check?mode=animate');
+  await until(() => evaluate("document.querySelectorAll('.timeline-scene-block').length === 8"), 'timing check reset');
 
   let beforeDrawing;
   let beforeDrawingBytes;
