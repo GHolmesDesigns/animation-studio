@@ -124,7 +124,7 @@ import {
   timeToNarrationProgressLabel,
   timeToNarrationRefusalStatus,
   timeToNarrationChangedStatus,
-  timeToNarrationDisabledReason,
+  timeToNarrationReadiness,
 } from './animate-time-to-narration.js';
 
 const saveState = document.getElementById('project-save-state');
@@ -1043,9 +1043,29 @@ let timeToNarrationControlsKey = '';
 function renderTimeToNarrationControls(project) {
   if (!animateTimeToNarrationControls) return;
   const scenes = currentScenePhrases(project);
-  const key = JSON.stringify([timeToNarrationBusy, timeToNarrationDisabledReason(project, scenes)]);
+  const draft = selectedPanel?.openingDraft() ?? null;
+  const readiness = timeToNarrationReadiness(project, scenes, draft);
+  const key = JSON.stringify([timeToNarrationBusy, readiness]);
   if (key === timeToNarrationControlsKey) return;
   timeToNarrationControlsKey = key;
+  // Keep the scene link mounted while an opening moves from draft to saving.
+  // Blurring the field can start that save between pointer down and click.
+  const reasonNode = document.getElementById('animate-time-to-narration-reason');
+  const sceneLink = document.getElementById('animate-time-to-narration-scene');
+  if (!timeToNarrationBusy && readiness.reason && readiness.sceneId && reasonNode && sceneLink) {
+    const scene = project?.scenes?.find((row) => row.id === readiness.sceneId);
+    const label = 'Go to ' + (scene?.name ?? 'scene');
+    if (reasonNode.textContent !== readiness.reason) reasonNode.textContent = readiness.reason;
+    if (sceneLink.textContent !== label) {
+      sceneLink.textContent = label;
+      sceneLink.setAttribute('aria-label', label);
+    }
+    sceneLink.setAttribute('data-scene-id', readiness.sceneId);
+    return;
+  }
+  const activeId = document.activeElement?.id;
+  const restoreFocus = activeId === 'animate-time-to-narration'
+    || activeId === 'animate-time-to-narration-scene' || activeId === 'animate-time-to-narration-reason';
   renderAnimateTimeToNarration(
     document,
     animateTimeToNarrationControls,
@@ -1053,11 +1073,23 @@ function renderTimeToNarrationControls(project) {
     scenes,
     {
       busy: timeToNarrationBusy,
+      draft,
+      onSelectScene: (id) => {
+        chooseAnimateScene(id);
+        document.getElementById('selected-scene-' + id)?.focus();
+      },
       onTime: () => {
         void onTimeToNarration();
       },
     },
   );
+  if (restoreFocus) {
+    const target = document.getElementById(activeId ?? '')
+      ?? document.getElementById('animate-time-to-narration-scene')
+      ?? document.getElementById('animate-time-to-narration');
+    if (target && !('disabled' in target && target.disabled)) target.focus({ preventScroll: true });
+    else document.getElementById('animate-time-to-narration-reason')?.focus({ preventScroll: true });
+  }
 }
 
 /**
@@ -1302,6 +1334,12 @@ async function onTimeToNarration(cutSceneIds, cutProposalId, nearMissId) {
       const beforeSummary = currentProjectSummary;
       const beforeView = currentTimingView;
       const scenes = currentScenePhrases(beforeSummary ?? beforeView);
+      const readiness = timeToNarrationReadiness(beforeSummary ?? beforeView, scenes, selectedPanel?.openingDraft());
+      if (readiness.reason) {
+        setTimeToNarrationProgress('');
+        setAnimateTimeToNarrationStatus(animateTimeToNarrationStatus, readiness.reason + ' No match was started.');
+        return;
+      }
       setTimeToNarrationProgress(timeToNarrationProgressLabel(undefined, null));
       matchStarted = true;
       const result = await postAnimateTimeToNarration(

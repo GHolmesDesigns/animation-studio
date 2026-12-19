@@ -392,3 +392,22 @@ test('lost, malformed and server-error timing responses are uncertain, while exp
     assert.notEqual(refused.uncertain, true, 'An explicit refusal is reported as a refusal');
   }
 });
+
+test('opening readiness follows draft, held save, refusal and Escape across scenes', async () => {
+  let release;
+  const { panel, view, field } = mount(() => new Promise((resolve) => { release = resolve; }));
+  const input = field('phrase:scn_1:');
+  assert.equal(panel.openingDraft(), null);
+  input.value = 'Changed opening';
+  input.fire('input');
+  assert.deepEqual(panel.openingDraft(), { sceneId: 'scn_1', saving: false });
+  input.fire('keydown', { key: 'Enter' });
+  assert.deepEqual(panel.openingDraft(), { sceneId: 'scn_1', saving: true });
+  panel.render(view, { sceneId: 'scn_2', layerId: null });
+  release({ ok: false, message: 'Opening refused.' });
+  await settle();
+  assert.deepEqual(panel.openingDraft(), { sceneId: 'scn_1', saving: false });
+  panel.render(view, { sceneId: 'scn_1', layerId: null });
+  field('phrase:scn_1:').fire('keydown', { key: 'Escape' });
+  assert.equal(panel.openingDraft(), null);
+});

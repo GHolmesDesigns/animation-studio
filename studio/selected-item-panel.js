@@ -139,6 +139,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
     draft.error = '';
     draft.suggestion = undefined;
     showError(key, draft);
+    if (edit.field === 'phrase') handlers.onPhraseChange?.();
     let result;
     try {
       result = await handlers.onSave({ ...edit, raw });
@@ -162,6 +163,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
       draft.suggestion = result.suggestedValue;
     }
     showError(key, draft);
+    if (edit.field === 'phrase') handlers.onPhraseChange?.();
     return result;
   }
 
@@ -255,8 +257,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
     const save = () => { void submit(edit, state); };
     input.addEventListener('input', () => {
       state.value = input.value;
-      if (edit.field === 'phrase') handlers.onPhraseChange?.();
       if (state.error) { state.error = ''; state.suggestion = undefined; }
+      if (edit.field === 'phrase') handlers.onPhraseChange?.();
       showError(key, state);
     });
     input.addEventListener('change', () => {
@@ -275,6 +277,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
         state.suggestion = undefined;
         input.value = state.value;
         showError(key, state);
+        if (edit.field === 'phrase') handlers.onPhraseChange?.();
       }
     });
   }
@@ -400,6 +403,14 @@ export function createSelectedItemPanel(doc, root, handlers) {
       return { sceneId: scene.id, phrase: index === view.scenes.length - 1 && value.trim() === '' ? null : value };
     });
   }
+  function openingDraft() {
+    for (const draft of drafts.values()) {
+      if (draft.edit.field === 'phrase' && (draft.pending !== null || draft.value !== draft.saved || draft.error)) {
+        return { sceneId: draft.edit.sceneId, saving: draft.pending !== null };
+      }
+    }
+    return null;
+  }
   function reset() {
     drafts.clear();
     selected = { sceneId: null, layerId: null };
@@ -450,7 +461,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
         + formatLength(cue.minimumDrawDurationTicks) + '.';
     }
   }
-  return { render, reset, refresh, phrases, pick };
+  return { render, reset, refresh, phrases, pick, openingDraft };
 }
 
 /** @param {number} started @param {number} current */
