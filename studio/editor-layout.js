@@ -90,6 +90,7 @@ export function bindEditorLayout(doc, host) {
   const panel = doc.getElementById('mode-panel-animate');
   const divider = doc.getElementById('timeline-divider');
   const toggle = doc.getElementById('animate-controls-toggle');
+  const controls = doc.getElementById('animate-controls-content');
   if (!panel || !divider || !toggle) return;
   let share = DEFAULT_TIMELINE_SHARE;
   try { share = timelineShare(host.localStorage.getItem(TIMELINE_SHARE_KEY)); } catch { /* storage unavailable */ }
@@ -108,18 +109,23 @@ export function bindEditorLayout(doc, host) {
   let responsiveFocus = null;
   doc.addEventListener?.('focusin', (event) => {
     if (event.target === doc.body) return;
-    responsiveFocus = event.target === divider ? divider : event.target === toggle ? toggle : null;
+    const target = /** @type {HTMLElement | null} */ (event.target);
+    responsiveFocus = target && (target === divider || target === toggle || controls?.contains(target)) ? target : null;
   });
   host.addEventListener?.('resize', () => {
     host.requestAnimationFrame(() => {
       const active = doc.activeElement;
       if (responsiveFocus && !responsiveFocus.getClientRects().length
         && (active === responsiveFocus || active === doc.body)) {
-        const target = doc.getElementById(responsiveFocus === divider ? 'timeline-heading' : 'selected-item-heading');
-        responsiveFocus = null;
-        target?.focus({ preventScroll: true });
-        target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        return;
+        const target = responsiveFocus === divider ? doc.getElementById('timeline-heading')
+          : responsiveFocus === toggle ? doc.getElementById('selected-item-heading')
+          : controls && !controls.getClientRects().length && toggle?.getClientRects().length ? toggle : null;
+        if (target) {
+          responsiveFocus = null;
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          return;
+        }
       }
       if (active && panel.contains(active) && active.matches(':focus-visible')) {
         active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -156,6 +162,7 @@ export function bindEditorLayout(doc, host) {
     const collapsed = panel.dataset.controlsCollapsed !== 'true';
     panel.dataset.controlsCollapsed = String(collapsed);
     toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.textContent = collapsed ? 'Expand controls' : 'Collapse controls';
+    const label = doc.getElementById('animate-controls-label') ?? toggle;
+    label.textContent = collapsed ? 'Expand controls' : 'Collapse controls';
   });
 }

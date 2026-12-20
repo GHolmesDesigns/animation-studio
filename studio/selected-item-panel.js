@@ -97,6 +97,30 @@ export function createSelectedItemPanel(doc, root, handlers) {
   /** @type {import('./scene-timing.js').SceneTimingView | null} */
   let currentView = null;
 
+  /** Show draft state on the controls that can hide timing fields. */
+  function syncTimingIndicators() {
+    /** @param {string | null} layerId */
+    function label(layerId) {
+      let saving = false, unsaved = false;
+      for (const draft of drafts.values()) {
+        if (!TIMING_FIELDS.has(draft.edit.field)) continue;
+        if (layerId !== null && (draft.edit.sceneId !== selected.sceneId || draft.edit.layerId !== layerId)) continue;
+        if (draft.error) return 'Timing needs attention';
+        if (draft.pending !== null && draft.value === draft.pending) saving = true;
+        else if (draft.value !== draft.saved || draft.pending !== null) unsaved = true;
+      }
+      return unsaved ? 'Unsaved timing' : saving ? 'Saving timing' : '';
+    }
+    /** @param {HTMLElement | null} marker @param {string} text */
+    function show(marker, text) {
+      if (!marker) return;
+      marker.textContent = text ? ' · ' + text : '';
+      marker.hidden = !text;
+    }
+    show(doc.getElementById('animate-controls-draft'), label(null));
+    show(doc.getElementById('selected-layer-timing-draft'), selected.layerId ? label(selected.layerId) : '');
+  }
+
   /** @param {string} key */
   function liveField(key) {
     return [...root.querySelectorAll('input, select')].find((node) => node.getAttribute('data-panel-key') === key);
@@ -112,6 +136,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
 
   /** @param {string} key @param {{ saved: string, value: string, pending: string | null, error: string, suggestion?: string }} draft */
   function showError(key, draft) {
+    syncTimingIndicators();
     const input = liveField(key);
     if (!input) return;
     const error = doc.getElementById(input.id + '-error');
@@ -272,7 +297,13 @@ export function createSelectedItemPanel(doc, root, handlers) {
       state.value = input.value;
       if (spec.options) save();
     });
-    input.addEventListener('blur', save);
+    input.addEventListener('blur', (event) => {
+      // Layout changes can hide a focused field or move focus to a disclosure.
+      // Preserve its draft until the user saves or leaves for another field.
+      const next = /** @type {Element | null} */ (event.relatedTarget);
+      if (!input.getClientRects().length || next?.matches?.('#animate-controls-toggle, .selected-layer-timing > summary, .typed-opening-words > summary')) return;
+      save();
+    });
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !spec.options) {
         event.preventDefault();
@@ -357,6 +388,10 @@ export function createSelectedItemPanel(doc, root, handlers) {
       details.open = true;
       const summary = doc.createElement('summary');
       summary.textContent = 'Advanced timing for ' + layer.name;
+      const marker = doc.createElement('span');
+      marker.id = 'selected-layer-timing-draft';
+      marker.hidden = true;
+      summary.append(marker);
       const timing = doc.createElement('div');
       timing.className = 'selected-item-fields';
       details.append(summary, timing);
@@ -391,6 +426,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
         hint: view.scenes.at(-1)?.id === scene.id ? 'Leave blank for a closing scene without words.' : 'Used when matching to narration.',
       });
     }
+    syncTimingIndicators();
   }
   /** Save a word choice through the same fields and write queue as typing.
    * @param {PanelEdit} edit @returns {Promise<PanelResult>} */
@@ -447,6 +483,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
     selected = { sceneId: null, layerId: null };
     currentView = null;
     root.replaceChildren();
+    syncTimingIndicators();
   }
   /** Update display-only facts without replacing a focused field. @param {import('./scene-timing.js').SceneTimingView} view */
   function refresh(view) {
@@ -462,6 +499,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
         if (input && 'value' in input) /** @type {HTMLInputElement} */ (input).value = saved;
       }
     }
+    syncTimingIndicators();
     const scene = view.scenes.find((row) => row.id === selected.sceneId);
     if (!scene) return;
     const anchor = doc.getElementById('selected-layer-anchor-' + scene.id + '-' + selected.layerId);

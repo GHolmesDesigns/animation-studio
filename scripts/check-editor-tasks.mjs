@@ -278,7 +278,7 @@ try {
     const wordSelector = (index) => '[data-word-index="' + index + '"]';
     const pointer = async (selector) => {
       task.clicks++;
-      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})");
       const point = await evaluate("(() => {const r=" + selectorCode(selector) + ".getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2};})()");
       await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
@@ -641,7 +641,7 @@ try {
     const file = (dir) => join(dir, 'project.json');
     const history = (id) => navigationHistory(id);
     const reveal = async (selector) => {
-      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})");
       assert.equal((await control(selector, 'read')).visible, true, selector + ' must be visible');
     };
     const press = async (selector) => {
@@ -1288,7 +1288,7 @@ try {
         .some((node) => node.name?.value === 'Page zoom' && node.value?.value === (factor * 100) + '%'), 'Chrome zoom applied');
     };
     const reveal = async (selector) => {
-      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})");
       assert.equal((await control(selector, 'read')).visible, true, selector + ' must be reachable');
     };
     const focus = async (selector) => {
@@ -1297,6 +1297,8 @@ try {
       assert.equal(await evaluate("document.activeElement === " + selectorCode(selector)), true, 'Focus ' + selector);
     };
     try {
+      // Exercise focus events as in a foreground Chrome window.
+      await browser.send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await browser.navigate(base + '/projects/responsive-check?mode=animate');
       await until(() => evaluate("!!document.querySelector('#preview-frame')?.naturalWidth && !!document.querySelector('.word-picker summary')"), 'responsive project');
       const layer = '#selected-layer-lyr_first';
@@ -1314,9 +1316,28 @@ try {
       await key('Tab', 'Tab', 9);
       const focusedField = '#selected-layer-cue-scn_001-lyr_first';
       assert.equal(await evaluate("document.activeElement === " + selectorCode(focusedField)), true, 'Tab enters the layer timing fields');
+      await evaluate('window.timingProbe=true;window.timingPosts=0;window.timingMode=""');
+      await key('a', 'KeyA', 65, 2);
+      for (const ch of '0.50') await key(ch, ch === '.' ? 'Period' : 'Digit' + ch, ch === '.' ? 190 : ch.charCodeAt(0), 0, ch);
+      await focus(disclosure);
+      await key('Enter', 'Enter', 13, 0, '\r');
+      assert.equal(await evaluate("document.querySelector('.selected-layer-timing').open"), false);
+      assert.match(await evaluate(selectorCode(disclosure) + '.textContent'), /Unsaved timing/);
+      const disclosureAX = await browser.send('Accessibility.getFullAXTree');
+      assert.ok(disclosureAX.nodes.some((node) => /Advanced timing for .*Unsaved timing/.test(node.name?.value ?? '')),
+        'The closed disclosure exposes the unsaved draft to assistive technology');
+      assert.equal(await evaluate('window.timingPosts'), 0, 'Closing timing disclosure preserves the draft');
+      assert.deepEqual(fingerprint(responsive), before, 'Disclosure leaves saved bytes unchanged');
+      assert.equal(await navigationHistory('responsive-check'), beforeHistory);
+      await key('Enter', 'Enter', 13, 0, '\r');
+      await key('Tab', 'Tab', 9);
+      assert.equal(await evaluate(selectorCode(focusedField) + '.value'), '0.50', 'Reopened disclosure retains the draft');
+      await key('Escape', 'Escape', 27);
+      await evaluate('window.timingProbe=false');
       for (const size of sizes) {
         await browser.send('Emulation.setDeviceMetricsOverride', { ...size, mobile: false });
         await until(() => evaluate('innerWidth === ' + size.width + ' && innerHeight === ' + size.height), 'responsive viewport');
+        await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
         const layout = await evaluate("(() => {const stage=document.querySelector('#preview-stage').getBoundingClientRect();" +
           "return {pageWidth:document.documentElement.scrollWidth,stageHeight:stage.height,stageWidth:stage.width};})()");
         assert.ok(layout.pageWidth <= size.width, 'The page must not scroll horizontally at ' + size.width);
@@ -1328,14 +1349,72 @@ try {
         const selectors = ['#previous-scene', '#next-scene', '#preview-stage', '#btn-play', '#scrub',
           '.word-picker summary', '#animate-time-to-narration', '#timeline-heading', '#timeline .timeline-item'];
         for (const selector of selectors) {
-          await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+          await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})");
+          await until(() => evaluate('window.measureTaskVisibility(' + JSON.stringify(selector) + ')?.visible'), 'scroll to ' + selector);
           const visibility = await control(selector, 'read');
           assert.equal(visibility.visible, true, selector + ' must be reachable at ' + size.width);
         }
         evidence.push({ width: size.width, height: size.height, stageHeight: Math.round(layout.stageHeight) });
       }
+      // Collapsing at a narrow width persists through desktop. When the
+      // controls disappear again, a dirty field must remain a draft.
+      const focusDir = join(projects, 'responsive-focus-check');
+      cpSync(copy, focusDir, { recursive: true });
+      const focusBefore = fingerprint(focusDir), focusHistory = await navigationHistory('responsive-focus-check');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+      await browser.navigate(base + '/projects/responsive-focus-check?mode=animate');
+      await until(() => evaluate("!!document.querySelector('#preview-frame')?.naturalWidth"), 'responsive focus project');
+      await focus('#animate-controls-toggle');
+      await key('Enter', 'Enter', 13, 0, '\r');
+      assert.equal(await evaluate("document.querySelector('#animate-controls-toggle').getAttribute('aria-expanded')"), 'false');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      const pause = '#selected-scene-hold-scn_001-';
+      await focus(pause);
+      await evaluate('window.timingProbe=true;window.timingPosts=0;window.timingMode=""');
+      const typePause = async (value) => {
+        await key('a', 'KeyA', 65, 2);
+        for (const ch of value) await key(ch, ch === '.' ? 'Period' : 'Digit' + ch, ch === '.' ? 190 : ch.charCodeAt(0), 0, ch);
+      };
+      await typePause('0.50');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+      await until(() => evaluate("document.activeElement?.id === 'animate-controls-toggle'"), 'focus returns to collapsed controls');
+      assert.match(await evaluate("document.querySelector('#animate-controls-toggle').textContent"), /Unsaved timing/);
+      const toggleAX = await browser.send('Accessibility.getFullAXTree');
+      assert.ok(toggleAX.nodes.some((node) => /Expand controls.*Unsaved timing/.test(node.name?.value ?? '')),
+        'The expansion control exposes the hidden draft to assistive technology');
+      assert.equal(await evaluate('window.timingPosts'), 0, 'Hiding a dirty field must not submit it');
+      assert.deepEqual(fingerprint(focusDir), focusBefore, 'Reflow preserves saved bytes with a dirty field');
+      assert.equal(await navigationHistory('responsive-focus-check'), focusHistory, 'Reflow adds no history for a dirty field');
+      await key('Enter', 'Enter', 13, 0, '\r');
+      await focus(pause);
+      assert.equal(await evaluate(selectorCode(pause) + '.value'), '0.50', 'The draft survives reflow');
+      await key('Escape', 'Escape', 27);
+      await focus('#animate-controls-toggle');
+      await key('Enter', 'Enter', 13, 0, '\r');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await focus(pause);
+      await typePause('0.50');
+      await evaluate("window.timingMode='hold'");
+      await key('Enter', 'Enter', 13, 0, '\r');
+      await until(() => evaluate('typeof window.timingRelease === "function"'), 'held timing save');
+      const pendingBytes = fingerprint(focusDir), pendingHistory = await navigationHistory('responsive-focus-check');
+      assert.notDeepEqual(pendingBytes, focusBefore, 'The intentional save reached disk');
+      assert.equal(pendingHistory, focusHistory + 1, 'The intentional save adds one step');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await focus(pause);
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+      await until(() => evaluate("document.activeElement?.id === 'animate-controls-toggle'"), 'focus after hiding a saving field');
+      assert.equal(await evaluate('window.timingPosts'), 1, 'Reflow cannot duplicate a pending save');
+      assert.deepEqual(fingerprint(focusDir), pendingBytes, 'Reflow does not change the pending save bytes');
+      assert.equal(await navigationHistory('responsive-focus-check'), pendingHistory, 'Reflow adds no pending-save history');
+      await evaluate("window.timingMode='';window.timingRelease()");
+      await until(() => evaluate(selectorCode(pause) + ".value === '0.5 s'"), 'confirmed timing value');
+      await browser.navigate(base + '/projects/responsive-check?mode=animate');
+      await until(() => evaluate("!!document.querySelector('#preview-frame')?.naturalWidth"), 'original responsive project');
       // Breakpoints hide these two controls. Focus moves to their named
       // section even if Chrome blurs the hidden element before resize.
+      await until(() => evaluate("!!document.querySelector('#selected-scene-hold-scn_001-')"), 'loaded responsive scene');
+      await focus('#selected-scene-hold-scn_001-');
       await focus('#animate-controls-toggle');
       await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       await until(() => evaluate("document.activeElement?.id === 'selected-item-heading'"), 'focus after hiding controls toggle');
@@ -1374,7 +1453,7 @@ try {
       assert.ok(timeline.content > timeline.width && timeline.left > 0, 'The timeline scrolls horizontally inside its own region');
       assert.deepEqual(fingerprint(responsive), before, 'Reflow and reading do not change project files');
       assert.equal(await navigationHistory('responsive-check'), beforeHistory, 'Reflow and reading do not change history');
-      return { sizes: evidence, actualChromeZoom: actualZoom, breakpointFocus: true, cutReadableAndUnchanged: true, filesAndHistoryUnchanged: true };
+      return { sizes: evidence, actualChromeZoom: actualZoom, breakpointFocus: true, draftAndDisclosureUnchanged: true, pendingSaveNotDuplicated: true, cutReadableAndUnchanged: true, filesAndHistoryUnchanged: true };
     } finally {
       await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       if (zoomChanged) await setChromeZoom(1);

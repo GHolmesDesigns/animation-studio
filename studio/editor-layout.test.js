@@ -144,3 +144,49 @@ test('responsive controls keep keyboard focus when their breakpoint hides them',
   assert.equal(doc.activeElement, selected);
   assert.equal(selected.scrolled, true);
 });
+test('a focused timing field moves to the visible toggle when collapsed controls reflow', () => {
+  const events = {}, hostEvents = {}, nodes = {};
+  const body = {};
+  const doc = {
+    body, activeElement: body,
+    getElementById(id) { return nodes[id] ?? null; },
+    addEventListener(name, fn) { events[name] = fn; },
+  };
+  function element(id) {
+    const node = {
+      id, visible: true, dataset: {}, style: { setProperty() {} },
+      setAttribute() {}, addEventListener() {},
+      getClientRects() { return this.visible ? [{}] : []; },
+      matches() { return true; },
+      focus() { doc.activeElement = this; events.focusin({ target: this }); },
+      scrollIntoView() { this.scrolled = true; },
+    };
+    nodes[id] = node;
+    return node;
+  }
+  const panel = element('mode-panel-animate');
+  element('timeline-divider');
+  const toggle = element('animate-controls-toggle');
+  const content = element('animate-controls-content');
+  const field = element('scene-start');
+  element('timeline-heading');
+  element('selected-item-heading');
+  content.contains = (node) => node === field;
+  panel.contains = (node) => Object.values(nodes).includes(node);
+  bindEditorLayout(doc, {
+    localStorage: { getItem() { return null; }, setItem() {} },
+    addEventListener(name, fn) { hostEvents[name] = fn; },
+    requestAnimationFrame(fn) { fn(); },
+  });
+  // Desktop shows the fields even when the narrow layout was collapsed.
+  panel.dataset.controlsCollapsed = 'true';
+  field.focus();
+  hostEvents.resize();
+  assert.equal(doc.activeElement, field, 'Visible fields retain focus');
+  content.visible = false;
+  field.visible = false;
+  doc.activeElement = body;
+  hostEvents.resize();
+  assert.equal(doc.activeElement, toggle, 'Hidden fields return focus to the expansion control');
+  assert.equal(toggle.scrolled, true);
+});

@@ -30,6 +30,7 @@ function documentFixture() {
       replaceChildren(...children) { this.children = children; },
       setAttribute(key, value) { attrs[key] = String(value); },
       getAttribute(key) { return attrs[key] ?? null; },
+      getClientRects() { return this.visible === false ? [] : [{}]; },
       removeAttribute(key) { delete attrs[key]; },
       addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
       querySelectorAll(selector) {
@@ -456,4 +457,49 @@ test('a lost opening response cannot be discarded, resubmitted or cleared by a s
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+test('hiding a timing field for reflow preserves its draft without saving', async () => {
+  const { panel, view, field, saves, doc } = mount();
+  const input = field('scene-hold:scn_1:');
+  input.value = '0.50'; input.fire('input');
+  input.visible = false; input.fire('blur');
+  await settle();
+  assert.equal(saves.length, 0, 'A layout-induced blur must not submit');
+  assert.equal(input.value, '0.50');
+  assert.match(doc.getElementById(input.id + '-pending').textContent, /unsaved/i);
+  panel.render(view, { sceneId: 'scn_1', layerId: null });
+  const restored = field('scene-hold:scn_1:');
+  assert.equal(restored.value, '0.50');
+  restored.fire('keydown', { key: 'Enter' }); restored.fire('blur');
+  await settle();
+  assert.equal(saves.length, 1, 'An intentional save still submits once');
+});
+
+test('moving to a layout disclosure keeps timing unsaved until an intentional save', async () => {
+  const { panel, view, field, saves } = mount();
+  const input = field('scene-hold:scn_1:');
+  input.value = '0.50'; input.fire('input');
+  input.fire('blur', { relatedTarget: { matches: () => true } });
+  await settle();
+  assert.equal(saves.length, 0);
+  panel.render(view, { sceneId: 'scn_1', layerId: null });
+  const restored = field('scene-hold:scn_1:');
+  assert.equal(restored.value, '0.50');
+  restored.fire('blur', { relatedTarget: { matches: () => false } });
+  await settle();
+  assert.equal(saves.length, 1, 'Leaving for another field still saves');
+});
+
+test('closed timing disclosures identify an unsaved layer draft', async () => {
+  const { doc, panel, view, field, saves } = mount();
+  panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const input = field('layer-cue:scn_1:lyr_a');
+  input.value = '0:04.00'; input.fire('input');
+  const marker = doc.getElementById('selected-layer-timing-draft');
+  assert.ok(marker, 'The disclosure summary contains a draft indicator');
+  assert.equal(marker.hidden, false);
+  assert.match(marker.textContent, /unsaved timing/i);
+  input.fire('keydown', { key: 'Escape' });
+  assert.equal(marker.hidden, true);
+  assert.equal(saves.length, 0);
 });
