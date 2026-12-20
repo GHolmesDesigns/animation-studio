@@ -98,3 +98,95 @@ test('a streamed refusal remains not saved while progress is delivered', async (
   for (let i = 0; i < 20 && states.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.deepEqual(states, ['Saving', 'Not saved: No matching word.']);
 });
+
+test('responsive controls keep keyboard focus when their breakpoint hides them', () => {
+  const events = {}, hostEvents = {}, nodes = {};
+  const body = {};
+  const doc = {
+    body, activeElement: body,
+    getElementById(id) { return nodes[id] ?? null; },
+    addEventListener(name, fn) { events[name] = fn; },
+  };
+  function element(id) {
+    const node = {
+      id, visible: true, scrolled: false, dataset: {}, style: { setProperty() {} },
+      setAttribute() {}, addEventListener() {},
+      getClientRects() { return this.visible ? [{}] : []; },
+      matches() { return true; },
+      focus() { doc.activeElement = this; events.focusin({ target: this }); },
+      scrollIntoView() { this.scrolled = true; },
+    };
+    nodes[id] = node;
+    return node;
+  }
+  const panel = element('mode-panel-animate');
+  const divider = element('timeline-divider');
+  const toggle = element('animate-controls-toggle');
+  const timeline = element('timeline-heading');
+  const selected = element('selected-item-heading');
+  panel.contains = (node) => Object.values(nodes).includes(node);
+  const host = {
+    localStorage: { getItem() { return null; }, setItem() {} },
+    addEventListener(name, fn) { hostEvents[name] = fn; },
+    requestAnimationFrame(fn) { fn(); },
+  };
+  bindEditorLayout(doc, host);
+  divider.focus();
+  divider.visible = false;
+  doc.activeElement = body;
+  hostEvents.resize();
+  assert.equal(doc.activeElement, timeline);
+  assert.equal(timeline.scrolled, true);
+  toggle.focus();
+  toggle.visible = false;
+  doc.activeElement = body;
+  hostEvents.resize();
+  assert.equal(doc.activeElement, selected);
+  assert.equal(selected.scrolled, true);
+});
+test('a focused timing field moves to the visible toggle when collapsed controls reflow', () => {
+  const events = {}, hostEvents = {}, nodes = {};
+  const body = {};
+  const doc = {
+    body, activeElement: body,
+    getElementById(id) { return nodes[id] ?? null; },
+    addEventListener(name, fn) { events[name] = fn; },
+  };
+  function element(id) {
+    const node = {
+      id, visible: true, dataset: {}, style: { setProperty() {} },
+      setAttribute() {}, addEventListener() {},
+      getClientRects() { return this.visible ? [{}] : []; },
+      matches() { return true; },
+      focus() { doc.activeElement = this; events.focusin({ target: this }); },
+      scrollIntoView() { this.scrolled = true; },
+    };
+    nodes[id] = node;
+    return node;
+  }
+  const panel = element('mode-panel-animate');
+  element('timeline-divider');
+  const toggle = element('animate-controls-toggle');
+  const content = element('animate-controls-content');
+  const field = element('scene-start');
+  element('timeline-heading');
+  element('selected-item-heading');
+  content.contains = (node) => node === field;
+  panel.contains = (node) => Object.values(nodes).includes(node);
+  bindEditorLayout(doc, {
+    localStorage: { getItem() { return null; }, setItem() {} },
+    addEventListener(name, fn) { hostEvents[name] = fn; },
+    requestAnimationFrame(fn) { fn(); },
+  });
+  // Desktop shows the fields even when the narrow layout was collapsed.
+  panel.dataset.controlsCollapsed = 'true';
+  field.focus();
+  hostEvents.resize();
+  assert.equal(doc.activeElement, field, 'Visible fields retain focus');
+  content.visible = false;
+  field.visible = false;
+  doc.activeElement = body;
+  hostEvents.resize();
+  assert.equal(doc.activeElement, toggle, 'Hidden fields return focus to the expansion control');
+  assert.equal(toggle.scrolled, true);
+});
