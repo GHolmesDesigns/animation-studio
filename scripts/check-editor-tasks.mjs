@@ -87,7 +87,7 @@ try {
     "if(path.endsWith('/timing/timeline-drag')&&window.holdTaskPanelSave)await new Promise(r=>window.panelSaveRelease=r); " +
     "if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic refusal.'}]}),{status:409}); " +
     "if(window.timingProbe&&path.includes('/timing/')&&args[1]?.method==='POST'){window.timingPosts=(window.timingPosts||0)+1;if(window.timingMode==='refuse')return new Response(JSON.stringify({ok:false,errors:[{message:'Synthetic timing refusal.'}]}),{status:409,headers:{'content-type':'application/json'}});const response=await original(...args);if(window.timingMode==='hold')await new Promise(r=>window.timingRelease=r);if(window.timingMode==='uncertain')throw Error('Synthetic connection lost.');return response;} " +
-    "const response=await original(...args);if(path.endsWith('/history/redo')&&window.holdTaskRedo)await new Promise(r=>window.redoRelease=r);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
+    "const response=await original(...args);if(path.endsWith('/time-to-narration')&&window.uncertainTaskMatch){await response.arrayBuffer();throw Error('Synthetic connection lost.');}if(path.endsWith('/history/redo')&&window.holdTaskRedo)await new Promise(r=>window.redoRelease=r);if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='uncertain')throw Error('Synthetic connection lost.');if(path.endsWith('/timing/scene-phrase')&&window.guidedMode==='hold'){await new Promise(r=>window.releaseGuided=()=>{window.guidedMode='';r()});window.guidedFinished=true;}if(path.endsWith('/timing/timeline-drag'))window.completedTaskPanelSaves++;return response;}; })();"
   });
   await browser.navigate(base + '/projects/check?mode=animate');
   const evaluate = browser.evaluate;
@@ -631,6 +631,176 @@ try {
     return { phrases, wordListCapacity };
   });
 
+  await run('C221', 'Show the next step for narration matching', async () => {
+    const missing = join(projects, 'match-missing');
+    const ready = join(projects, 'match-ready');
+    const uncertain = join(projects, 'match-uncertain');
+    cpSync(original, missing, { recursive: true });
+    cpSync(copy, ready, { recursive: true });
+    cpSync(copy, uncertain, { recursive: true });
+    const file = (dir) => join(dir, 'project.json');
+    const history = (id) => navigationHistory(id);
+    const reveal = async (selector) => {
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+      assert.equal((await control(selector, 'read')).visible, true, selector + ' must be visible');
+    };
+    const press = async (selector) => {
+      await reveal(selector);
+      await click(selector, true);
+      await key('Enter', 'Enter', 13);
+    };
+    const status = '#animate-time-to-narration-status';
+    const prompt = '#animate-time-to-narration-next';
+    const link = '#animate-time-to-narration-scene';
+    const action = '#animate-time-to-narration';
+    await browser.navigate(base + '/projects/match-missing?mode=animate');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-scene')?.textContent === 'Go to Amber'"), 'missing opening link');
+    const missingBefore = fingerprint(missing), missingHistory = await history('match-missing');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-reason').textContent"), /starting word for Amber/);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration').disabled"), true);
+    await press(link);
+    await until(() => evaluate("document.activeElement?.id === 'selected-scene-scn_001'"), 'keyboard focus on missing scene');
+    assert.deepEqual(fingerprint(missing), missingBefore, 'Following the link does not write');
+    assert.equal(await history('match-missing'), missingHistory);
+    const noNarrationBefore = fingerprint(boundaryDir), noNarrationHistory = await history('boundary');
+    await browser.navigate(base + '/projects/boundary?mode=animate');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-reason')?.textContent.includes('Add narration words')"), 'no narration reason');
+    assert.equal(await evaluate("!!document.querySelector('#animate-time-to-narration-scene')"), false);
+    assert.deepEqual(fingerprint(boundaryDir), noNarrationBefore);
+    assert.equal(await history('boundary'), noNarrationHistory);
+
+    await browser.navigate(base + '/projects/match-ready?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'ready prompt');
+    const initial = fingerprint(ready), initialBytes = readFileSync(file(ready)), initialHistory = await history('match-ready');
+    await reveal(prompt);
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-next').textContent"), /match scene starts and layer words to narration/i);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration').getAttribute('aria-describedby')"), 'animate-time-to-narration-next');
+    await reveal('.typed-opening-words summary');
+    await click('.typed-opening-words summary');
+    const phrase = '#selected-phrase-scn_001-';
+    await reveal(phrase);
+    await click(phrase, true);
+    await key('a', 'KeyA', 65, 2);
+    await browser.send('Input.insertText', { text: 'Amber marks the scene' });
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-reason')?.textContent.includes('Save or discard')"), 'unsaved opening explanation');
+    assert.deepEqual(fingerprint(ready), initial, 'Typing an opening does not write');
+    assert.equal(await history('match-ready'), initialHistory);
+    await evaluate("window.guidedMode='hold'");
+    await reveal(link);
+    const linkPoint = await evaluate("(() => {const r=document.querySelector('#animate-time-to-narration-scene').getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2};})()");
+    await browser.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...linkPoint, button: 'left', clickCount: 1 });
+    await until(() => evaluate("typeof window.releaseGuided === 'function'"), 'held opening response from blur');
+    assert.equal(await evaluate("document.elementFromPoint(" + linkPoint.x + "," + linkPoint.y + ")?.id"), 'animate-time-to-narration-scene', 'The scene link stays under the pointer while saving');
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...linkPoint, button: 'left', clickCount: 1 });
+    await until(() => evaluate("document.activeElement?.id === 'selected-scene-scn_001'"), 'scene link works while the opening saves');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-reason').textContent"), /finish saving/);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration').disabled"), true);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-scene').textContent"), 'Go to Amber');
+    assert.equal(await history('match-ready'), initialHistory + 1, 'Held opening saved once');
+    assert.notDeepEqual(readFileSync(file(ready)), initialBytes);
+    await evaluate('window.releaseGuided()');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'saved opening restores readiness');
+    const beforeMatch = readFileSync(file(ready)), beforeMatchHistory = await history('match-ready');
+    await evaluate('window.holdTaskMatch=true');
+    await press(action);
+    await until(() => evaluate("typeof window.matchRelease === 'function'"), 'held match');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-progress').textContent"), /Matching/);
+    assert.equal((await control('#animate-time-to-narration-progress', 'read')).visible, true);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-progress').getAttribute('aria-live')"), 'polite');
+    await evaluate('window.releaseTaskMatch()');
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('updated.')"), 'saved match result');
+    await reveal(status);
+    assert.equal(await history('match-ready'), beforeMatchHistory + 1);
+    assert.notDeepEqual(readFileSync(file(ready)), beforeMatch);
+    const matchHistory = await (await fetch(base + '/api/projects/match-ready/history')).json();
+    assert.ok(matchHistory.undoLabel);
+    await press('#history-undo');
+    await until(() => readFileSync(file(ready)).equals(beforeMatch), 'match Undo restored exact bytes');
+    await until(() => evaluate("document.querySelector('#timing-announcement')?.textContent === " + JSON.stringify('Undone: ' + matchHistory.undoLabel)), 'named match Undo');
+    assert.equal(await history('match-ready'), beforeMatchHistory);
+
+    const cutFixture = createEditorTaskFixture(join(root, 'c221-cut-fixture'), { sceneCount: 6, shortGap: true });
+    const cut = join(projects, 'match-cut');
+    cpSync(cutFixture.project, cut, { recursive: true });
+    const cutBefore = fingerprint(cut), cutHistory = await history('match-cut'), cutBytes = readFileSync(file(cut));
+    await browser.navigate(base + '/projects/match-cut?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'cut ready prompt');
+    await press(action);
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-result input[type=checkbox]')"), 'explicit cut offer');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-status').textContent"), /Select the proposed cuts/);
+    assert.equal((await control(status, 'read')).visible, true);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-result button')?.disabled"), true);
+    assert.deepEqual(fingerprint(cut), cutBefore, 'Refused match leaves all files unchanged');
+    assert.equal(await history('match-cut'), cutHistory);
+    const check = '#animate-time-to-narration-result input[type=checkbox]';
+    const accept = '#animate-time-to-narration-result button';
+    await reveal(check);
+    await click(check);
+    assert.equal(await evaluate(selectorCode(accept) + '.disabled'), false);
+    assert.deepEqual(fingerprint(cut), cutBefore, 'Selecting a cut alone does not save');
+    assert.equal(await history('match-cut'), cutHistory);
+    await press(accept);
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('updated.')"), 'accepted cut saved');
+    assert.equal(await history('match-cut'), cutHistory + 1);
+    const cutProject = JSON.parse(readFileSync(file(cut), 'utf8'));
+    assert.equal(cutProject.scenes[1].transitionIn, 'cut');
+    const cutLabel = (await (await fetch(base + '/api/projects/match-cut/history')).json()).undoLabel;
+    await press('#history-undo');
+    await until(() => readFileSync(file(cut)).equals(cutBytes), 'cut Undo restored bytes');
+    await until(() => evaluate("document.querySelector('#timing-announcement')?.textContent === " + JSON.stringify('Undone: ' + cutLabel)), 'cut Undo receipt');
+    assert.equal(await history('match-cut'), cutHistory);
+
+    await browser.navigate(base + '/projects/match-uncertain?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'uncertain match ready');
+    const uncertainBytes = readFileSync(file(uncertain)), uncertainHistory = await history('match-uncertain');
+    await evaluate('window.uncertainTaskMatch=true');
+    await press(action);
+    await until(() => evaluate("document.querySelector('#animate-time-to-narration-status')?.textContent.includes('Reload the project')"), 'uncertain result feedback');
+    assert.notDeepEqual(readFileSync(file(uncertain)), uncertainBytes, 'A lost response may follow a save');
+    assert.equal(await history('match-uncertain'), uncertainHistory + 1);
+    assert.equal(await evaluate("!!document.querySelector('.animate-time-to-narration-summary')"), false, 'No unconfirmed success is shown');
+    await browser.navigate(base + '/projects/match-uncertain?mode=animate');
+    await until(() => evaluate("!document.querySelector('#history-undo')?.disabled"), 'reopened saved history');
+
+    // A lost opening response may follow a real save. Escape cannot make the
+    // old browser value authoritative or allow Match to overwrite the new bytes.
+    const lostOpening = join(projects, 'match-opening-uncertain');
+    cpSync(copy, lostOpening, { recursive: true });
+    await browser.navigate(base + '/projects/match-opening-uncertain?mode=animate');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'opening uncertainty ready');
+    const lostBefore = readFileSync(file(lostOpening)), lostHistory = await history('match-opening-uncertain');
+    await reveal('.typed-opening-words summary');
+    await click('.typed-opening-words summary');
+    await reveal(phrase);
+    await click(phrase, true);
+    await key('a', 'KeyA', 65, 2);
+    await browser.send('Input.insertText', { text: 'Amber marks the scene' });
+    await evaluate("window.guidedMode='uncertain'");
+    await key('Enter', 'Enter', 13);
+    await until(() => evaluate("document.querySelector('#selected-phrase-scn_001-')?.getAttribute('aria-invalid') === 'true'"), 'lost opening response');
+    const savedOpening = readFileSync(file(lostOpening));
+    assert.notDeepEqual(savedOpening, lostBefore, 'The opening may be saved despite a lost response');
+    assert.equal(JSON.parse(savedOpening).scenes[0].phrase, 'Amber marks the scene');
+    assert.equal(await history('match-opening-uncertain'), lostHistory + 1);
+    await key('Escape', 'Escape', 27);
+    assert.equal(await evaluate("document.querySelector('#animate-time-to-narration').disabled"), true,
+      'Escape must leave Match blocked until the opening is reconciled');
+    assert.match(await evaluate("document.querySelector('#animate-time-to-narration-reason')?.textContent || ''"), /reload/i);
+    assert.deepEqual(readFileSync(file(lostOpening)), savedOpening, 'Escape leaves the saved opening unchanged');
+    assert.equal(await history('match-opening-uncertain'), lostHistory + 1);
+    const requests = await evaluate('window.matchRequests');
+    await evaluate("document.querySelector('#animate-time-to-narration').click()");
+    assert.equal(await evaluate('window.matchRequests'), requests, 'An uncertain opening cannot start a match');
+    assert.deepEqual(readFileSync(file(lostOpening)), savedOpening);
+    await press('#animate-time-to-narration-reload');
+    await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'reloaded opening reconciled');
+    assert.equal(await evaluate("document.querySelector('#selected-phrase-scn_001-')?.value"), 'Amber marks the scene');
+    assert.deepEqual(readFileSync(file(lostOpening)), savedOpening);
+    assert.equal(await history('match-opening-uncertain'), lostHistory + 1);
+    return { missingSceneLinkKeyboard: true, noNarration: true, pendingOpeningBlocked: true, promptVisible: true,
+      uncertainOpeningRequiresReload: true,
+      progressAndResultVisible: true, matchUndoRestoredBytes: true, explicitCutRequiredAndUndone: true, uncertainReopened: true };
+  });
   await run(3, 'Match to narration', async () => {
     // Match must explain the wait while a real panel save is still in flight.
     const waitingCopy = join(projects, 'waiting-match');

@@ -7,11 +7,12 @@ export const MAX_SCENE_PHRASE_LENGTH = 200;
 
 const TIMING_FIELDS = new Set(['scene-cue', 'scene-hold', 'layer-cue', 'layer-duration']);
 const UNCERTAIN_TIMING = 'The save could not be confirmed. Reload the project to check the saved timing before trying again.';
+const UNCERTAIN_OPENING = 'The opening save could not be confirmed. Reload the project to check what was saved before matching.';
 
 /** @typedef {'scene-cue' | 'scene-hold' | 'phrase' | 'layer-cue' | 'layer-duration' | 'layer-anchor'} PanelField */
 /** @typedef {{ field: PanelField, sceneId: string, layerId?: string, raw: string }} PanelEdit */
 /** @typedef {{ sceneId: string | null, layerId: string | null }} PanelSelection */
-/** @typedef {{ ok: boolean, value?: string, message?: string, suggestedValue?: string }} PanelResult */
+/** @typedef {{ ok: boolean, value?: string, message?: string, suggestedValue?: string, uncertain?: boolean }} PanelResult */
 /** @typedef {{ onSelectScene: (id: string) => void, onSelectLayer: (id: string) => void, onSave: (edit: PanelEdit) => Promise<PanelResult>, onPhraseChange?: () => void }} PanelHandlers */
 
 /** @param {PanelEdit} edit */
@@ -89,7 +90,7 @@ export function panelLayers(scene) {
  * @param {Document} doc @param {HTMLElement} root @param {PanelHandlers} handlers
  */
 export function createSelectedItemPanel(doc, root, handlers) {
-  /** @type {Map<string, { edit: PanelEdit, saved: string, value: string, error: string, pending: string | null, suggestion?: string }>} */
+  /** @type {Map<string, { edit: PanelEdit, saved: string, value: string, error: string, pending: string | null, suggestion?: string, uncertain?: boolean }>} */
   const drafts = new Map();
   /** @type {PanelSelection} */
   let selected = { sceneId: null, layerId: null };
@@ -129,22 +130,28 @@ export function createSelectedItemPanel(doc, root, handlers) {
     }
   }
 
-  /** @param {PanelEdit} edit @param {{ saved: string, value: string, error: string, pending: string | null, suggestion?: string }} draft */
+  /** @param {PanelEdit} edit @param {{ saved: string, value: string, error: string, pending: string | null, suggestion?: string, uncertain?: boolean }} draft */
   async function submit(edit, draft) {
     const key = panelFieldKey(edit);
     const raw = draft.value;
+    if (draft.uncertain) return { ok: false, uncertain: true, message: UNCERTAIN_OPENING };
+    if (edit.field === 'phrase' && draft.pending !== null) {
+      return { ok: false, message: 'An opening save is already in progress.' };
+    }
     if ((raw === draft.saved && draft.pending === null) || raw === draft.pending) return { ok: true, value: draft.saved };
     if (draft.error) return { ok: false, message: draft.error };
     draft.pending = raw;
     draft.error = '';
     draft.suggestion = undefined;
     showError(key, draft);
+    if (edit.field === 'phrase') handlers.onPhraseChange?.();
     let result;
     try {
       result = await handlers.onSave({ ...edit, raw });
     } catch (error) {
-      result = { ok: false, message: TIMING_FIELDS.has(edit.field) ? UNCERTAIN_TIMING
-        : error instanceof Error ? error.message : 'The change could not be saved.' };
+      result = edit.field === 'phrase' ? { ok: false, uncertain: true, message: UNCERTAIN_OPENING }
+        : { ok: false, message: TIMING_FIELDS.has(edit.field) ? UNCERTAIN_TIMING
+          : error instanceof Error ? error.message : 'The change could not be saved.' };
     }
     if (result.ok) {
       const value = result.value ?? raw;
@@ -158,10 +165,12 @@ export function createSelectedItemPanel(doc, root, handlers) {
       draft.error = '';
     } else if (draft.pending === raw) {
       draft.pending = null;
-      draft.error = result.message ?? 'The change could not be saved.';
+      draft.uncertain = edit.field === 'phrase' && result.uncertain === true;
+      draft.error = draft.uncertain ? UNCERTAIN_OPENING : result.message ?? 'The change could not be saved.';
       draft.suggestion = result.suggestedValue;
     }
     showError(key, draft);
+    if (edit.field === 'phrase') handlers.onPhraseChange?.();
     return result;
   }
 
@@ -255,8 +264,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
     const save = () => { void submit(edit, state); };
     input.addEventListener('input', () => {
       state.value = input.value;
+      if (state.error && !state.uncertain) { state.error = ''; state.suggestion = undefined; }
       if (edit.field === 'phrase') handlers.onPhraseChange?.();
-      if (state.error) { state.error = ''; state.suggestion = undefined; }
       showError(key, state);
     });
     input.addEventListener('change', () => {
@@ -270,11 +279,16 @@ export function createSelectedItemPanel(doc, root, handlers) {
         save();
       } else if (event.key === 'Escape') {
         event.preventDefault();
+        if (state.uncertain) {
+          showError(key, state);
+          return;
+        }
         state.value = state.pending ?? state.saved;
         state.error = '';
         state.suggestion = undefined;
         input.value = state.value;
         showError(key, state);
+        if (edit.field === 'phrase') handlers.onPhraseChange?.();
       }
     });
   }
@@ -384,6 +398,8 @@ export function createSelectedItemPanel(doc, root, handlers) {
       draft = { edit, saved: value, value, error: '', pending: null };
       drafts.set(key, draft);
     }
+    if (draft.uncertain) return { ok: false, uncertain: true, message: UNCERTAIN_OPENING };
+    if (edit.field === 'phrase' && draft.pending !== null) return { ok: false, message: 'An opening save is already in progress.' };
     draft.value = edit.raw;
     draft.error = '';
     draft.suggestion = undefined;
@@ -400,8 +416,29 @@ export function createSelectedItemPanel(doc, root, handlers) {
       return { sceneId: scene.id, phrase: index === view.scenes.length - 1 && value.trim() === '' ? null : value };
     });
   }
-  function reset() {
-    drafts.clear();
+  function openingDraft() {
+    // An unconfirmed save takes priority over ordinary drafts until the
+    // project is reloaded or another authoritative project is applied.
+    for (const draft of drafts.values()) {
+      if (draft.edit.field === 'phrase' && draft.uncertain) {
+        return { sceneId: draft.edit.sceneId, saving: false, uncertain: true };
+      }
+    }
+    for (const draft of drafts.values()) {
+      if (draft.edit.field === 'phrase' && (draft.pending !== null || draft.value !== draft.saved || draft.error)) {
+        return { sceneId: draft.edit.sceneId, saving: draft.pending !== null };
+      }
+    }
+    return null;
+  }
+  /** @param {{ authoritative?: boolean }} [options] */
+  function reset(options = {}) {
+    if (options.authoritative) drafts.clear();
+    else {
+      for (const [key, draft] of drafts) {
+        if (!draft.uncertain && !(draft.edit.field === 'phrase' && draft.pending !== null)) drafts.delete(key);
+      }
+    }
     selected = { sceneId: null, layerId: null };
     currentView = null;
     root.replaceChildren();
@@ -450,7 +487,7 @@ export function createSelectedItemPanel(doc, root, handlers) {
         + formatLength(cue.minimumDrawDurationTicks) + '.';
     }
   }
-  return { render, reset, refresh, phrases, pick };
+  return { render, reset, refresh, phrases, pick, openingDraft };
 }
 
 /** @param {number} started @param {number} current */

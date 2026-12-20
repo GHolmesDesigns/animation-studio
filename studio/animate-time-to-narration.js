@@ -98,6 +98,34 @@ export function timeToNarrationDisabledReason(project, scenes) {
 }
 
 /**
+ * Explain readiness using the same rules as the match action. Opening drafts
+ * must be saved before matching, even when their text already looks usable.
+ * @param {Record<string, any> | null | undefined} project
+ * @param {ReadonlyArray<TimeScenePhrase>} scenes
+ * @param {{ sceneId: string, saving: boolean, uncertain?: boolean } | null} [draft]
+ */
+export function timeToNarrationReadiness(project, scenes, draft = null) {
+  const reason = timeToNarrationDisabledReason(project, scenes);
+  if (projectNarrationWordCount(project) === 0 || scenes.length === 0) {
+    return { reason, sceneId: null };
+  }
+  /** @param {string} id */
+  const sceneName = (id) => project?.scenes?.find((scene) => scene.id === id)?.name ?? 'this scene';
+  if (draft) {
+    const name = sceneName(draft.sceneId);
+    return {
+      reason: draft.uncertain ? 'The opening save for ' + name + ' could not be confirmed. Reload the project before matching. Unsaved edits will be discarded.'
+        : draft.saving ? 'Wait for the opening for ' + name + ' to finish saving.'
+          : 'Save or discard the opening for ' + name + ' before matching.',
+      sceneId: draft.sceneId,
+    };
+  }
+  const missing = scenes.find((row, index) => !(index === scenes.length - 1 && row.phrase === null)
+    && !(typeof row.phrase === 'string' && row.phrase.trim() !== ''));
+  return { reason, sceneId: missing?.sceneId ?? null };
+}
+
+/**
  * Scene id named by a refusal, when the server or path carries one.
  * @param {unknown} body
  * @param {ReadonlyArray<TimeScenePhrase>} [scenes]
@@ -503,11 +531,15 @@ function actionButton(doc, label, className, onClick, options = {}) {
  * @param {{
  *   busy?: boolean,
  *   onTime?: () => void,
+ *   draft?: { sceneId: string, saving: boolean, uncertain?: boolean } | null,
+ *   onSelectScene?: (id: string) => void,
+ *   onReload?: () => void,
  * }} [handlers]
  */
 export function renderAnimateTimeToNarration(doc, root, project, scenes, handlers = {}) {
   const busy = handlers.busy === true;
-  const reason = busy ? 'Matching to narration is in progress.' : timeToNarrationDisabledReason(project, scenes);
+  const readiness = timeToNarrationReadiness(project, scenes, handlers.draft);
+  const reason = busy ? 'Matching to narration is in progress.' : readiness.reason;
   const disabled = busy || reason !== '';
   const reasonId = 'animate-time-to-narration-reason';
 
@@ -523,7 +555,7 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
       () => handlers.onTime?.(),
       {
         disabled,
-        describedBy: reason !== '' ? reasonId : undefined,
+        describedBy: reason !== '' ? reasonId : 'animate-time-to-narration-next',
         id: 'animate-time-to-narration',
       },
     ),
@@ -533,9 +565,36 @@ export function renderAnimateTimeToNarration(doc, root, project, scenes, handler
   if (reason !== '') {
     const note = doc.createElement('p');
     note.id = reasonId;
+    note.tabIndex = -1;
+    note.setAttribute('role', 'status');
     note.className = 'type-caption animate-time-to-narration-reason';
     note.textContent = reason;
     nodes.push(note);
+    if (!busy && readiness.sceneId && handlers.onSelectScene) {
+      const sceneId = readiness.sceneId;
+      const scene = project?.scenes?.find((row) => row.id === sceneId);
+      const link = actionButton(doc, 'Go to ' + (scene?.name ?? 'scene'),
+        'control animate-time-to-narration-scene', () => {
+          const id = link.getAttribute('data-scene-id');
+          if (id) handlers.onSelectScene?.(id);
+        }, {
+          id: 'animate-time-to-narration-scene',
+          describedBy: reasonId,
+        });
+      link.setAttribute('data-scene-id', sceneId);
+      actions.append(link);
+    }
+    if (!busy && handlers.draft?.uncertain && handlers.onReload) {
+      actions.append(actionButton(doc, 'Reload project', 'control', () => handlers.onReload?.(), {
+        id: 'animate-time-to-narration-reload', describedBy: reasonId,
+      }));
+    }
+  } else {
+    const prompt = doc.createElement('p');
+    prompt.id = 'animate-time-to-narration-next';
+    prompt.className = 'type-caption animate-time-to-narration-reason';
+    prompt.textContent = 'Next, match scene starts and layer words to narration. This can change saved timing.';
+    nodes.push(prompt);
   }
 
   root.replaceChildren(...nodes);

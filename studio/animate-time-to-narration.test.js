@@ -18,6 +18,7 @@ import {
   renderAnimateTimeToNarrationResult,
   setAnimateTimeToNarrationStatus,
   timeToNarrationDisabledReason,
+  timeToNarrationReadiness,
   timeToNarrationChangedStatus,
   timeToNarrationRefusalStatus,
   timeToNarrationProgressLabel,
@@ -771,4 +772,51 @@ test('save failures and missing streams never claim that nothing was saved', asy
 test('waiting for pending timing edits is distinguishable from matching', () => {
   assert.match(timeToNarrationProgressLabel('waiting-for-edits', null), /waiting.*timing edits/i);
   assert.match(timeToNarrationProgressLabel(undefined, null), /matching to narration/i);
+});
+
+test('ready matching tells the editor what to do next without starting a match', () => {
+  const doc = timeDocument();
+  let matches = 0;
+  renderAnimateTimeToNarration(doc, doc.root, sampleProject(), [
+    { sceneId: 'scn_next', phrase: 'Next scene starts' },
+  ], { onTime: () => { matches += 1; } });
+  const elements = walk(doc.root);
+  const prompt = elements.find((element) => element.id === 'animate-time-to-narration-next');
+  assert.ok(prompt, 'ready matching must show the next step');
+  assert.match(prompt.textContent, /match scene starts and layer words to narration/i);
+  assert.equal(matches, 0, 'showing the prompt must not change timing');
+  const action = elements.find((element) => element.id === 'animate-time-to-narration');
+  assert.ok(action);
+  assert.match(action.getAttribute('aria-describedby'), /animate-time-to-narration-next/);
+  action.click();
+  assert.equal(matches, 1);
+});
+
+test('readiness names the scene to fix and never treats an unsaved opening as ready', () => {
+  const project = sampleProject();
+  const missing = [{ sceneId: 'scn_open', phrase: '' }, { sceneId: 'scn_close', phrase: null }];
+  assert.deepEqual(timeToNarrationReadiness(project, missing), {
+    reason: 'Choose a starting word for Open.', sceneId: 'scn_open',
+  });
+  const ready = [{ sceneId: 'scn_open', phrase: 'hello world' }, { sceneId: 'scn_close', phrase: null }];
+  assert.deepEqual(timeToNarrationReadiness(project, ready), { reason: '', sceneId: null });
+  assert.match(timeToNarrationReadiness(project, ready, { sceneId: 'scn_open', saving: true }).reason, /finish saving/);
+  assert.match(timeToNarrationReadiness(project, ready, { sceneId: 'scn_open', saving: false }).reason, /Save or discard/);
+  assert.match(timeToNarrationReadiness(project, ready, { sceneId: 'scn_open', saving: false, uncertain: true }).reason, /reload the project/i);
+  assert.match(timeToNarrationReadiness(sampleProject({ words: [] }), ready).reason, /Add narration words/);
+  const doc = timeDocument();
+  const selected = [];
+  let matched = false;
+  renderAnimateTimeToNarration(doc, doc.root, project, missing, {
+    onSelectScene: (id) => selected.push(id), onTime: () => { matched = true; },
+  });
+  const elements = walk(doc.root);
+  const link = elements.find((node) => node.id === 'animate-time-to-narration-scene');
+  const action = elements.find((node) => node.id === 'animate-time-to-narration');
+  assert.ok(link);
+  assert.equal(link.textContent, 'Go to Open');
+  assert.equal(action.disabled, true);
+  link.click();
+  assert.deepEqual(selected, ['scn_open']);
+  assert.equal(matched, false);
 });
