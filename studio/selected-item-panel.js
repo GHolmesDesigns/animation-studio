@@ -351,24 +351,29 @@ export function createSelectedItemPanel(doc, root, handlers) {
     fields.className = 'selected-item-fields';
     root.append(fields);
     if (layer) {
-      const name = doc.createElement('h3');
-      name.className = 'type-heading';
-      name.textContent = layer.name;
-      fields.append(name);
       const cue = scene.objectCues.find((row) => row.layerId === layer.id);
+      const details = doc.createElement('details');
+      details.className = 'selected-layer-timing';
+      details.open = true;
+      const summary = doc.createElement('summary');
+      summary.textContent = 'Advanced timing for ' + layer.name;
+      const timing = doc.createElement('div');
+      timing.className = 'selected-item-fields';
+      details.append(summary, timing);
+      fields.append(details);
       const edit = (/** @type {PanelField} */ field) => ({ field, sceneId: scene.id, layerId: layer.id, raw: '' });
-      field(fields, 'Starts at', edit('layer-cue'), {
+      field(timing, 'Starts at', edit('layer-cue'), {
         hint: typeof cue?.latestStartTicks === 'number' ? 'Latest start: ' + formatMoment(cue.latestStartTicks) + '.' : undefined,
       });
       const nonPen = cue?.reveal === 'fade' || cue?.reveal === 'wipe';
-      if (cue?.reveal !== 'pop') field(fields, nonPen ? 'Reveal time' : 'Drawing time', edit('layer-duration'), {
+      if (cue?.reveal !== 'pop') field(timing, nonPen ? 'Reveal time' : 'Drawing time', edit('layer-duration'), {
         readOnly: isPathlessDrawLayer(scene, layer.id),
         hint: isPathlessDrawLayer(scene, layer.id) ? 'This layer has no drawing strokes.'
           : typeof cue?.minimumDrawDurationTicks === 'number'
             ? (nonPen ? 'Shortest reveal time: ' : 'Shortest drawing time: ') + formatLength(cue.minimumDrawDurationTicks) + '.' : undefined,
       });
       const words = narrationWordRows(view);
-      field(fields, 'Starts on word', edit('layer-anchor'), {
+      field(timing, 'Starts on word', edit('layer-anchor'), {
         options: layerWordOptions(view, scene, layer.id),
         hint: words.length ? 'Choose a word in the narration transcript below.' : 'This project has no narration words.',
       });

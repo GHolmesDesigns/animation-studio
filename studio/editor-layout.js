@@ -102,6 +102,30 @@ export function bindEditorLayout(doc, host) {
     try { host.localStorage.setItem(TIMELINE_SHARE_KEY, String(share)); } catch { /* storage unavailable */ }
   }
   paint();
+  // Remember controls that disappear at a breakpoint even if the browser
+  // moves focus to the body before it dispatches the resize event.
+  /** @type {HTMLElement | null} */
+  let responsiveFocus = null;
+  doc.addEventListener?.('focusin', (event) => {
+    if (event.target === doc.body) return;
+    responsiveFocus = event.target === divider ? divider : event.target === toggle ? toggle : null;
+  });
+  host.addEventListener?.('resize', () => {
+    host.requestAnimationFrame(() => {
+      const active = doc.activeElement;
+      if (responsiveFocus && !responsiveFocus.getClientRects().length
+        && (active === responsiveFocus || active === doc.body)) {
+        const target = doc.getElementById(responsiveFocus === divider ? 'timeline-heading' : 'selected-item-heading');
+        responsiveFocus = null;
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        return;
+      }
+      if (active && panel.contains(active) && active.matches(':focus-visible')) {
+        active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+  });
   let pointerId = null;
   divider.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;

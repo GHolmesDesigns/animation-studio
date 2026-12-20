@@ -2674,3 +2674,140 @@ textarea:focus-visible {
 .scene-navigation-position { min-height: 2.4em; line-height: 1.2; text-align: right; }
 #opening-word-list { max-height: min(40vh, 20rem); overflow: auto; }
 .opening-word-row[aria-pressed="true"] .opening-word-name { font-weight: 700; }
+
+/* Keep the picture and word picker usable together in the desktop workspace. */
+@media (min-width: 1280px) and (min-height: 601px) {
+  #mode-panel-animate .animate-preview {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 30%);
+    grid-template-rows: auto minmax(8rem, 1fr) auto;
+    grid-template-areas: "heading heading" "picture words" "transport words";
+    align-content: start;
+  }
+  #mode-panel-animate .animate-preview .type-heading { grid-area: heading; }
+  #mode-panel-animate .animate-preview .preview-stage {
+    grid-area: picture;
+    min-height: 8rem;
+  }
+  #mode-panel-animate .animate-preview .transport { grid-area: transport; }
+  #mode-panel-animate .animate-preview #word-picker {
+    grid-area: words;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 2px;
+  }
+  #mode-panel-animate .animate-preview #word-picker .word-picker { margin-top: 0; }
+}
+
+/* At smaller widths or heights, let the page scroll and keep the timeline's
+   horizontal scroll inside its track. The preview retains a usable height. */
+@media (max-width: 1279px), (max-height: 600px) {
+  .page:has(#view-project:not([hidden]) #mode-panel-animate:not([hidden])) {
+    height: auto;
+    overflow: visible;
+  }
+  #view-project:not([hidden]):has(#mode-panel-animate:not([hidden])) {
+    height: auto;
+    display: block;
+  }
+  #view-project:has(#mode-panel-animate:not([hidden])) .project-topbar {
+    height: auto;
+    min-height: 56px;
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-3);
+  }
+  #view-project:has(#mode-panel-animate:not([hidden])) .project-topbar .mode-nav,
+  #view-project:has(#mode-panel-animate:not([hidden])) .project-topbar .history-controls {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  #view-project:has(#mode-panel-animate:not([hidden])) .project-topbar .project-status:not([hidden]),
+  #view-project:has(#mode-panel-animate:not([hidden])) .project-topbar .history-status:not([hidden]) {
+    position: static;
+    flex: 1 1 100%;
+    overflow-wrap: anywhere;
+  }
+  #view-project:has(#mode-panel-animate:not([hidden])) .project-details[open] .meta {
+    position: static;
+    max-width: 100%;
+  }
+  #mode-panel-animate:not([hidden]) {
+    grid-template-columns: minmax(13rem, 1fr) minmax(0, 2fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "controls preview" "opening opening" "timeline timeline";
+    align-items: start;
+  }
+  #mode-panel-animate .animate-controls,
+  #mode-panel-animate .animate-opening-controls,
+  #mode-panel-animate .animate-preview,
+  #mode-panel-animate .animate-timeline {
+    min-width: 0;
+    min-height: 0;
+    overflow: visible;
+  }
+  #mode-panel-animate .animate-opening-controls {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+  #mode-panel-animate .animate-preview {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas: none;
+    align-content: start;
+  }
+  #mode-panel-animate .animate-preview .preview-stage {
+    width: 100%;
+    height: clamp(120px, 44vh, 360px);
+    min-height: 120px;
+    max-width: none;
+  }
+  #mode-panel-animate .animate-preview #word-picker { min-width: 0; }
+  #mode-panel-animate .animate-timeline .timeline-scroll { max-width: 100%; }
+  #mode-panel-animate .timeline-divider { display: none; }
+  #mode-panel-animate :is(.selected-item-section, .animate-opening-controls, .animate-preview,
+    .animate-timeline) :is(p, li, label, button, summary, h2, h3) {
+    overflow-wrap: anywhere;
+  }
+  #mode-panel-animate .narration-match-line,
+  #mode-panel-animate .animate-time-to-narration-actions {
+    min-width: 0;
+  }
+  #mode-panel-animate .animate-time-to-narration-refusal li label {
+    align-items: flex-start;
+  }
+  #mode-panel-animate .animate-time-to-narration-refusal input[type="checkbox"] { flex: 0 0 auto; }
+  #mode-panel-animate .animate-time-to-narration-table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  #mode-panel-animate[data-controls-collapsed="true"] {
+    grid-template-columns: 7rem minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1023px) {
+  #mode-panel-animate:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas: "controls" "opening" "preview" "timeline";
+  }
+  #mode-panel-animate .animate-controls-toggle { display: inline-block; margin-bottom: var(--space-3); }
+  #mode-panel-animate[data-controls-collapsed="true"] .animate-controls-content { display: none; }
+}
+
+.selected-layer-timing > summary { cursor: pointer; font-weight: 600; }
+.selected-layer-timing > .selected-item-fields { margin-top: var(--space-3); }
+.selected-layer-timing > summary:focus-visible,
+#mode-panel-animate :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+#mode-panel-animate :is(#timeline-heading, #selected-item-heading):focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}

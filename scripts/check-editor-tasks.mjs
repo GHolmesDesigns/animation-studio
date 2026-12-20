@@ -1264,6 +1264,122 @@ try {
     assert.equal(notice.announcement, 'Undone: ' + namedStep);
     return { emptyUndoClearsNotice: true, timelineNoticeAnchor: notice.anchor, namedStep };
   });
+  await run('C222', 'Use Animate at narrow widths and browser zoom', async () => {
+    const responsive = join(projects, 'responsive-check');
+    cpSync(copy, responsive, { recursive: true });
+    const before = fingerprint(responsive), beforeHistory = await navigationHistory('responsive-check');
+    const sizes = [
+      { width: 1440, height: 900, deviceScaleFactor: 1 },
+      { width: 1024, height: 768, deviceScaleFactor: 1 },
+      { width: 720, height: 450, deviceScaleFactor: 2 },
+      { width: 512, height: 384, deviceScaleFactor: 2 },
+    ];
+    const evidence = [];
+    let zoomChanged = false;
+    const setChromeZoom = async (factor) => {
+      await browser.navigate('chrome://settings/appearance');
+      await until(async () => (await browser.send('Accessibility.getFullAXTree')).nodes
+        .some((node) => node.name?.value === 'Page zoom'), 'Chrome Page zoom setting');
+      await evaluate("(() => {function find(root){const select=root.querySelector('#zoomLevel');if(select)return select;"
+        + "for(const node of root.querySelectorAll('*'))if(node.shadowRoot){const found=find(node.shadowRoot);if(found)return found;}}"
+        + "const select=find(document);select.value=" + JSON.stringify(String(factor))
+        + ";select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+      await until(async () => (await browser.send('Accessibility.getFullAXTree')).nodes
+        .some((node) => node.name?.value === 'Page zoom' && node.value?.value === (factor * 100) + '%'), 'Chrome zoom applied');
+    };
+    const reveal = async (selector) => {
+      await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+      assert.equal((await control(selector, 'read')).visible, true, selector + ' must be reachable');
+    };
+    const focus = async (selector) => {
+      await reveal(selector);
+      await evaluate(selectorCode(selector) + '.focus({preventScroll:true})');
+      assert.equal(await evaluate("document.activeElement === " + selectorCode(selector)), true, 'Focus ' + selector);
+    };
+    try {
+      await browser.navigate(base + '/projects/responsive-check?mode=animate');
+      await until(() => evaluate("!!document.querySelector('#preview-frame')?.naturalWidth && !!document.querySelector('.word-picker summary')"), 'responsive project');
+      const layer = '#selected-layer-lyr_first';
+      await focus(layer);
+      await key('Enter', 'Enter', 13, 0, '\r');
+      await until(() => evaluate("!!document.querySelector('.selected-layer-timing summary')"), 'layer timing disclosure');
+      const disclosure = '.selected-layer-timing summary';
+      await focus(disclosure);
+      assert.match(await evaluate(selectorCode(disclosure) + '.textContent'), /Advanced timing for/);
+      await key('Enter', 'Enter', 13, 0, '\r');
+      assert.equal(await evaluate("document.querySelector('.selected-layer-timing').open"), false);
+      assert.equal(await evaluate("document.activeElement === " + selectorCode(disclosure)), true, 'Closing keeps focus on the summary');
+      await key('Enter', 'Enter', 13, 0, '\r');
+      assert.equal(await evaluate("document.querySelector('.selected-layer-timing').open"), true);
+      await key('Tab', 'Tab', 9);
+      const focusedField = '#selected-layer-cue-scn_001-lyr_first';
+      assert.equal(await evaluate("document.activeElement === " + selectorCode(focusedField)), true, 'Tab enters the layer timing fields');
+      for (const size of sizes) {
+        await browser.send('Emulation.setDeviceMetricsOverride', { ...size, mobile: false });
+        await until(() => evaluate('innerWidth === ' + size.width + ' && innerHeight === ' + size.height), 'responsive viewport');
+        const layout = await evaluate("(() => {const stage=document.querySelector('#preview-stage').getBoundingClientRect();" +
+          "return {pageWidth:document.documentElement.scrollWidth,stageHeight:stage.height,stageWidth:stage.width};})()");
+        assert.ok(layout.pageWidth <= size.width, 'The page must not scroll horizontally at ' + size.width);
+        assert.ok(layout.stageHeight >= 96 && layout.stageWidth >= 96,
+          'The preview must retain usable space at ' + size.width + ': ' + JSON.stringify(layout));
+        await until(() => evaluate("document.activeElement === " + selectorCode(focusedField)
+          + " && document.activeElement.matches(':focus-visible') && window.measureTaskVisibility(" + JSON.stringify(focusedField) + ").visible"),
+          'keyboard focus stays visible after reflow');
+        const selectors = ['#previous-scene', '#next-scene', '#preview-stage', '#btn-play', '#scrub',
+          '.word-picker summary', '#animate-time-to-narration', '#timeline-heading', '#timeline .timeline-item'];
+        for (const selector of selectors) {
+          await evaluate(selectorCode(selector) + ".scrollIntoView({block:'center',inline:'nearest'})");
+          const visibility = await control(selector, 'read');
+          assert.equal(visibility.visible, true, selector + ' must be reachable at ' + size.width);
+        }
+        evidence.push({ width: size.width, height: size.height, stageHeight: Math.round(layout.stageHeight) });
+      }
+      // Breakpoints hide these two controls. Focus moves to their named
+      // section even if Chrome blurs the hidden element before resize.
+      await focus('#animate-controls-toggle');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await until(() => evaluate("document.activeElement?.id === 'selected-item-heading'"), 'focus after hiding controls toggle');
+      await focus('#timeline-divider');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+      await until(() => evaluate("document.activeElement?.id === 'timeline-heading'"), 'focus after hiding timeline divider');
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      zoomChanged = true;
+      await setChromeZoom(2);
+      await browser.navigate(base + '/projects/responsive-check?mode=animate');
+      await until(() => evaluate("innerWidth === 720 && innerHeight === 450 && devicePixelRatio === 2"
+        + " && !!document.querySelector('#preview-frame')?.naturalWidth"), 'actual 200 percent Chrome zoom');
+      for (const selector of ['#next-scene', '#preview-stage', '#btn-play', '#animate-time-to-narration']) await reveal(selector);
+      const actualZoom = await evaluate("({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,scale:visualViewport.scale})");
+      assert.equal(actualZoom.scale, 1, 'This is browser page zoom, not pinch zoom');
+      const cutDir = join(projects, 'match-cut');
+      const cutBefore = fingerprint(cutDir), cutHistory = await navigationHistory('match-cut');
+      await browser.navigate(base + '/projects/match-cut?mode=animate');
+      await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-next')"), 'cut project at 200 percent');
+      await reveal('#animate-time-to-narration');
+      await click('#animate-time-to-narration');
+      await until(() => evaluate("!!document.querySelector('#animate-time-to-narration-result input[type=checkbox]')"), 'cut offer at 200 percent');
+      await reveal('#animate-time-to-narration-status');
+      await reveal('#animate-time-to-narration-result input[type=checkbox]');
+      assert.equal(await evaluate("document.querySelector('.animate-time-to-narration-refusal').getAttribute('role')"), 'alert');
+      assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-status').getAttribute('aria-live')"), 'polite');
+      await click('#animate-time-to-narration-result input[type=checkbox]');
+      assert.equal(await evaluate("document.querySelector('#animate-time-to-narration-result button').disabled"), false);
+      assert.deepEqual(fingerprint(cutDir), cutBefore, 'Reading and selecting a cut do not write');
+      assert.equal(await navigationHistory('match-cut'), cutHistory);
+      await focus('#timeline-zoom-in');
+      await key('Enter', 'Enter', 13, 0, '\r');
+      await until(() => evaluate("(() => {const e=document.querySelector('#timeline .timeline-scroll');return e.scrollWidth > e.clientWidth;})()"), 'zoomed timeline overflow');
+      const timeline = await evaluate("(() => {const e=document.querySelector('#timeline .timeline-scroll');" +
+        "e.scrollLeft=e.scrollWidth;return {left:e.scrollLeft,width:e.clientWidth,content:e.scrollWidth};})()");
+      assert.ok(timeline.content > timeline.width && timeline.left > 0, 'The timeline scrolls horizontally inside its own region');
+      assert.deepEqual(fingerprint(responsive), before, 'Reflow and reading do not change project files');
+      assert.equal(await navigationHistory('responsive-check'), beforeHistory, 'Reflow and reading do not change history');
+      return { sizes: evidence, actualChromeZoom: actualZoom, breakpointFocus: true, cutReadableAndUnchanged: true, filesAndHistoryUnchanged: true };
+    } finally {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      if (zoomChanged) await setChromeZoom(1);
+    }
+  });
   // Keep the full walkthrough's visibility checks intact. Hold the status
   // response at a known point to verify the live announcement independently
   // of how quickly the local preview worker finishes.

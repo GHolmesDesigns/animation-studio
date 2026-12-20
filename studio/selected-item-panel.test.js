@@ -92,13 +92,16 @@ function mount(onSave = async (edit) => ({ ok: true, value: edit.raw })) {
 }
 
 test('the selected scene shows drawing order and absolute layer starts, with keyboard controls in both directions', () => {
-  const { doc, panel, view, field, saves, selections } = mount();
+  const { doc, root, panel, view, field, saves, selections } = mount();
   assert.deepEqual(panelLayers(view.scenes[0]).map((layer) => layer.id), ['lyr_b', 'lyr_a']);
   assert.equal(field('scene-cue:scn_1:').value, '0:02.00');
   assert.equal(field('scene-hold:scn_1:').value, '0 s');
   doc.getElementById('selected-layer-lyr_a').fire('click');
   assert.deepEqual(selections, ['lyr_a']);
   panel.render(view, { sceneId: 'scn_1', layerId: 'lyr_a' });
+  const timing = root.querySelector('.selected-layer-timing');
+  assert.equal(timing.open, true);
+  assert.equal(timing.children[0].textContent, 'Advanced timing for A');
   assert.equal(field('layer-cue:scn_1:lyr_a').value, '0:03.00');
   assert.equal(doc.getElementById('selected-layer-lyr_a').getAttribute('aria-pressed'), 'true');
   doc.getElementById('selected-scene-scn_1').fire('click');
