@@ -7,22 +7,24 @@ Versioned brand baseline and static screen layouts for Animation Studio. The col
 | [`system/`](system/README.md) | Brand book, [`tokens.json`](system/tokens.json), and the logo SVGs. |
 | [`ui/`](ui/) | Four static reference layouts at 1440×900. Open each HTML file in a browser. They do not need a server or a runtime script. |
 
-`tokens.json` is documentation. Application code does not read it. `studio/studio.css`, `studio/studio.js`, and `studio/index.html` are unchanged.
+`tokens.json` is documentation. Application code does not read it.
 
 ## Screens built today
 
-The local studio page (`npm run serve`) is the operator surface for the internal pilot. It is not the editor in PRD section 8. What that page does today:
+The local studio page (`npm run serve`) is the operator surface for the internal pilot. It follows the four reference layouts in part, and is not the full editor in PRD section 8. What that page does today:
 
-- Project list.
-- Path proposals and region review.
-- Preview.
-- Narrated 1080p30 MP4 export.
+| Screen | Built | Differs from the reference |
+|---|---|---|
+| Workspace home | Project list, New project with a choice of five frame sizes, recent exports, path proposals and region review | Templates, Library, Brand kits and Settings are marked Later. Renders jumps to recent exports on the same page |
+| Compose | Scene strip with add, move, duplicate, trace and delete; PSD scene import; layer order, hide and lock; canvas selection and dragging; position, size, rotation, opacity and flip | Assets, Text and AI are marked Later. No aspect buttons, zoom level, Preview button, Simple/Pro switch, or Style and Animate inspector sections |
+| Animate | Layer and scene timing, opening words, Match to narration, preview with Play and stepping, zoomable timeline with end pause, narration and music | Adds the opening words column and word list |
+| Deliver | Preflight, narrated 30 fps MP4 export at the project's frame size, progress and cancel | Preflight also lists music and hand. No "Preflight clear" message in the top bar |
 
-PRD section 15 places the editor shell in Stage 1 and the full canvas, inspector, and timeline in Stage 2. Those stages are not what the local page implements.
+Undo and Redo work across the three project modes.
 
-## Screens in later stages
+## Reference layouts and later stages
 
-The four comps show the product screens from PRD section 8.2. They are reference layouts, not a working editor.
+The four comps show the product screens from PRD section 8.2. They are static reference layouts, and the Later stage column says what each still leaves to the product in PRD section 15.
 
 | Comp | PRD screen | Later stage (section 15) |
 |---|---|---|
@@ -31,7 +33,7 @@ The four comps show the product screens from PRD section 8.2. They are reference
 | [`ui/animate.html`](ui/animate.html) | Animate: selected-scene layers, preview and time-based timeline | Wave 21 builds the Animate layout and timing controls. The full pro timeline remains Stage 5 and the stroke editor Stage 6 |
 | [`ui/deliver.html`](ui/deliver.html) | Deliver | Narrated export grows in Stage 5 (4K and other formats) and Stage 6 (multi-aspect output) |
 
-Compose as an editor, the AI dock, 4K and other formats, and multi-aspect output are later stages. The comps draw them so the layout is on record. They do not mean those capabilities ship in the pilot.
+The full scene editor, the AI dock, 4K and other formats, and multi-aspect output are later stages. The comps draw them so the layout is on record. They do not mean those capabilities ship in the pilot.
 
 Wave 21 builds Animate to the reference in decision [0105](../decisions/0105-editor-time-names-and-animate-layout.md). The reference shows the selected scene’s layers, the picture and Play, and a full-width timeline with a time ruler and Scenes, Layers, Voice and Music rows. Ink, Fill and Shading remain a later stage and are omitted from this reference.
 
