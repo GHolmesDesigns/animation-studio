@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "qa": "node --test",
+    "qa": "node --test --test-concurrency=4",
     "serve": "node scripts/serve.js",
     "open": "node scripts/open.js",
     "desktop:install": "node scripts/desktop.js install",
