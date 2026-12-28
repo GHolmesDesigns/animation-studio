@@ -1,6 +1,6 @@
 {
   "name": "animation-studio",
-  "version": "0.127.1",
+  "version": "0.127.2",
   "private": true,
   "description": "AI-powered whiteboard animation studio by G.Holmes Designs LLC",
   "license": "UNLICENSED",
@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "qa": "node --test",
+    "qa": "node --test --test-concurrency=4",
     "serve": "node scripts/serve.js",
     "open": "node scripts/open.js",
     "desktop:install": "node scripts/desktop.js install",

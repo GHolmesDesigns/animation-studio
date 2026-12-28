@@ -622,7 +622,7 @@ test('an encoder that stops reading fails with encoder.timeout and has exited be
       process.execPath,
       ['-e', script, pidFile],
       frames(),
-      { timeoutMs: 200 },
+      { timeoutMs: 5_000 },
     );
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'encoder.timeout'), JSON.stringify(result.errors));
@@ -796,7 +796,7 @@ test('runBinary timeout kills the child before resolving encoder.timeout', async
   const pidFile = join(root, 'child.pid');
   try {
     const script = "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(()=>{}, 1000);";
-    const result = await runBinary(process.execPath, ['-e', script, pidFile], { timeoutMs: 200 });
+    const result = await runBinary(process.execPath, ['-e', script, pidFile], { timeoutMs: 5_000 });
     assert.equal(result.ok, false);
     assert.ok(result.errors.some((e) => e.code === 'encoder.timeout'), JSON.stringify(result.errors));
     const pid = Number(readFileSync(pidFile, 'utf8'));
@@ -832,7 +832,7 @@ test('a timed-out export returns encoder.timeout and leaves no staging folder', 
           process.execPath,
           ['-e', script, pidFile, stagingPath],
           frames,
-          { timeoutMs: 200 },
+          { timeoutMs: 5_000 },
         );
       },
     });
