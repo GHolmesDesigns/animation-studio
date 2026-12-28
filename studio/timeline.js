@@ -358,7 +358,7 @@ function paint(root, state) {
   const scenes = row('Scenes', 'timeline-scenes');
   /** @param {HTMLElement} track @param {string} id @param {string} name @param {number} start
    * @param {number} length @param {boolean} selected @param {string} kind @param {() => void} click */
-  function item(track, id, name, start, length, selected, kind, click) {
+  function item(track, id, name, start, length, selected, kind, click, labelLength = length) {
     const bar = doc.createElement('button');
     const geometry = barGeometry(start, length, state.scale, width);
     bar.type = 'button';
@@ -366,10 +366,10 @@ function paint(root, state) {
     bar.className = 'timeline-item ' + kind + (length === 0 ? ' timeline-instant' : '');
     bar.style.left = geometry.x + 'px';
     bar.style.width = geometry.width + 'px';
-    bar.setAttribute('aria-label', itemLabel(name, start, length));
+    bar.setAttribute('aria-label', itemLabel(name, start, labelLength));
     bar.setAttribute('aria-pressed', String(selected));
-    bar.title = itemLabel(name, start, length);
-    if (kind === 'timeline-scene-block') bar.textContent = name + ' · ' + formatLength(length * TICKS_PER_FRAME);
+    bar.title = itemLabel(name, start, labelLength);
+    if (kind === 'timeline-scene-block') bar.textContent = name + ' · ' + formatLength(labelLength * TICKS_PER_FRAME);
     bar.addEventListener('click', click);
     track.append(bar);
     return bar;
@@ -392,7 +392,7 @@ function paint(root, state) {
       lastSceneLane = lane;
     }
     const bar = item(scenes.track, 'timeline-scene-' + scene.id, scene.name, scene.start, scene.length,
-      scene.selected, 'timeline-scene-block', () => state.handlers.onSelectScene(scene.id));
+      scene.selected, 'timeline-scene-block', () => state.handlers.onSelectScene(scene.id), scene.duration);
     bar.style.left = geometry.x + 'px';
     bar.style.width = geometry.width + 'px';
     bar.style.top = (4 + lane * 29) + 'px';
@@ -400,7 +400,7 @@ function paint(root, state) {
     bar.style.height = '25px';
     if (scene.overlap) {
       bar.className += ' timeline-overlap';
-      bar.setAttribute('aria-label', itemLabel(scene.name, scene.start, scene.length) + ', overlaps another scene');
+      bar.setAttribute('aria-label', itemLabel(scene.name, scene.start, scene.duration) + ', overlaps another scene');
     }
   }
   const last = state.view.scenes.at(-1);

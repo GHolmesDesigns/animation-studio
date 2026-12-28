@@ -1,7 +1,7 @@
 // @ts-check
 // Compose scene strip and shared single-item reordering controls.
 import { composeScenesFromSummary, resolveComposeSceneId, composeSceneDeletePrompt, openComposeSceneDeleteDialog } from './compose-scenes.js';
-import { TICKS_PER_SECOND } from './time.js';
+import { formatLength } from './time.js';
 
 /** @param {string[]} ids @param {string} source @param {string} destination */
 export function reorderComposeItem(ids, source, destination) {
@@ -14,10 +14,10 @@ export function reorderComposeItem(ids, source, destination) {
   return next;
 }
 
-/** Seconds are shown even for long scenes. @param {unknown} ticks */
+/** Written as Animate writes it. @param {unknown} ticks */
 export function composeSeconds(ticks) {
   if (typeof ticks !== 'number' || !Number.isFinite(ticks) || ticks < 0) return '0 s';
-  return (Math.round(ticks * 100 / TICKS_PER_SECOND) / 100) + ' s';
+  return formatLength(ticks);
 }
 
 /** @type {WeakMap<object, Map<string, HTMLImageElement>>} */
