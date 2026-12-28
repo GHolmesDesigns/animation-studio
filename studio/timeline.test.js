@@ -168,6 +168,16 @@ test('scene blocks end at the next start and overlaps are identified without alt
   assert.deepEqual(view, before);
 });
 
+test('a scene block states its own length when scene starts overlap', () => {
+  const view = project(600, 3);
+  for (const scene of view.scenes) { scene.cueFrames = 0; scene.cueTicks = 0; }
+  view.scenes[0].durationTicks = 450 * 600 + 560;
+  const { doc } = mount(view);
+  const block = doc.getElementById('timeline-scene-scn_1');
+  assert.match(block.textContent, / · 7:30\.93$/);
+  assert.match(block.getAttribute('aria-label'), /length 7:30\.93, overlaps/);
+});
+
 test('selecting a scene or layer and zooming do not write or move the playhead', () => {
   const view = project();
   const before = structuredClone(view);

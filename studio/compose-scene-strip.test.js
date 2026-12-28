@@ -78,7 +78,7 @@ test('layer controls expose pictures, order and visibility and refuse crossing l
 });
 
 test('labels and thumbnail links preserve seconds and encode IDs', () => {
-  assert.equal(composeSeconds(600 * 120 + 120), '120.2 s');
+  assert.equal(composeSeconds(600 * 120 + 120), '2:00.20');
   assert.equal(composeSeconds(20), '0.03 s');
   assert.equal(composeSceneThumbnail('p a', 's&'), '/api/projects/p%20a/thumbnail?scene=s%26');
   assert.equal(composeLayerThumbnail('p', 's', 'l&'), '/api/projects/p/layer-thumbnail?scene=s&layer=l%26');
